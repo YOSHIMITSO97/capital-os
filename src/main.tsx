@@ -1,3 +1,4 @@
+import { Personal } from "./ui/Personal";
 import { formatMoney } from "./ui/money";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
@@ -156,6 +157,9 @@ function Actions() {
   );
 }
 function App() {
+  const [personal, mode] = useState(
+    () => localStorage.getItem("capital-mode") === "personal",
+  );
   const [page, go] = useState("Главная");
   const [hidden, hide] = useState(false);
   function open(name: string) {
@@ -176,7 +180,18 @@ function App() {
           <small>Founder Edition · {build.version} candidate</small>
         </div>
         <div className="tools">
-          <small>Демо</small>
+          <button
+            className="mode"
+            aria-label="Сменить режим"
+            onClick={() => {
+              const next = !personal;
+              localStorage.setItem("capital-mode", next ? "personal" : "demo");
+              mode(next);
+              open("Финансы");
+            }}
+          >
+            <small>{personal ? "Личный" : "Демо"} ▾</small>
+          </button>
           <button
             aria-label={hidden ? "Показать суммы" : "Скрыть суммы"}
             onClick={() => hide(!hidden)}
@@ -186,8 +201,14 @@ function App() {
         </div>
       </header>
       {!home && <h2>{page}</h2>}
-      <main className={home ? "home" : ""}>
-        {(home || finance) && (
+      <main className={home && !personal ? "home" : ""}>
+        {personal && (home || finance) && (
+          <Personal home={home} hidden={hidden} open={() => open("Финансы")} />
+        )}
+        {personal && (goals || page === "Действия") && (
+          <article>В личном режиме раздел пока недоступен.</article>
+        )}
+        {!personal && (home || finance) && (
           <div>
             <article className="hero">
               <small>Чистый капитал</small>
@@ -223,7 +244,7 @@ function App() {
             )}
           </div>
         )}
-        {(home || goals) && (
+        {!personal && (home || goals) && (
           <section>
             {home && <h2>Мои цели</h2>}
             {d.goals.map((g) => (
@@ -242,8 +263,8 @@ function App() {
             ))}
           </section>
         )}
-        {(home || page === "Действия") && <Actions />}
-        {home && (
+        {!personal && (home || page === "Действия") && <Actions />}
+        {!personal && home && (
           <button className="ai" onClick={() => open("CAPITAL AI")}>
             <Brain /> CAPITAL AI <small>В разработке</small>
             <ChevronRight />

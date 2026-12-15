@@ -302,3 +302,103 @@ nav svg {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.tools .mode {
+  width: auto;
+  white-space: nowrap;
+}
+.personal {
+  max-width: 620px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.personal > .hero {
+  margin-top: 12px;
+}
+.personal .row {
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+.personal .positive,
+.personal [role="status"] {
+  color: #80e7b6;
+}
+.personal .negative,
+.personal [role="alert"] {
+  color: #ffac9f;
+}
+.personal h3 {
+  margin: 8px 0;
+}
+.personal input,
+.personal select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  color: #f6f6fa;
+  background: #14151c;
+  border: 1px solid #ffffff25;
+  border-radius: 10px;
+  padding: 12px;
+  font: inherit;
+  font-size: 16px;
+  min-height: 46px;
+}
+.personal input[type="month"] {
+  width: auto;
+  max-width: 100%;
+}
+.personal form,
+.personal label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.personal form {
+  gap: 16px;
+  margin-top: 14px;
+}
+.personal label {
+  color: #c3c6d6;
+  font-size: 14px;
+}
+.primary {
+  border-radius: 12px;
+  background: var(--accent);
+  color: #14151c;
+  font-weight: 600;
+  width: 100%;
+  padding: 12px;
+}
+.personal .accent {
+  color: var(--accent);
+}
+.segments {
+  display: flex;
+  gap: 2px;
+  background: #1d1f27;
+  padding: 4px;
+  border-radius: 14px;
+  margin: 16px 0;
+}
+.segments button {
+  flex: 1;
+  font-size: clamp(12px, 3.55vw, 15px);
+  border-radius: 10px;
+  color: #c3c6d6;
+}
+.segments [aria-pressed="true"] {
+  color: #ced1ff;
+  background: #383d59;
+}
+.personal :disabled {
+  opacity: 0.6;
+}
+.personal [role="alert"],
+.personal [role="status"] {
+  pointer-events: none;
+  position: sticky;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  background: #292c42;
+  border-radius: 12px;
+  padding: 12px;
+}
