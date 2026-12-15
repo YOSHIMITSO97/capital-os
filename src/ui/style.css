@@ -1,0 +1,289 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  color: #f6f6fa;
+  font:
+    16px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  --accent: #acb3ff;
+  --line: #ffffff16;
+  color-scheme: dark;
+}
+#root {
+  max-width: 1072px;
+  margin: auto;
+  padding: calc(22px + env(safe-area-inset-top)) 16px
+    calc(100px + env(safe-area-inset-bottom));
+}
+button {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  min-height: 44px;
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.row,
+.tools,
+.ai,
+.task,
+nav,
+nav button,
+.flow small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.row {
+  justify-content: space-between;
+}
+header {
+  margin-bottom: 20px;
+}
+h1 {
+  font-size: clamp(22px, 6vw, 29px);
+  letter-spacing: -0.7px;
+  margin: 0 0 3px;
+}
+h1 span,
+.ai svg,
+.link svg,
+nav [aria-current] {
+  color: var(--accent);
+}
+small,
+nav {
+  color: #acafbd;
+}
+small {
+  font-size: 14px;
+  line-height: 1.45;
+}
+header small {
+  font-size: clamp(11px, 3.4vw, 14px);
+}
+.tools small,
+.gain {
+  font-weight: 600;
+  background: #292c42;
+  border-radius: 20px;
+  padding: 4px 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.tools button {
+  width: 44px;
+  color: #c1c3cf;
+}
+article,
+.ai {
+  background: #1d1f27;
+  border-radius: 17px;
+  padding: 17px;
+  margin-bottom: 12px;
+}
+.hero {
+  background: linear-gradient(145deg, #242735, #1d1f27 78%);
+  padding: 20px;
+}
+strong,
+b {
+  display: block;
+  letter-spacing: -0.5px;
+  margin-top: 5px;
+  font-size: clamp(17px, 5.1vw, 23px);
+}
+strong {
+  font-size: clamp(30px, 9vw, 42px);
+  letter-spacing: -1.3px;
+}
+.ranges {
+  margin: 5px 0 10px;
+}
+.gain,
+.flow article:first-child b,
+.flow article:first-child svg {
+  color: #80e7b6;
+}
+.gain {
+  background: #233b36;
+}
+.ranges button {
+  width: 39px;
+  font-size: 13px;
+  color: #b8bbca;
+}
+.ranges [aria-pressed="true"] {
+  color: #c6cbff;
+  background: linear-gradient(#383d59, #383d59) center/100% 70% no-repeat;
+  border-radius: 18px;
+}
+.chart {
+  width: 100%;
+  height: 115px;
+  overflow: visible;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.hero .pair {
+  margin-top: 9px;
+}
+.hero .pair div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+}
+.flow svg {
+  color: #ffac9f;
+  width: 18px;
+}
+.flow b {
+  font-size: clamp(19px, 5.5vw, 25px);
+}
+h2 {
+  font-size: 21px;
+  margin: 12px 0 14px;
+  letter-spacing: -0.4px;
+}
+section {
+  display: flow-root;
+}
+em {
+  line-height: 1.35;
+  font-style: normal;
+  font-weight: 600;
+}
+article .row + small {
+  display: block;
+  margin: 7px 0 11px;
+}
+.track,
+.track div {
+  height: 6px;
+  border-radius: 8px;
+  background: #393c47;
+}
+.track div {
+  background: #939dff;
+}
+.task,
+.link {
+  width: 100%;
+  text-align: left;
+  font-size: 15px;
+  min-height: 48px;
+}
+.task + .task,
+.link + .link {
+  border-top: 1px solid var(--line);
+}
+i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid #83889d;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.task[aria-pressed="true"] {
+  text-decoration: line-through;
+  color: #b3b6c3;
+}
+.task[aria-pressed="true"] i {
+  background: var(--accent);
+  color: #171821;
+}
+.ai {
+  width: 100%;
+  background: #272a3b;
+  font-weight: 600;
+}
+.ai small {
+  margin-left: auto;
+  font-weight: 400;
+}
+nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  margin: auto;
+  max-width: 1072px;
+  background: #14151cf7;
+  border-top: 1px solid var(--line);
+  padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+  gap: 0;
+}
+nav button {
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  height: 52px;
+}
+nav svg {
+  width: 22px;
+  stroke-width: 1.8;
+}
+@media (min-width: 800px) {
+  #root {
+    padding-top: 38px;
+  }
+  .home {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    align-items: start;
+    gap: 12px 24px;
+  }
+  .home h2 {
+    margin-top: 0;
+  }
+  .chart {
+    height: 157px;
+  }
+  .home section article {
+    padding: 21px;
+  }
+  .ai {
+    margin-top: 38px;
+  }
+  nav button {
+    flex-direction: row;
+    font-size: 15px;
+    gap: 9px;
+  }
+  article {
+    padding: 22px;
+  }
+}
+@media (max-width: 365px) {
+  #root {
+    padding-inline: 10px;
+  }
+  article,
+  .hero {
+    padding: 13px;
+  }
+  .hero .pair div + div {
+    padding-left: 8px;
+  }
+  .tools {
+    gap: 0;
+  }
+  .ranges button {
+    width: 36px;
+  }
+}
