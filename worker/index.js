@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { isOwnerOrigin } from "./origin.js";
 
 const cookie = "__Host-capital";
 const lifetime = 8 * 60 * 60;
@@ -128,9 +129,9 @@ function getToken(request) {
   return matches.length === 1 && /^[a-f0-9]{64}$/.test(value) ? value : null;
 }
 async function handle(request, env) {
+  if (!isOwnerOrigin(request)) return reply(403);
   const url = new URL(request.url);
   if (
-    url.protocol !== "https:" ||
     typeof env.OWNER_PASSWORD !== "string" ||
     env.OWNER_PASSWORD.trim().length < 32 ||
     env.OWNER_PASSWORD.length > 256 ||

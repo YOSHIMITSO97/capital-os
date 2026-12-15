@@ -17,8 +17,8 @@ const paths = [
   ...(await readdir("dist/assets")).map((n) => "/assets/" + n),
 ];
 async function start(t, vars) {
-  const server = await unstable_dev("worker/index.js", {
-    config: "wrangler.jsonc",
+  const server = await unstable_dev("scripts/local-worker.js", {
+    config: "scripts/wrangler.local.jsonc",
     local: true,
     localProtocol: "https",
     ip: "127.0.0.1",
@@ -124,6 +124,9 @@ test(
     );
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.reload();
+    const action = page.getByText("Оценить размер резерва");
+    await action.click();
+    await page.locator('.task[aria-pressed="true"]:enabled').waitFor();
     await context.setOffline(true);
     await page.reload();
     await page.locator("strong").waitFor();
@@ -147,6 +150,25 @@ test(
         k.startsWith("capital-staging-"),
       ),
     );
+    // Logout removes credentials and shell caches but preserves the demo IDs.
+    const retained = await page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const req = indexedDB.open("capital-staging-demo");
+          req.onsuccess = () => {
+            const db = req.result;
+            const read = db
+              .transaction("actions")
+              .objectStore("actions")
+              .get("done-v1");
+            read.onsuccess = () => resolve(read.result);
+            read.onerror = () => reject(read.error);
+            db.close();
+          };
+          req.onerror = () => reject(req.error);
+        }),
+    );
+    assert.deepEqual(retained, ["reserve"]);
     for (let i = 0; i < 4; i++)
       assert.equal(
         (
@@ -251,5 +273,87 @@ test(
         k.startsWith("capital-staging-"),
       ),
     );
+  },
+);
+
+test("fixed production HTTPS origin rejects aliases irrespective of supplied headers", async () => {
+  const { isOwnerOrigin } = await import("../worker/origin.js");
+  const host = "capital-os-dev.danyatalipov97.workers.dev";
+  const canonical = "https://" + host;
+  assert.ok(isOwnerOrigin(new Request(canonical + "/")));
+  assert.ok(
+    isOwnerOrigin(
+      new Request(canonical + ":443/index.html", { headers: { Host: host } }),
+    ),
+  );
+  assert.ok(
+    !isOwnerOrigin(
+      new Request(canonical, { headers: { Host: "other.invalid" } }),
+    ),
+  );
+  for (const alternative of [
+    "http://" + host,
+    "https://" + host + ":8443",
+    "https://" + host + ".",
+    "https://preview-" + host,
+    "https://" + host + ".invalid",
+    "https://127.0.0.1",
+    "https://localhost",
+    "https://other.invalid",
+  ]) {
+    for (const path of [
+      ...paths,
+      "/auth/login",
+      "/auth/session",
+      "/auth/logout",
+    ]) {
+      const request = new Request(alternative + path, {
+        headers: {
+          Host: host,
+          Origin: canonical,
+          "X-Forwarded-Host": host,
+          Forwarded: "host=" + host,
+        },
+      });
+      assert.equal(isOwnerOrigin(request), false, alternative + path);
+    }
+  }
+});
+
+test(
+  "alternative Host gets no login form, assets or API even with a valid session",
+  { timeout: 30000 },
+  async (t) => {
+    const password = random();
+    const { api, baseURL } = await start(t, { OWNER_PASSWORD: password });
+    const headers = {
+      Host: "other.invalid",
+      "X-Forwarded-Host": "capital-os-dev.danyatalipov97.workers.dev",
+    };
+    async function rejectAlias() {
+      for (const path of [...paths, "/auth/login", "/auth/session"]) {
+        const response = await api.get(path, { headers, maxRedirects: 0 });
+        assert.equal(response.status(), 403, path);
+        assert.equal((await response.body()).length, 0);
+      }
+    }
+    await rejectAlias();
+    const login = await api.post("/auth/login", {
+      form: { password },
+      headers: { Origin: baseURL },
+      maxRedirects: 0,
+    });
+    assert.equal(login.status(), 303);
+    assert.equal((await api.get("/auth/session")).status(), 204);
+    await rejectAlias();
+    for (const path of ["/auth/login", "/auth/logout"]) {
+      const response = await api.post(path, {
+        headers: { ...headers, Origin: baseURL },
+        form: { password },
+        maxRedirects: 0,
+      });
+      assert.equal(response.status(), 403);
+    }
+    assert.equal((await api.get("/auth/session")).status(), 204);
   },
 );

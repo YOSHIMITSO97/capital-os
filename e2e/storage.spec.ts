@@ -1,0 +1,70 @@
+import { test, expect } from "@playwright/test";
+
+// Browser-level checks use local preview, without production credentials.
+// scripts/auth.test.mjs separately exercises the authenticated HTTPS Worker.
+test("offline actions stay local to their origin and outside the app cache", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const task = page.getByText("Оценить размер резерва");
+  await task.click();
+  await expect(task).toBeEnabled();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(task).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("strong")).toHaveText("1 250 000 ₽");
+  const data = await page.evaluate(async () => {
+    const keys = await caches.keys();
+    const paths = [];
+    for (const key of keys) {
+      if (!key.startsWith("capital-staging-")) continue;
+      const cache = await caches.open(key);
+      for (const request of await cache.keys())
+        paths.push(new URL(request.url).pathname);
+    }
+    return {
+      paths,
+      local: localStorage.length,
+      session: sessionStorage.length,
+    };
+  });
+  expect(data.paths).toContain("/index.html");
+  for (const path of data.paths)
+    expect(path).toMatch(
+      /^\/(index\.html|registerSW\.js|manifest\.webmanifest|icon-\d+\.png|assets\/[\w.-]+\.(css|js))$/,
+    );
+  expect(data.local).toBe(0);
+  expect(data.session).toBe(0);
+  await context.setOffline(false);
+
+  // Another origin in the same profile, served entirely by Playwright.
+  const other = await context.newPage();
+  await other.route("https://isolated.invalid/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<title>Isolated</title>",
+    }),
+  );
+  await other.goto("https://isolated.invalid/");
+  const separate = await other.evaluate(async () => {
+    const empty = await new Promise<boolean>((resolve, reject) => {
+      const req = indexedDB.open("capital-staging-demo");
+      req.onupgradeneeded = () => {
+        req.transaction?.abort();
+        resolve(true);
+      };
+      req.onsuccess = () => {
+        req.result.close();
+        resolve(false);
+      };
+      req.onerror = () => reject(req.error);
+    });
+    return { empty, caches: await caches.keys() };
+  });
+  expect(separate).toEqual({ empty: true, caches: [] });
+  await other.close();
+  await page.reload();
+  await expect(task).toHaveAttribute("aria-pressed", "true");
+});

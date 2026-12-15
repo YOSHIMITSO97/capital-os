@@ -1,6 +1,8 @@
 # CAPITAL OS · закрытый Worker capital-os-dev
 
-Infrastructure 002 заменяет план с Cloudflare Access временным серверным входом для одного владельца на Workers Free. Zero Trust, добавление платёжного средства и платные сервисы не требуются в проекте. Слияние и публикация в рамках задачи запрещены. Git-конфигурация не изменяет существующий Worker до отдельного развёртывания.
+Infrastructure 003. Единственный допустимый адрес — https://capital-os-dev.danyatalipov97.workers.dev. Worker проверяет HTTPS origin и Host до входа, проверки сессии и статики. Другие адреса получают пустой 403 без перенаправления, если запрос достигает Worker. Подключать Custom Domain или DNS-маршрут не требуется.
+
+Для временного серверного входа одного владельца используется Workers Free. Zero Trust, добавление платёжного средства и платные сервисы не требуются в проекте. Слияние и публикация в рамках задачи запрещены. Git-конфигурация не изменяет существующий Worker до отдельного развёртывания.
 
 ## Проверки без публикации
 
@@ -11,22 +13,44 @@ npm ci
 npm test
 npm run build
 npm run cf:dry-run
-npx playwright install --with-deps chromium
+npx playwright install --with-deps chromium webkit
 npm run e2e
 npm run test:auth
 ```
 
-При наличии системного Chromium вместо установки можно задать CHROMIUM_PATH=/usr/bin/chromium для обоих браузерных запусков. В CI нет паролей. Wrangler 4.173.1 закреплён в package-lock.json. Скрипт cf:dry-run запускает wrangler deploy --dry-run. Ожидаются привязки OWNER и ASSETS и завершение с сообщением --dry-run: exiting now.
+Для системного Chromium задайте CHROMIUM_PATH=/usr/bin/chromium. При наличии только этого браузера команда npm run e2e -- --project=chromium запускает подмножество. Полная проверка также требует WebKit. В CI нет паролей. Wrangler 4.173.1 закреплён в package-lock.json. Скрипт cf:dry-run запускает wrangler deploy --dry-run. Ожидаются привязки OWNER и ASSETS и завершение с сообщением --dry-run: exiting now.
 
 test:auth запускает локальный workerd через Wrangler с временным хранилищем и случайным паролем в памяти тестового процесса. Отдельно проверяется отсутствие секрета. Временный Chromium доверяет тестовому самоподписанному сертификату. Не применяйте настройки тестового браузера для реальных подключений. Не используйте рабочие секреты для тестов. Vite dev и preview служат только для локальной разработки на loopback и не включают авторизацию.
 
-## Настройка после отдельного разрешения владельца
+Для тестов scripts/wrangler.local.jsonc загружает scripts/local-worker.js на HTTPS 127.0.0.1. Адаптер преобразует loopback-запрос во внутренний запрос к проверяемому обработчику без внешнего соединения. Никогда не публикуйте тестовую конфигурацию. Рабочий wrangler.jsonc загружает только worker/index.js и не знает о тестовом адаптере.
 
-1. В Workers & Pages → capital-os-dev → Settings → Builds → Branch control выберите main и выключите Enable Preview Builds. Остановите автоматическую публикацию, проверьте дополнительные триггеры и deploy hooks до любых изменений. Не перезапускайте прежнюю сборку без авторизации.
-2. Убедитесь, что доступны Workers Free и SQLite Durable Objects в рамках бесплатных квот. Используется один объект OwnerSessions со схемой auth-v1 через new_sqlite_classes. Если панель требует платёжный инструмент или платную активацию, остановитесь. Проверяйте фактические лимиты в панели и [условия Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/). Все защищённые запросы учитываются в квотах.
-3. Подготовьте новый выделенный HTTPS hostname в уже доступной зоне. До проверки Worker держите маршруты закрытыми. Исключите прямую раздачу dist, старые Pages и Preview, правила Cache Everything, fallback на origin и fail-open. В Domains & Routes проверьте workers.dev и Preview URLs отдельно. Оба флага выключены и в wrangler.jsonc. Не привязывайте домен с прежним публичным service worker.
-4. После согласования изменений в Cloudflare откройте Settings → Variables and Secrets. Добавьте **Secret** с именем **OWNER_PASSWORD**, уникальную случайную строку из 32 случайных байтов, закодированных в hex. Значение задаёт только владелец, без пересылки разработчику. Не используйте обычную переменную, Build Variables, файл, GitHub Secret или клиентский бандл. Изменение секрета в панели может создать новую версию или запустить развёртывание. Не выполняйте этот шаг в рамках текущего PR.
-5. Для согласованного в будущем размещения используйте конфигурацию из корня репозитория. Сначала убедитесь, что защищённый Worker доступен с привязками OWNER и ASSETS. Без настроенного пароля ожидается 503. Не включайте маршрут на старую версию без проверки авторизации. Не подключайте к Worker дополнительные общедоступные адреса.
+## Последовательность закрытого запуска
+
+Каждый следующий шаг, который меняет GitHub или Cloudflare, выполняется только в рамках отдельного согласования владельца. Текущая проверка ограничена веткой PR #5. Рабочий секрет не передавать разработчику.
+
+### До слияния
+
+1. В Workers & Pages сверьте поддомен аккаунта danyatalipov97.workers.dev и имя capital-os-dev. В Settings → Domains & Routes убедитесь, что отключённый Production URL в точности совпадает с согласованным. При расхождении остановитесь. Не переименовывайте поддомен аккаунта.
+2. Оставьте workers.dev, Version URLs, Preview URLs, Production Builds и Preview Builds выключенными. Проверьте прежние Worker Previews и их Deployment URLs, Custom Domains, Routes, очереди, deploy hooks и статические копии на других площадках. Исключите Cache Everything, fail-open и прямую раздачу dist. Старый service worker на уже использовавшемся адресе не подчиняется новой проверке до обновления.
+3. Проверьте Workers Free и доступность SQLite Durable Objects. Один объект OwnerSessions использует миграцию auth-v1 через new_sqlite_classes. Сверьте [квоты](https://developers.cloudflare.com/durable-objects/platform/pricing/). Если требуется оплата или привязка карты, остановитесь. Пароль можно подготовить в менеджере владельца, но не добавлять в Cloudflare на этом этапе.
+
+### Только после разрешения на слияние PR #5
+
+Сверьте согласованный SHA и зелёный verify. Если прежняя неуспешная проверка Workers Builds блокирует слияние, разберите статус без обхода правил или запуска публикации. Объедините только PR #5 в main, запишите SHA полученного коммита, дождитесь CI и проверьте отсутствие облачного запуска. В чистом клоне проверьте git rev-parse HEAD и git status --porcelain, повторите команды из раздела проверок для точного SHA. При отсутствии разрешения на deploy остановитесь.
+
+### Только после разрешения на первое размещение и секрет
+
+1. Сохраните все внешние адреса отключёнными. Проверьте отсутствие старой привязки OWNER_PASSWORD, неизвестных миграций и конфликтующих ресурсов. Сверьте workers_dev=false, preview_urls=false, assets.run_worker_first=true и пустой список маршрутов. Не используйте --env или тестовый конфиг.
+2. В корне проверенного checkout войдите через `npx --no-install wrangler login`, если требуется. Сверьте аккаунт командой `npx --no-install wrangler whoami`. Первый реальный запуск `npx --no-install wrangler deploy` размещает обработчик при выключенных адресах и без пароля. Не подтверждайте предложение включить URL. При отсутствии секрета обработчик закрыт (503). Отключённый маршрут не обязан отвечать этим статусом.
+3. В Deployments проверьте активную версию, привязки OWNER → OwnerSessions и ASSETS. Адреса должны оставаться отключёнными. Не устанавливайте секрет на чужую или прежнюю версию.
+4. Владелец генерирует в личном менеджере паролей 32 случайных байта в виде 64 шестнадцатеричных символов. В Workers & Pages → capital-os-dev → Settings → Variables and Secrets → Add выбрать тип Secret, имя OWNER_PASSWORD, в Value вставить подготовленное значение. Используйте рабочее окружение Worker, не Build Variables. Не используйте GitHub Secrets, .env, .dev.vars или VITE_*.
+5. Нажатие Deploy в форме секрета активирует новую версию. Оно также требует разрешения. Проверьте тип Secret, скрытое значение и активную версию при отключённых адресах. Не дублируйте через wrangler secret put.
+
+### Только после разрешения на открытие Production URL
+
+В Settings → Domains & Routes включите только Production URL для capital-os-dev.danyatalipov97.workers.dev. Проверьте, что Version URLs и Preview URLs остаются выключенными. Если панель требует одновременно открыть дополнительные адреса, остановитесь. С этого момента из интернета доступна форма входа. Приложение выдаётся после авторизации. Сразу выполните приёмку ниже. При неожиданном доступе отключите адрес.
+
+Следующий deploy через рабочий wrangler.jsonc с workers_dev=false снова выключит Production URL. Это осознанное поведение закрытого запуска. Не меняйте флаг автоматически.
 
 ## Автоматические сборки
 
@@ -48,4 +72,4 @@ GitHub Actions устанавливает зависимости, выполня
 
 После согласования отката выберите в Deployments только проверенную версию с серверной авторизацией и совместимой SQLite-схемой. При отсутствии такой версии оставьте адреса отключёнными. Не откатывайтесь на открытую статику, не удаляйте класс Durable Object или IndexedDB и не переиспользуйте тег миграции. Сверьте секрет, маршруты и привязки, повторите приёмку и приведите Git в соответствие с рабочей версией через отдельный PR.
 
-Справка — [Worker перед статикой](https://developers.cloudflare.com/workers/static-assets/binding/), [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [ветки сборки](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/), [откат](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/).
+Справка — [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), [Version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/), [Worker перед статикой](https://developers.cloudflare.com/workers/static-assets/binding/), [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [ветки сборки](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/), [откат](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/).
