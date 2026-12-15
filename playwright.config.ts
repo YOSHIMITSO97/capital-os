@@ -1,9 +1,22 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "e2e",
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        browserName: "chromium",
+        launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+      },
+    },
+    {
+      name: "mobile-webkit",
+      testMatch: "**/storage.spec.ts",
+      use: { ...devices["iPhone 13"], browserName: "webkit" },
+    },
+  ],
   use: {
     baseURL: "http://127.0.0.1:4173",
-    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
   webServer: {
     command: "npx vite preview --host 127.0.0.1 --port 4173 --strictPort",

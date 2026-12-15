@@ -18,7 +18,10 @@ test("Workbox replaces cached HTML and retains IndexedDB on the same origin", as
         body = Buffer.from(
           body
             .toString()
-            .replace(/(url:"index.html",revision:")[^"]+/, "$1" + revision),
+            .replace(
+              /"revision":"[^"]+","url":"index.html"/,
+              `"revision":"${revision}","url":"index.html"`,
+            ),
         );
       }
       if (url.pathname === "/" || url.pathname === "/index.html") {
@@ -30,6 +33,7 @@ test("Workbox replaces cached HTML and retains IndexedDB on the same origin", as
         "Content-Type":
           response.headers.get("content-type") ?? "application/octet-stream",
         "Cache-Control": "no-store",
+        "X-Capital-Until": response.headers.get("X-Capital-Until")!,
       });
       res.end(body);
     } catch {
@@ -59,13 +63,18 @@ test("Workbox replaces cached HTML and retains IndexedDB on the same origin", as
     await page.waitForFunction(
       async () => !!(await navigator.serviceWorker.ready).waiting,
     );
-    await page.goto("about:blank");
-    await page.goto(origin);
-    await expect(page).toHaveTitle("second CAPITAL OS");
+    // Release the old controlled document before testing the new worker.
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(origin);
+    await expect(reopened).toHaveTitle("second CAPITAL OS");
     await context.setOffline(true);
-    await page.reload();
-    await expect(page).toHaveTitle("second CAPITAL OS");
-    await expect(action).toHaveAttribute("aria-pressed", "true");
+    await reopened.reload();
+    await expect(reopened).toHaveTitle("second CAPITAL OS");
+    await expect(reopened.getByText("Оценить размер резерва")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   } finally {
     server.close();
     server.closeAllConnections();
