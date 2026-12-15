@@ -1,3 +1,4 @@
+import { formatMoney } from "./ui/money";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import {
@@ -162,7 +163,7 @@ function App() {
     finance = page === tabs[1],
     goals = page === tabs[2];
   const money = (n: number) =>
-    hidden ? "•••••" : n.toLocaleString("ru") + " ₽";
+    hidden ? "•••••" : formatMoney(n);
   return (
     <>
       <header className="row">

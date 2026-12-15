@@ -21,11 +21,15 @@ export function netWorth(assets: number, liabilities: number) {
 export function cashFlow(income: number, expenses: number) {
   return nonnegative(income) - nonnegative(expenses);
 }
-export function interest(balance: number, annualRate: number) {
-  return finite(nonnegative(balance) * (nonnegative(annualRate) / 12));
+export function interest(balance: number, nominalAnnualRate: number) {
+  return finite(nonnegative(balance) * (nonnegative(nominalAnnualRate) / 12));
 }
-export function annuity(principal: number, annualRate: number, term: number) {
-  const rate = nonnegative(annualRate) / 12;
+export function annuity(
+  principal: number,
+  nominalAnnualRate: number,
+  term: number,
+) {
+  const rate = nonnegative(nominalAnnualRate) / 12;
   positive(months(term));
   nonnegative(principal);
   return rate === 0
@@ -38,17 +42,22 @@ export function roi(finalValue: number, cost: number) {
 export function margin(revenue: number, cost: number) {
   return finite(1 - nonnegative(cost) / positive(revenue));
 }
-export function futureValue(initial: number, annualRate: number, term: number) {
-  const rate = finite(annualRate) / 12;
+export function futureValue(
+  initial: number,
+  nominalAnnualRate: number,
+  term: number,
+) {
+  const rate = finite(nominalAnnualRate) / 12;
   if (rate <= -1) throw new RangeError("Недопустимая ставка");
-  return finite(
-    nonnegative(initial) * Math.exp(months(term) * Math.log1p(rate)),
-  );
+  nonnegative(initial);
+  months(term);
+  if (initial === 0) return 0;
+  return finite(initial * Math.exp(term * Math.log1p(rate)));
 }
 export function fibonacci(low: number, high: number) {
   const span = positive(nonnegative(high) - nonnegative(low));
   return [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].map((ratio) => ({
     ratio,
-    value: high - span * ratio,
+    value: ratio === 1 ? low : high - span * ratio,
   }));
 }
