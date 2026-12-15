@@ -7,7 +7,13 @@ import {
 
 setCacheNameDetails({ prefix: "capital-staging" });
 // Install the shell, but do not register Workbox's cache-first fetch route.
-precache(self.__WB_MANIFEST);
+const shell = self.__WB_MANIFEST.filter((entry) =>
+  /^(index\.html|registerSW\.js|manifest\.webmanifest|icon-(192|512)\.png|assets\/[\w.-]+\.(js|css))$/.test(
+    entry.url,
+  ),
+);
+const paths = new Set(shell.map((entry) => "/" + entry.url));
+precache(shell);
 cleanupOutdatedCaches();
 clientsClaim();
 
@@ -26,7 +32,8 @@ async function load(request, url) {
     response = await fetch(request);
   } catch {
     // Never use a cached response for an HTTP denial or an authentication request.
-    if (url.pathname.startsWith("/auth/")) return Response.error();
+    if (url.search || (url.pathname !== "/" && !paths.has(url.pathname)))
+      return Response.error();
     const asset = await matchPrecache(
       url.pathname === "/" ? "index.html" : url.pathname,
     );
@@ -39,7 +46,7 @@ async function load(request, url) {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
-  if (response.status === 401 || response.status === 503) await forget();
+  if ([401, 403, 503].includes(response.status)) await forget();
   return response;
 }
 self.addEventListener("fetch", (event) => {

@@ -134,7 +134,6 @@ test(
     await page.getByText("Выйти из аккаунта").click();
     await page.getByRole("alert").waitFor();
     await context.setOffline(false);
-    await page.getByText("Выйти из аккаунта").click();
     await page.getByLabel("Пароль владельца").waitFor();
     assert.equal((await api.get("/auth/session")).status(), 401);
     assert.equal(
@@ -400,5 +399,45 @@ test(
     secure(await api.post("/auth/logout-all", { headers }), 204);
     secure(await prior(), 401);
     secure(await api.get("/auth/session"), 401);
+  },
+);
+
+test(
+  "owner can revoke other browsers from the demo UI",
+  { timeout: 30000 },
+  async (t) => {
+    const password = random();
+    const { api, baseURL, context } = await start(t, {
+      OWNER_PASSWORD: password,
+    });
+    const headers = { Origin: baseURL };
+    const login = () =>
+      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+    await login();
+    const prior = (await context.cookies())[0];
+    await login();
+    const page = await context.newPage();
+    page.setDefaultTimeout(9000);
+    await page.goto("/");
+    await page
+      .getByText("Ещё", { exact: true })
+      .evaluate((button) => button.click());
+    await page.getByText("Выйти на всех устройствах").waitFor();
+    const touched = page.waitForResponse(
+      (r) => r.url().endsWith("/auth/activity") && r.status() === 204,
+    );
+    await page.getByText("Ещё", { exact: true }).click();
+    await touched;
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Выйти на всех устройствах").click();
+    await page.getByLabel("Пароль владельца").waitFor();
+    assert.equal(
+      (
+        await api.get("/auth/session", {
+          headers: { Cookie: prior.name + "=" + prior.value },
+        })
+      ).status(),
+      401,
+    );
   },
 );
