@@ -11,6 +11,6 @@ npm run build
 npx playwright install --with-deps chromium
 npm run e2e
 ```
-При наличии системного Chromium вместо установки можно задать CHROMIUM_PATH=/usr/bin/chromium для npm run e2e. Playwright запускает собранное приложение на 127.0.0.1:4173. GitHub Actions выполняет проверки в PR и на main. Vercel Preview подключён отдельно. Условия доступа требуют проверки.
+При наличии системного Chromium вместо установки можно задать CHROMIUM_PATH=/usr/bin/chromium для npm run e2e. Playwright запускает собранное приложение на 127.0.0.1:4173. GitHub Actions выполняет проверки в PR и на main. Для Cloudflare добавлена проверка Wrangler без публикации. См. [настройку Access, сборки и откат](CLOUDFLARE.md).
 
 Перед разработкой прочитайте [правила](AGENTS.md), [контекст](PROJECT_CONTEXT.md), [план](ROADMAP.md), [передачу работы](HANDOFF.md) и исходники затрагиваемых модулей.
