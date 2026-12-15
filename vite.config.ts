@@ -1,6 +1,21 @@
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const revision =
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+if (!/^[a-f0-9]{40}$/i.test(revision)) throw new Error("Invalid Git SHA");
+
 export default defineConfig({
+  define: {
+    __BUILD__: JSON.stringify({
+      version: readFileSync("VERSION", "utf8").trim(),
+      sha: revision.slice(0, 7),
+      date: new Date().toISOString(),
+    }),
+  },
   preview: {
     allowedHosts: process.env.PREVIEW_HOST ? [process.env.PREVIEW_HOST] : [],
   },

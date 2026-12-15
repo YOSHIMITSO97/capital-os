@@ -20,6 +20,9 @@ import { demo as d } from "./ui/demo";
 import { read, save } from "./storage/actions";
 import "./ui/style.css";
 
+declare const __BUILD__: { version: string; sha: string; date: string };
+const build = __BUILD__;
+
 const tabs = ["Главная", "Финансы", "Цели", "Рынки", "Ещё"];
 const icons = [LayoutGrid, Wallet, Target, ChartCandlestick, Menu];
 const modules = [
@@ -162,8 +165,7 @@ function App() {
   const home = page === tabs[0],
     finance = page === tabs[1],
     goals = page === tabs[2];
-  const money = (n: number) =>
-    hidden ? "•••••" : formatMoney(n);
+  const money = (n: number) => (hidden ? "•••••" : formatMoney(n));
   return (
     <>
       <header className="row">
@@ -171,7 +173,7 @@ function App() {
           <h1>
             CAPITAL OS<span>.</span>
           </h1>
-          <small>Founder Edition · v0.2 candidate</small>
+          <small>Founder Edition · {build.version} candidate</small>
         </div>
         <div className="tools">
           <small>Демо</small>
@@ -248,14 +250,41 @@ function App() {
           </button>
         )}
         {page === "Ещё" ? (
-          <article>
-            {["Действия", ...modules].map((m) => (
-              <button className="row link" key={m} onClick={() => open(m)}>
-                {m}
-                <ChevronRight />
-              </button>
-            ))}
-          </article>
+          <>
+            <article aria-labelledby="about">
+              <h2 id="about">О приложении</h2>
+              <dl className="build">
+                <dt>Версия</dt>
+                <dd>{build.version} candidate</dd>
+                <dt>Git SHA</dt>
+                <dd>
+                  <code>{build.sha}</code>
+                </dd>
+                <dt>Дата сборки</dt>
+                <dd>
+                  <time dateTime={build.date}>
+                    {new Date(build.date).toLocaleString("ru-RU", {
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "UTC",
+                    })}{" "}
+                    UTC
+                  </time>
+                </dd>
+              </dl>
+            </article>
+            <article>
+              {["Действия", ...modules].map((m) => (
+                <button className="row link" key={m} onClick={() => open(m)}>
+                  {m}
+                  <ChevronRight />
+                </button>
+              ))}
+            </article>
+          </>
         ) : (
           (modules.includes(page) || page === "Рынки") && (
             <article>

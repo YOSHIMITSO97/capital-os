@@ -287,3 +287,18 @@ nav svg {
     width: 36px;
   }
 }
+.build {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.build dt {
+  color: #acafbd;
+}
+.build dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
