@@ -1,3 +1,4 @@
+import { Logout, useSession } from "./ui/Session";
 import { formatMoney } from "./ui/money";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
@@ -156,6 +157,7 @@ function Actions() {
   );
 }
 function App() {
+  const active = useSession();
   const [page, go] = useState("Главная");
   const [hidden, hide] = useState(false);
   function open(name: string) {
@@ -251,6 +253,7 @@ function App() {
         )}
         {page === "Ещё" ? (
           <>
+            {active && <Logout />}
             <article aria-labelledby="about">
               <h2 id="about">О приложении</h2>
               <dl className="build">

@@ -17,6 +17,8 @@ export default defineConfig({
     }),
   },
   preview: {
+    // Local Vite preview has no Worker. Simulate only its offline deadline.
+    headers: { "X-Capital-Until": String(Date.now() + 3600000) },
     allowedHosts: process.env.PREVIEW_HOST ? [process.env.PREVIEW_HOST] : [],
   },
   plugins: [
@@ -34,8 +36,11 @@ export default defineConfig({
           type: "image/png",
         })),
       },
-      workbox: {
-        cacheId: "capital-staging",
+      useCredentials: true,
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.js",
+      injectManifest: {
         globPatterns: ["**/*.{html,js,css,png}"],
       },
     }),

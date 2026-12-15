@@ -23,3 +23,6 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - run: npm run test:auth
+        env:
+          WRANGLER_SEND_METRICS: "false"
