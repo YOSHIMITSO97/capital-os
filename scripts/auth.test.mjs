@@ -426,7 +426,7 @@ test(
     const touched = page.waitForResponse(
       (r) => r.url().endsWith("/auth/activity") && r.status() === 204,
     );
-    await page.getByText("Ещё", { exact: true }).click();
+    await page.getByRole("button", { name: "Ещё", exact: true }).click();
     await touched;
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Выйти на всех устройствах").click();
