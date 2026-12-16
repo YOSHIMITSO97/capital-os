@@ -18,7 +18,7 @@ test("installed build identity is available offline on a narrow screen", async (
   await page.reload();
   await context.setOffline(true);
   await page.reload();
-  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await expect(page.locator("strong")).toHaveCount(0);
   const about = page.getByRole("article", { name: "О приложении" });
   await expect(about).toBeVisible();
   await expect(about.locator("code")).toHaveText(sha.slice(0, 7));

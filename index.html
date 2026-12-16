@@ -9,9 +9,64 @@
     <meta name="theme-color" content="#101116" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>CAPITAL OS</title>
+    <style>
+      .cover {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: grid;
+        place-content: center;
+        padding: 24px;
+        background: #101116;
+        color: #f6f6fa;
+        text-align: center;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      .cover b {
+        font-size: 24px;
+      }
+      .cover a,
+      .cover button {
+        color: #acb3ff;
+      }
+      .cover[hidden] {
+        display: none;
+      }
+      #privacy:not([hidden]) ~ #root {
+        visibility: hidden;
+      }
+      .cover[role="status"] p,
+      .cover[role="status"] a {
+        animation: show-retry 0s 2s backwards;
+      }
+      @keyframes show-retry {
+        from {
+          visibility: hidden;
+        }
+        to {
+          visibility: visible;
+        }
+      }
+    </style>
   </head>
   <body style="margin: 0; background: #101116">
-    <div id="root"></div>
+    <div id="privacy" class="cover" hidden>
+      <b>CAPITAL OS</b>
+      <p>Экран скрыт</p>
+      <button type="button">Вернуться в приложение</button>
+    </div>
+    <div id="root">
+      <div class="cover" role="status">
+        <b>CAPITAL OS</b>
+        <p>
+          Если приложение не открылось, проверьте соединение и повторите
+          загрузку.
+        </p>
+        <a href="/">Повторить загрузку</a>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -302,3 +302,19 @@ nav svg {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.connection {
+  color: #ffcd89;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.connection.online {
+  color: #83e6b3;
+}
+.connection.checking,
+.notice button,
+.notice a {
+  color: var(--accent);
+}
+.notice {
+  line-height: 1.45;
+}

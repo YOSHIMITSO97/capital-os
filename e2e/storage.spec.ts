@@ -13,8 +13,9 @@ test("offline actions stay local to their origin and outside the app cache", asy
   await expect(task).toBeEnabled();
   await context.setOffline(true);
   await page.reload();
-  await expect(task).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("strong")).toHaveText("1 250 000 ₽");
+  await expect(page.locator(".connection")).toContainText("Офлайн");
+  await expect(task).toHaveCount(0);
+  await expect(page.locator("strong")).toHaveCount(0);
   const denied = await page.evaluate(async () => {
     return Promise.all(
       ["/auth/session", "/api/ledger", "/index.html?private=1"].map(
