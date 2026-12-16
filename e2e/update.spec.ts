@@ -72,6 +72,10 @@ test("Workbox preserves IndexedDB through update and rollback on one origin", as
       await context.setOffline(true);
       await current.reload();
       await expect(current).toHaveTitle(next + " CAPITAL OS");
+      await expect(current.locator(".notice")).toBeVisible();
+      await expect(current.locator("strong")).toHaveCount(0);
+      await context.setOffline(false);
+      await current.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect(current.getByText("Оценить размер резерва")).toHaveAttribute(
         "aria-pressed",
         "true",

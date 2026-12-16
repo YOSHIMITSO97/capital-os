@@ -39,8 +39,15 @@ const modules = [
   "CAPITAL AI",
 ];
 const wealth = netWorth(d.assets, d.debt);
-function Chart({ hidden }: { hidden: boolean }) {
-  const [range, set] = useState(12);
+function Chart({
+  hidden,
+  range,
+  set,
+}: {
+  hidden: boolean;
+  range: number;
+  set: (value: number) => void;
+}) {
   const data = [...d.history, wealth / 1000].slice(-range);
   const min = Math.min(...data);
   const points = data.map((v, i) => [
@@ -156,20 +163,61 @@ function Actions() {
     </section>
   );
 }
+function About() {
+  return (
+    <article aria-labelledby="about">
+      <h2 id="about">О приложении</h2>
+      <dl className="build">
+        <dt>Версия</dt>
+        <dd>{build.version} candidate</dd>
+        <dt>Git SHA</dt>
+        <dd>
+          <code>{build.sha}</code>
+        </dd>
+        <dt>Дата сборки</dt>
+        <dd>
+          <time dateTime={build.date}>
+            {new Date(build.date).toLocaleString("ru-RU", {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: "UTC",
+            })}{" "}
+            UTC
+          </time>
+        </dd>
+      </dl>
+    </article>
+  );
+}
 function App() {
-  const active = useSession();
+  const { active, indicator, banner, logout, canExit } = useSession();
   const [page, go] = useState("Главная");
+  const [range, set] = useState(12);
   const [hidden, hide] = useState(false);
   function open(name: string) {
     go(name);
     window.scrollTo(0, 0);
   }
+  if (!active)
+    return (
+      <>
+        {indicator}
+        <h1>CAPITAL OS</h1>
+        {banner}
+        <About />
+        {canExit && <Logout logout={logout} />}
+      </>
+    );
   const home = page === tabs[0],
     finance = page === tabs[1],
     goals = page === tabs[2];
   const money = (n: number) => (hidden ? "•••••" : formatMoney(n));
   return (
     <>
+      {indicator}
       <header className="row">
         <div>
           <h1>
@@ -194,7 +242,7 @@ function App() {
             <article className="hero">
               <small>Чистый капитал</small>
               <strong>{money(wealth)}</strong>
-              <Chart hidden={hidden} />
+              <Chart hidden={hidden} range={range} set={set} />
               <div className="pair">
                 <div>
                   <small>Активы</small>
@@ -253,32 +301,8 @@ function App() {
         )}
         {page === "Ещё" ? (
           <>
-            {active && <Logout />}
-            <article aria-labelledby="about">
-              <h2 id="about">О приложении</h2>
-              <dl className="build">
-                <dt>Версия</dt>
-                <dd>{build.version} candidate</dd>
-                <dt>Git SHA</dt>
-                <dd>
-                  <code>{build.sha}</code>
-                </dd>
-                <dt>Дата сборки</dt>
-                <dd>
-                  <time dateTime={build.date}>
-                    {new Date(build.date).toLocaleString("ru-RU", {
-                      year: "numeric",
-                      month: "2-digit",
-                      day: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      timeZone: "UTC",
-                    })}{" "}
-                    UTC
-                  </time>
-                </dd>
-              </dl>
-            </article>
+            <Logout logout={logout} />
+            <About />
             <article>
               {["Действия", ...modules].map((m) => (
                 <button className="row link" key={m} onClick={() => open(m)}>

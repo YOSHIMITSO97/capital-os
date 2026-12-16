@@ -6,9 +6,11 @@ import { once } from "node:events";
 // does not reliably see requests initiated by a service worker.
 async function fixture(baseURL: string) {
   let mode: "ok" | "slow" | "hang" | "partial" | 401 | 403 | 503 = "ok";
+  let delay = 300;
+  let authOnly = false;
   const server = createServer(async (req, res) => {
     const path = req.url!;
-    const current = mode;
+    const current = authOnly && !path.startsWith("/auth/") ? "ok" : mode;
     if (path !== "/sw.js") {
       if (current === "hang") return;
       if (current === "partial") {
@@ -17,13 +19,13 @@ async function fixture(baseURL: string) {
         return;
       }
       if (current === "slow" || typeof current === "number")
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, delay));
       if (typeof current === "number") {
         res.writeHead(current).end("Denied");
         return;
       }
     }
-    if (path === "/auth/session") {
+    if (path === "/auth/session" || path === "/auth/activity") {
       res
         .writeHead(204, { "X-Capital-Until": String(Date.now() + 600000) })
         .end();
@@ -50,7 +52,9 @@ async function fixture(baseURL: string) {
   if (!addr || typeof addr === "string") throw Error();
   return {
     origin: "http://127.0.0.1:" + addr.port,
-    set(value: typeof mode) {
+    set(value: typeof mode, ms = 300, only = false) {
+      delay = ms;
+      authOnly = only;
       mode = value;
     },
     close() {
@@ -119,11 +123,17 @@ test("cold navigation with stale online flag, stalled headers and body, recovery
     const cold = await context.newPage();
     app.set("hang");
     await cold.goto(app.origin, { timeout: 16000 });
-    await expect(cold.locator(".task[aria-pressed=true]")).toHaveCount(1);
-    await expect(cold.locator("strong")).toBeVisible();
+    await expect(cold.locator(".connection")).toContainText(
+      "Ограниченный режим",
+      { timeout: 9000 },
+    );
+    await expect(cold.locator("strong")).toHaveCount(0);
     app.set("partial");
     await cold.reload({ timeout: 16000 });
-    await expect(cold.locator("strong")).toBeVisible();
+    await expect(cold.locator(".notice")).toContainText("Ограниченный режим", {
+      timeout: 9000,
+    });
+    await expect(cold.locator("strong")).toHaveCount(0);
     app.set("slow");
     const recovered = await cold.reload();
     expect(recovered?.headers()["x-test-mode"]).toBe("slow");
@@ -196,5 +206,116 @@ test("HTML offers recovery even when the offline JS bundle is missing", async ({
   await expect(
     page.getByRole("link", { name: "Повторить загрузку" }),
   ).toBeVisible();
+  await expect(page.locator("strong")).toHaveCount(0);
+});
+
+// Observe inserted nodes as well as the final state. A single intermediate
+// Dashboard mount would already let the app read the demo database.
+for (const [code, label] of [
+  [401, "Требуется вход"],
+  [403, "Доступ запрещён"],
+  [503, "Сервер недоступен"],
+] as const) {
+  test(
+    "session " + code + " before, at and after deadline never mounts Dashboard",
+    async ({ page, baseURL }) => {
+      test.setTimeout(50000);
+      const app = await fixture(baseURL!);
+      try {
+        await page.goto(app.origin);
+        await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+        await expect(page.locator("strong")).toBeVisible();
+        await page.addInitScript(() => {
+          new MutationObserver((records) => {
+            for (const record of records)
+              for (const node of Array.from(record.addedNodes))
+                if (
+                  node instanceof Element &&
+                  (node.matches("strong,.task") ||
+                    node.querySelector("strong,.task"))
+                )
+                  document.documentElement.dataset.exposed = "yes";
+          }).observe(document, { childList: true, subtree: true });
+        });
+        for (const delay of [300, 4000, 5200]) {
+          app.set(code, delay, delay <= 4000);
+          await page.reload();
+          if (delay > 4000)
+            await expect(page.locator(".notice")).toContainText(
+              "Ограниченный режим",
+              { timeout: 5500 },
+            );
+          await expect(page.locator(".connection")).toContainText(label, {
+            timeout: 8500,
+          });
+          await expect(page.locator("html")).not.toHaveAttribute(
+            "data-exposed",
+            "yes",
+          );
+          await expect(page.locator("strong")).toHaveCount(0);
+        }
+      } finally {
+        app.close();
+      }
+    },
+  );
+}
+
+test("late success stays restricted, manual recovery, revocation on reconnect and manual privacy resume", async ({
+  page,
+  baseURL,
+  context,
+}) => {
+  const app = await fixture(baseURL!);
+  try {
+    app.set("slow", 4800, true);
+    await page.goto(app.origin);
+    await expect(page.locator(".connection")).toContainText("Подключение");
+    await expect(page.locator(".notice")).toContainText("Ограниченный режим", {
+      timeout: 7500,
+    });
+    await page.waitForTimeout(1100);
+    await expect(page.locator("strong")).toHaveCount(0);
+    app.set("slow", 350, true);
+    await page.getByText("Повторить подключение").click();
+    await expect(page.locator(".connection")).toContainText("Подключение");
+    await expect(
+      page.getByText("Соединение восстановлено", { exact: false }),
+    ).toHaveCount(1);
+    await expect(page.locator(".notice")).toHaveCount(0);
+    await expect(page.locator("strong")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.getByText("Вернуться в приложение").click();
+    await expect(page.locator(".connection")).toContainText("В сети");
+    await context.setOffline(true);
+    await expect(page.locator(".notice")).toHaveCount(1);
+    app.set(401, 500, true);
+    await context.setOffline(false);
+    await expect(page.locator(".connection")).toContainText("Требуется вход");
+    await expect(page.locator("strong")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Войти в аккаунт" }),
+    ).toBeVisible();
+  } finally {
+    app.close();
+  }
+});
+
+test("pending logout survives restart and cannot be bypassed by focus or online", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await expect(page.locator("strong")).toBeVisible();
+  await context.setOffline(true);
+  await page.getByText("Выйти из аккаунта").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // Vite has no logout endpoint, so pending must remain locked.
+  await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.locator("strong")).toHaveCount(0);
 });

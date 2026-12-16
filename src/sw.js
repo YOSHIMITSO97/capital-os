@@ -103,7 +103,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin === self.location.origin &&
     event.request.method === "GET" &&
-    url.pathname !== "/auth/login"
+    !url.pathname.startsWith("/auth/")
   ) {
     event.respondWith(load(event.request, url));
   }

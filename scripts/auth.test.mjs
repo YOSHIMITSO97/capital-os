@@ -129,8 +129,8 @@ test(
     await page.locator('.task[aria-pressed="true"]:enabled').waitFor();
     await context.setOffline(true);
     await page.reload();
-    await page.locator("strong").waitFor();
-    await page.getByText("Ещё", { exact: true }).click();
+    await page.locator(".notice").waitFor();
+    assert.equal(await page.locator("strong").count(), 0);
     await page.getByText("Выйти из аккаунта").click();
     await page.getByRole("alert").waitFor();
     await context.setOffline(false);
@@ -419,6 +419,7 @@ test(
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
     await page.goto("/");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page
       .getByText("Ещё", { exact: true })
       .evaluate((button) => button.click());

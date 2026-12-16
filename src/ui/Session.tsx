@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState, useRef } from "react";
 import { personalVault } from "../storage/vault";
 
 async function closeSession() {
@@ -29,145 +29,227 @@ async function closeSession() {
 
 const pendingKey = "capital-pending-logout";
 type Scope = "current" | "all";
-let sending = false;
+let sending: Promise<void> | undefined;
 async function revoke(scope: Scope) {
   personalVault.lock();
-  if (sending) return;
-  sending = true;
-  try {
-    if (localStorage.getItem(pendingKey) === "all") scope = "all";
-    localStorage.setItem(pendingKey, scope);
-    const response = await fetch(
-      scope === "all" ? "/auth/logout-all" : "/auth/logout",
-      { method: "POST", cache: "no-store", signal: AbortSignal.timeout(8000) },
-    );
-    if (response.status !== 204) {
-      if (scope === "all" && response.status === 401) {
-        localStorage.removeItem(pendingKey);
-        alert(
-          "Сессия истекла. Войдите снова и повторите выход на всех устройствах.",
-        );
-        await closeSession();
-        return;
-      }
-      throw Error();
+  return (sending ??= sendLogout(scope).finally(() => {
+    sending = undefined;
+  }));
+}
+async function sendLogout(scope: Scope) {
+  if (localStorage.getItem(pendingKey) === "all") scope = "all";
+  localStorage.setItem(pendingKey, scope);
+  const response = await fetch(
+    scope === "all" ? "/auth/logout-all" : "/auth/logout",
+    { method: "POST", cache: "no-store", signal: AbortSignal.timeout(8000) },
+  );
+  if (response.status !== 204) {
+    if (scope === "all" && response.status === 401) {
+      localStorage.removeItem(pendingKey);
+      alert(
+        "Сессия истекла. Войдите снова и повторите выход на всех устройствах.",
+      );
+      await closeSession();
+      return;
     }
-    localStorage.removeItem(pendingKey);
-    if (typeof BroadcastChannel !== "undefined") {
-      const channel = new BroadcastChannel("capital-auth");
-      channel.postMessage("logout");
-      channel.close();
-    }
-    await closeSession();
-  } finally {
-    sending = false;
+    throw Error();
   }
+  localStorage.removeItem(pendingKey);
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel("capital-auth");
+    channel.postMessage("logout");
+    channel.close();
+  }
+  await closeSession();
 }
 
+const labels = {
+  online: "В сети",
+  checking: "Подключение…",
+  offline: "Офлайн",
+  limited: "Ограниченный режим",
+  unavailable: "Сервер недоступен",
+  login: "Требуется вход",
+  forbidden: "Доступ запрещён",
+};
+type Status = keyof typeof labels;
+const denial = (code: number): Status | undefined =>
+  code === 401
+    ? "login"
+    : code === 403
+      ? "forbidden"
+      : code === 503
+        ? "unavailable"
+        : undefined;
+
 export function useSession() {
-  const [active, setActive] = useState(false);
+  const [view, setView] = useState<{ status: Status; pending: boolean }>({
+    status: "checking",
+    pending: false,
+  });
+  const [restored, notify] = useState(false);
+  const retry = useRef<() => void>(() => {});
+  const logout = useRef<(scope: Scope) => void>(() => {});
+  const suspended = useRef(false);
+  // Only uncover after React commits the new (possibly restricted) tree.
   useLayoutEffect(() => {
-    let expiry: number | undefined;
+    if (suspended.current || document.hidden) return;
+    document.getElementById("root")!.inert = false;
+    document.getElementById("privacy")!.hidden = true;
+  }, [view]);
+
+  useLayoutEffect(() => {
+    let expiry: number | undefined,
+      toast: number | undefined,
+      retryTimer: number | undefined;
     let lastSent = -Infinity;
-    let authenticated = false;
+    let authenticated = false,
+      recovering = false,
+      disposed = false,
+      closing = false;
     let generation = 0;
+    let request: AbortController | undefined;
     const root = document.getElementById("root")!;
     const cover = document.getElementById("privacy")!;
     const back = cover.querySelector("button")!;
-    let suspended = false;
-    const channel =
-      typeof BroadcastChannel !== "undefined"
-        ? new BroadcastChannel("capital-auth")
-        : null;
-    if (channel) channel.onmessage = () => void closeSession();
     function lock() {
       generation++;
+      request?.abort();
+      clearTimeout(expiry);
+      clearTimeout(retryTimer);
       authenticated = false;
       personalVault.lock();
     }
     function conceal() {
-      suspended = true;
+      suspended.current = true;
       cover.hidden = false;
       root.inert = true;
       lock();
     }
-    function reveal() {
-      if (suspended || document.hidden) return;
-      cover.querySelector("p")!.textContent = "Экран скрыт";
-      root.inert = false;
-      cover.hidden = true;
+    function finish() {
+      closing = true;
+      conceal();
+      void closeSession();
     }
-    function schedule(response: Response) {
-      const until = Number(response.headers.get("X-Capital-Until"));
-      if (!Number.isFinite(until) || until <= 0) return;
-      setActive(true);
-      clearTimeout(expiry);
-      expiry = window.setTimeout(
-        () => void closeSession(),
-        Math.max(0, until - Date.now()),
-      );
-    }
-    async function check(touch = false) {
-      if (document.hidden || suspended) return conceal();
-      const pending = localStorage.getItem(pendingKey);
-      if (pending) {
-        lock();
-        reveal();
-        setActive(true);
-        await revoke(pending === "all" ? "all" : "current").catch(() => {});
-        return;
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel("capital-auth")
+        : null;
+    if (channel) channel.onmessage = finish;
+    function show(status: Status, pending = false) {
+      if (disposed || closing || suspended.current || document.hidden) return;
+      if (status !== "online") {
+        authenticated = false;
+        personalVault.lock();
+        notify(false);
+        if (status !== "checking") recovering = true;
+      } else if (recovering) {
+        recovering = false;
+        notify(true);
+        clearTimeout(toast);
+        toast = window.setTimeout(() => notify(false), 3000);
       }
+      setView({ status, pending });
+    }
+    function restrict(allowRetry: boolean, pending = false) {
+      show(navigator.onLine ? "limited" : "offline", pending);
+      // One probe for silent VPN recovery. Further attempts need an event or user action.
+      if (allowRetry && navigator.onLine)
+        retryTimer = window.setTimeout(() => void check(false, false), 15000);
+    }
+    async function check(touch = false, allowRetry = true) {
+      if (disposed || closing || suspended.current || document.hidden) return;
+      if (!touch) lock();
       const ticket = ++generation;
-      let response: Response;
-      try {
-        response = await fetch(touch ? "/auth/activity" : "/auth/session", {
-          method: touch ? "POST" : "GET",
-          cache: "no-store",
-          signal: AbortSignal.timeout(8000),
-        });
-      } catch {
-        if (ticket !== generation) return;
-        lock();
-        const offline = generation;
-        const shell = await caches
-          .match("/index.html", { ignoreSearch: true })
-          .catch(() => undefined);
-        if (offline !== generation) return;
-        const until = Number(shell?.headers.get("X-Capital-Until"));
-        if (shell && Number.isFinite(until) && until > Date.now()) {
-          schedule(shell);
-          reveal(); // only the demo can resume offline
-        } else if (cover.hidden === false) {
-          cover.querySelector("p")!.textContent =
-            "Нет доступной офлайн-копии. Проверьте соединение.";
+      const pending = localStorage.getItem(pendingKey);
+      if (!touch || pending) show("checking", !!pending);
+      if (pending) {
+        try {
+          await revoke(pending === "all" ? "all" : "current");
+        } catch {
+          if (ticket === generation) restrict(allowRetry, true);
         }
         return;
       }
-      if (ticket !== generation) return;
-      if (response.status === 204) {
+      const controller = (request = new AbortController());
+      const deadline = performance.now() + 4000;
+      let late = false;
+      const soft = window.setTimeout(() => {
+        if (ticket !== generation) return;
+        late = true;
+        restrict(allowRetry);
+      }, 4000);
+      const hard = window.setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch(
+          touch ? "/auth/activity" : "/auth/session",
+          {
+            method: touch ? "POST" : "GET",
+            cache: "no-store",
+            redirect: "error",
+            signal: controller.signal,
+          },
+        );
+        if (
+          ticket !== generation ||
+          document.hidden ||
+          localStorage.getItem(pendingKey)
+        )
+          return;
+        const denied = denial(response.status);
+        if (denied) {
+          lock();
+          show(denied);
+          return;
+        }
+        // A late refusal can tighten access. A late success cannot grant it.
+        if (late) return;
+        if (performance.now() >= deadline) {
+          restrict(allowRetry);
+          return;
+        }
+        const until = Number(response.headers.get("X-Capital-Until"));
+        if (
+          response.status !== 204 ||
+          !Number.isSafeInteger(until) ||
+          until <= Date.now()
+        ) {
+          restrict(allowRetry);
+          return;
+        }
         authenticated = true;
-        schedule(response);
-      } else if (response.status !== 200 || location.protocol === "https:") {
-        await closeSession();
-        return;
+        show("online");
+        clearTimeout(expiry);
+        expiry = window.setTimeout(() => {
+          lock();
+          show("login");
+        }, until - Date.now());
+      } catch {
+        if (ticket === generation && !late) restrict(allowRetry);
+      } finally {
+        clearTimeout(soft);
+        clearTimeout(hard);
+        if (request === controller) request = undefined;
       }
-      reveal();
     }
     function foreground() {
       if (document.hidden) return conceal();
-      suspended = false;
+      suspended.current = false;
       resume();
     }
     function resume() {
       void check();
     }
-    function controllerChanged() {
-      lock();
+    retry.current = resume;
+    logout.current = (scope) => {
+      if (localStorage.getItem(pendingKey) !== "all")
+        localStorage.setItem(pendingKey, scope);
       resume();
-    }
+    };
     function activity(event: Event) {
       if (
         !authenticated ||
+        request ||
         !event.isTrusted ||
         document.hidden ||
         performance.now() - lastSent < 30000
@@ -178,8 +260,9 @@ export function useSession() {
     }
     function storage(event: StorageEvent) {
       if (event.key !== pendingKey) return;
-      if (event.newValue) lock();
-      else void closeSession();
+      if (!event.newValue) return finish();
+      lock();
+      restrict(false, true);
     }
     if (document.hidden) conceal();
     else resume();
@@ -188,44 +271,93 @@ export function useSession() {
       window.addEventListener(name, activity, { passive: true });
     document.addEventListener("visibilitychange", foreground);
     window.addEventListener("online", resume);
-    window.addEventListener("offline", lock);
+    window.addEventListener("offline", resume);
     window.addEventListener("pagehide", conceal);
     window.addEventListener("blur", conceal);
     window.addEventListener("focus", foreground);
     back.addEventListener("click", foreground);
     window.addEventListener("pageshow", foreground);
     window.addEventListener("storage", storage);
-    navigator.serviceWorker?.addEventListener(
-      "controllerchange",
-      controllerChanged,
-    );
+    navigator.serviceWorker?.addEventListener("controllerchange", resume);
     return () => {
+      disposed = true;
       lock();
-      clearTimeout(expiry);
+      clearTimeout(toast);
       channel?.close();
       for (const name of events) window.removeEventListener(name, activity);
       document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("online", resume);
-      window.removeEventListener("offline", lock);
+      window.removeEventListener("offline", resume);
       window.removeEventListener("pagehide", conceal);
       window.removeEventListener("blur", conceal);
       window.removeEventListener("focus", foreground);
       back.removeEventListener("click", foreground);
       window.removeEventListener("pageshow", foreground);
       window.removeEventListener("storage", storage);
-      navigator.serviceWorker?.removeEventListener(
-        "controllerchange",
-        controllerChanged,
-      );
+      navigator.serviceWorker?.removeEventListener("controllerchange", resume);
     };
   }, []);
-  return active;
+  const { status, pending } = view;
+  const active = status === "online";
+  const indicator = (
+    <div className={"connection " + status} role="status">
+      <span aria-hidden="true">
+        {active ? "●" : status === "checking" ? "◌" : "◈"}
+      </span>{" "}
+      {labels[status]}
+      {restored && active && <span> · Соединение восстановлено</span>}
+    </div>
+  );
+  const banner = (
+    <article className="notice">
+      {status === "checking" ? (
+        <p>Проверяем доступ…</p>
+      ) : (
+        <>
+          <h2>
+            {status === "forbidden"
+              ? "Доступ запрещён"
+              : status === "login"
+                ? "Войдите снова"
+                : "Ограниченный режим"}
+          </h2>
+          {pending && (
+            <p role="alert">
+              Выход не подтверждён. При восстановлении связи повторим запрос.
+            </p>
+          )}
+          {status === "login" ? (
+            <a href="/auth/login">Войти в аккаунт</a>
+          ) : (
+            <>
+              <p>
+                {status === "forbidden"
+                  ? "Сервер отказал в доступе."
+                  : "Не удалось подключиться к серверу. Проверьте интернет-соединение или настройки VPN."}
+              </p>
+              <p>
+                Доступны сведения о сборке. Показатели и отметки скрыты до
+                проверки сессии.
+              </p>
+              <button onClick={() => retry.current()}>
+                Повторить подключение
+              </button>
+            </>
+          )}
+        </>
+      )}
+    </article>
+  );
+  return {
+    active,
+    indicator,
+    banner,
+    logout: (scope: Scope) => logout.current(scope),
+    canExit: !pending && !["checking", "login", "forbidden"].includes(status),
+  };
 }
-export function Logout() {
-  const [failed, setFailed] = useState(!!localStorage.getItem(pendingKey));
-  function logout(scope: Scope) {
-    void revoke(scope).catch(() => setFailed(true));
-  }
+
+export function Logout({ logout }: { logout: (scope: Scope) => void }) {
   return (
     <article>
       <button className="row link" onClick={() => logout("current")}>
@@ -240,11 +372,6 @@ export function Logout() {
       >
         Выйти на всех устройствах
       </button>
-      {failed && (
-        <p role="alert">
-          Выход не подтверждён. При восстановлении связи повторим запрос.
-        </p>
-      )}
     </article>
   );
 }

@@ -35,5 +35,6 @@ test("offline reload", async ({ page, context }) => {
   await page.reload();
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator("strong")).toHaveText("1 250 000 ₽");
+  await expect(page.locator(".notice")).toContainText("Ограниченный режим");
+  await expect(page.locator("strong")).toHaveCount(0);
 });
