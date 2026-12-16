@@ -179,24 +179,17 @@ async function handle(request, env) {
         : reply(204);
     }
     const size = Number(request.headers.get("Content-Length"));
-    if (!Number.isInteger(size) || size <= 0 || size > 800100)
+    if (!Number.isInteger(size) || size <= 0 || size > 800256)
       return reply(413);
     if (request.headers.get("Content-Type") !== "application/json")
       return reply(415);
     const message = await request.json().catch(() => null);
-    if (
-      !message ||
-      !validPacket(message.box) ||
-      JSON.stringify(message.box).length > 800000
-    )
-      return reply(400);
+    if (!message || !validPacket(message.box)) return reply(400);
+    const serialized = JSON.stringify(message.box);
+    if (serialized.length > 800000) return reply(413);
     if (!(await owner.check(token))) return reply(401);
     return reply(
-      await replica.publish(
-        message.base,
-        message.baseTag,
-        JSON.stringify(message.box),
-      ),
+      await replica.publish(message.base, message.baseTag, serialized),
     );
   }
   if (url.pathname.startsWith("/api/")) return reply(404);

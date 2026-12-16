@@ -130,6 +130,12 @@ export function Finance({
   const goal = j.goals.find((x) => x.id === edit);
   const current = today();
   const money = (n: number) => (hidden ? "•••••" : rubles(n));
+  const delta = (a: number, b: number) => {
+    const result = BigInt(a) - BigInt(b);
+    return Number.isSafeInteger(Number(result))
+      ? Number(result)
+      : "За пределами лимита";
+  };
   const metric = (title: string, value: number | string) => (
     <div className="row metric" key={title}>
       <span>{title}</span>
@@ -533,7 +539,19 @@ export function Finance({
     );
   }
   function projection() {
-    const base = forecast(debts, 0, "rate");
+    let base;
+    try {
+      base = forecast(debts, 0, "rate");
+      forecast(debts, extra, "rate");
+      forecast(debts, extra, "small");
+    } catch {
+      return (
+        <article>
+          Прогноз превышает лимит.{" "}
+          <button onClick={() => setExtra(0)}>Сбросить доплату</button>
+        </article>
+      );
+    }
     return (
       <article>
         <h2>Прогноз погашения</h2>
@@ -768,7 +786,7 @@ export function Finance({
           {metric("Расходы", report.expenses)}
           {metric(
             "Изменение к прошлому месяцу",
-            report.expenses - old.expenses,
+            delta(report.expenses, old.expenses),
           )}
         </article>
         {j.limits
@@ -779,10 +797,12 @@ export function Finance({
               {metric("Лимит", l.amount)}
               {metric(
                 "Осталось",
-                l.amount -
-                  (l.category
+                delta(
+                  l.amount,
+                  l.category
                     ? (report.breakdown.get(l.category) ?? 0)
-                    : report.expenses),
+                    : report.expenses,
+                ),
               )}
             </article>
           ))}

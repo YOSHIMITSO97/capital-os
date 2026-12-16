@@ -137,3 +137,14 @@ it("uses Moscow calendar boundary regardless of device zone", () => {
   expect(today(new Date("2026-02-28T21:00:00Z"))).toBe("2026-03-01");
   expect(moscow("2026-02-28T21:00:00Z")).toBe("01.03.2026, 00:00 МСК");
 });
+
+it("isolates category limits and scheduled dates from posted amounts", () => {
+  const j = sample();
+  j.limits.push({ category: "Прочее", month, amount: 12000 });
+  const r = project(j, month);
+  expect(j.limits[0].amount - r.breakdown.get("Прочее")!).toBe(1470);
+  expect(project(j, "2026-02", "2026-02-28").wealth).toBe(0);
+  expect(project(j, "2026-04").expenses).toBe(0);
+  j.ops[1].amount = 900000;
+  expect(() => project(j, month)).toThrow();
+});

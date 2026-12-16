@@ -506,6 +506,17 @@ test(
     const current = await read.json();
     assert.ok([a.change, c.change].includes(current.change));
     assert.equal(await put(packet, current.change), 409);
+    const large = { ...next(), revision: 3 };
+    large.sealed.data = b(590000);
+    assert.equal(await put(large, current.change), 204);
+    assert.equal((await (await api.get(url)).json()).tag, large.tag);
+    assert.equal(
+      await put(
+        { ...large, sealed: { ...large.sealed, data: b(601000) } },
+        large.change,
+      ),
+      413,
+    );
     await api.post("/auth/logout-all", { headers });
     assert.equal((await api.get(url)).status(), 401);
     assert.equal(await put(current, packet.change), 401);
