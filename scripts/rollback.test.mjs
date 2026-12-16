@@ -28,6 +28,10 @@ test(
     const password = randomBytes(32).toString("hex");
     await mkdir(join(dir, "worker"));
     await mkdir(join(dir, "scripts"));
+    await writeFile(
+      join(dir, "worker/replica.js"),
+      await text("worker/replica.js"),
+    );
     const entry = join(dir, "scripts/local-worker.js");
     await writeFile(entry, await text("scripts/local-worker.js"));
     const config = join(dir, "scripts/wrangler.jsonc");

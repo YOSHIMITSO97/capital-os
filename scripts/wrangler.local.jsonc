@@ -13,9 +13,13 @@
     "run_worker_first": true
   },
   "durable_objects": {
-    "bindings": [{ "name": "OWNER", "class_name": "OwnerSessions" }]
+    "bindings": [
+      { "name": "FINANCE", "class_name": "FinanceReplica" },
+      { "name": "OWNER", "class_name": "OwnerSessions" }
+    ]
   },
   "migrations": [
-    { "tag": "auth-v1", "new_sqlite_classes": ["OwnerSessions"] }
+    { "tag": "auth-v1", "new_sqlite_classes": ["OwnerSessions"] },
+    { "tag": "finance-v1", "new_sqlite_classes": ["FinanceReplica"] }
   ]
 }

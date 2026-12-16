@@ -442,3 +442,68 @@ test(
     );
   },
 );
+
+test(
+  "encrypted CAS: requires session and origin, rejects plaintext, races and replays",
+  { timeout: 30000 },
+  async (t) => {
+    const password = random();
+    const { api, baseURL, context } = await start(t, {
+      OWNER_PASSWORD: password,
+    });
+    const url = "/api/vault",
+      headers = { Origin: baseURL };
+    assert.equal((await api.get(url)).status(), 401);
+    const login = () =>
+      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+    await login();
+    assert.equal((await api.get(url)).status(), 204);
+    const b = (n) => randomBytes(n).toString("base64");
+    const wrap = () => ({ iv: b(12), salt: b(16), data: b(48) });
+    const packet = {
+      format: 1,
+      master: wrap(),
+      rescue: wrap(),
+      sealed: wrap(),
+      payload: 1,
+      revision: 1,
+      device: crypto.randomUUID(),
+      vault: crypto.randomUUID(),
+      change: crypto.randomUUID(),
+      date: new Date().toISOString(),
+      tag: b(32),
+    };
+    const put = async (box, base = null) =>
+      (await api.put(url, { headers, data: { base, box } })).status();
+    assert.equal(await put({ ...packet, note: "synthetic" }), 400);
+    assert.equal(
+      (await api.put(url, { data: { base: null, box: packet } })).status(),
+      403,
+    );
+    assert.equal(await put(packet), 204);
+    assert.equal(await put(packet), 204);
+    const next = () => ({
+      ...packet,
+      change: crypto.randomUUID(),
+      revision: 2,
+      sealed: wrap(),
+    });
+    const a = next(),
+      c = next();
+    assert.deepEqual(
+      (
+        await Promise.all([put(a, packet.change), put(c, packet.change)])
+      ).sort(),
+      [204, 409],
+    );
+    const read = await api.get(url);
+    assert.match(read.headers()["cache-control"], /no-store/);
+    const current = await read.json();
+    assert.ok([a.change, c.change].includes(current.change));
+    assert.equal(await put(packet, current.change), 409);
+    await api.post("/auth/logout-all", { headers });
+    assert.equal((await api.get(url)).status(), 401);
+    assert.equal(await put(current, packet.change), 401);
+    await context.clearCookies();
+  },
+);

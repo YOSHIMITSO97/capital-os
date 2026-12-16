@@ -3,6 +3,7 @@
 import worker, { OwnerSessions } from "../worker/index.js";
 import { ownerOrigin } from "../worker/origin.js";
 export { OwnerSessions };
+export { FinanceReplica } from "../worker/replica.js";
 
 export default {
   fetch(request, env) {

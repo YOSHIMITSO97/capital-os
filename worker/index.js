@@ -1,3 +1,5 @@
+import { validPacket } from "./replica.js";
+export { FinanceReplica } from "./replica.js";
 import { DurableObject } from "cloudflare:workers";
 import { isOwnerOrigin } from "./origin.js";
 import { SessionPolicy, lifetime } from "./policy.js";
@@ -160,6 +162,40 @@ async function handle(request, env) {
       Location: "/",
     });
   }
+  if (url.pathname === "/api/vault") {
+    if (!["GET", "PUT"].includes(request.method)) return reply(405);
+    if (
+      request.method === "PUT" &&
+      request.headers.get("Origin") !== url.origin
+    )
+      return reply(403);
+    const token = getToken(request);
+    if (!token || !(await owner.check(token))) return reply(401);
+    const replica = env.FINANCE.getByName("owner");
+    if (request.method === "GET") {
+      const data = await replica.latest();
+      return data
+        ? reply(200, data, { "Content-Type": "application/json" })
+        : reply(204);
+    }
+    const size = Number(request.headers.get("Content-Length"));
+    if (!Number.isInteger(size) || size <= 0 || size > 800100)
+      return reply(413);
+    if (request.headers.get("Content-Type") !== "application/json")
+      return reply(415);
+    const message = await request.json().catch(() => null);
+    if (
+      !message ||
+      !validPacket(message.box) ||
+      JSON.stringify(message.box).length > 800000
+    )
+      return reply(400);
+    if (!(await owner.check(token))) return reply(401);
+    return reply(
+      await replica.publish(message.base, JSON.stringify(message.box)),
+    );
+  }
+  if (url.pathname.startsWith("/api/")) return reply(404);
   if (
     !["GET", "HEAD"].includes(request.method) ||
     login ||
