@@ -9,7 +9,9 @@ const encode = (input: Uint8Array) => {
   return btoa(s);
 };
 function decode(s: string, length?: number) {
-  const raw = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const binary = atob(s),
+    raw = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) raw[i] = binary.charCodeAt(i);
   if (encode(raw) !== s || (length && raw.length !== length))
     throw Error("Некорректный формат");
   return raw;
@@ -17,6 +19,8 @@ function decode(s: string, length?: number) {
 export const recoveryCode = () => encode(bytes(32));
 export const id = () => crypto.randomUUID();
 export const maxBytes = 800000;
+export class EnvelopeLimit extends Error {}
+export const envelopeSize = (box: Box) => JSON.stringify(box).length;
 type Wrap = { salt: string; iv: string; data: string };
 type Header = { format: 1; vault: string; master: Wrap; rescue: Wrap };
 export type Box = Header & {
@@ -108,9 +112,9 @@ async function read(
 }
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export function inspect(box: Box) {
+  if (box && envelopeSize(box) > maxBytes) throw new EnvelopeLimit();
   if (
     !box ||
-    JSON.stringify(box).length > maxBytes ||
     box.format !== 1 ||
     Object.keys(box).sort().join() !==
       "change,date,device,format,master,payload,rescue,revision,sealed,tag,vault" ||

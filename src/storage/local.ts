@@ -7,6 +7,7 @@ import { lease } from "./vault";
 export type Slot = {
   box: Box;
   base: string | null;
+  baseHash?: string;
   baseTag: string | null;
   dirty: number;
   synced: number;
@@ -74,12 +75,21 @@ export function edited(old: Slot | undefined, box: Box): Slot {
   return {
     box,
     base: old?.base ?? null,
+    baseHash: old?.baseHash,
     baseTag: old?.baseTag ?? null,
     dirty: (old?.dirty ?? 0) + 1,
     synced: old?.synced ?? 0,
     backup: old?.backup ?? 0,
     stamp: id(),
   };
+}
+// Pin the entire last acknowledged packet even across DEK rotation.
+export async function fingerprint(box: Box) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(box)),
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
 // Compare the tab's read stamp inside the same transaction as the write.
 // Never perform cryptography while an IndexedDB transaction is active.
@@ -92,6 +102,15 @@ export async function commit(
 ) {
   guard();
   inspect(next.box);
+  if (
+    next.dirty &&
+    previous &&
+    !previous.dirty &&
+    next.base === previous.box.change
+  ) {
+    next.baseHash = await fingerprint(previous.box);
+    guard();
+  }
   const db = await connect();
   const tx = db.transaction(stores, "readwrite");
   try {

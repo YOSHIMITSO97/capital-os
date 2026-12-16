@@ -1,5 +1,5 @@
 import { id, inspect, type Box, type Keys } from "./cipher";
-import type { Slot } from "./local";
+import { fingerprint, type Slot } from "./local";
 import { personalVault, type lease } from "./vault";
 import { project, type Journal } from "../core/journal";
 export type Guard = ReturnType<typeof lease>;
@@ -60,7 +60,14 @@ export async function synchronize(slot: Slot, keys: Keys, guard: Guard) {
       if (other.tag !== slot.box.tag) throw Error();
       return { next: synced(other, slot.backup) };
     }
-    if (other.change === slot.base && other.tag !== slot.baseTag) throw Error();
+    if (other.change === slot.base) {
+      if (other.tag !== slot.baseTag) throw Error();
+      if (slot.baseHash) {
+        if ((await fingerprint(other)) !== slot.baseHash)
+          throw Error("Повреждён серверный снимок");
+      } else await keys.verify(other);
+      guard();
+    }
     if (other.change !== slot.base) {
       if (
         slot.dirty ||

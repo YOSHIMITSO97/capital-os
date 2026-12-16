@@ -76,3 +76,59 @@ it("lost acknowledgments are idempotent and divergent imports never publish over
     key.lock();
   }
 });
+
+it("refuses oversize writes without losing export of the last valid box", async () => {
+  const { EnvelopeLimit, envelopeSize } = await import("./cipher");
+  const key = await Keys.create(phrase, code);
+  const box = await key.save({ note: "a".repeat(599000) }, 1, device);
+  expect(envelopeSize(box)).toBeGreaterThan(799000);
+  await expect(
+    key.save({ note: "a".repeat(600000) }, 2, device),
+  ).rejects.toBeInstanceOf(EnvelopeLimit);
+  const backup = JSON.parse(await key.backup(box));
+  await key.checkBackup(backup);
+  expect(await key.open(backup.box)).toEqual({ note: "a".repeat(599000) });
+}, 20000);
+it("pins the base across rekey, refuses corruption, preserves a pending update on failed PUT", async () => {
+  const { synchronize, synced } = await import("./sync");
+  const { edited, fingerprint } = await import("./local");
+  const old = await Keys.create(phrase, code);
+  const first = await old.save({}, 1, id());
+  const secret = recoveryCode();
+  const fresh = await Keys.create(phrase + "2", secret, first.vault);
+  const next = await fresh.save({}, 2, id());
+  const pending = {
+    ...edited(synced(first), next),
+    baseHash: await fingerprint(first),
+  };
+  const original = globalThis.fetch;
+  let puts = 0,
+    head = { ...first, date: new Date(0).toISOString() };
+  try {
+    globalThis.fetch = async (_, init) => {
+      if (init?.method === "GET") return Response.json(head);
+      puts++;
+      if (puts === 1) throw Error("offline");
+      return new Response(null, { status: 503 });
+    };
+    const attempt = () => synchronize(pending, fresh, () => {});
+    await expect(attempt()).rejects.toThrow();
+    expect(puts).toBe(0);
+    head = first;
+    await expect(attempt()).rejects.toThrow();
+    await expect(attempt()).rejects.toThrow();
+    expect(puts).toBe(2);
+    expect(pending.dirty).toBe(1);
+    head = next;
+    expect((await attempt()).next?.dirty).toBe(0);
+    expect((await synchronize(synced(first), old, () => {})).conflict).toEqual(
+      next,
+    );
+    await expect(Keys.unlock(next, code, true)).rejects.toThrow();
+    const peer = await Keys.unlock(next, secret, true);
+    expect(await peer.open(next)).toEqual({});
+    expect(await old.open(first)).toEqual({});
+  } finally {
+    globalThis.fetch = original;
+  }
+}, 20000);

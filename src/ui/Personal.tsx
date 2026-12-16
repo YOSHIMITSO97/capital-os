@@ -18,7 +18,14 @@ import {
   CalendarDays,
   Menu,
 } from "lucide-react";
-import { Keys, recoveryCode, type Box } from "../storage/cipher";
+import {
+  EnvelopeLimit,
+  envelopeSize,
+  maxBytes,
+  Keys,
+  recoveryCode,
+  type Box,
+} from "../storage/cipher";
 import {
   commit,
   local,
@@ -77,6 +84,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   const [error, warn] = useState("");
   const [notice, say] = useState("");
   const [conflict, hold] = useState<Box>();
+  const [rejected, rejectSave] = useState(false);
   const [syncError, fail] = useState(false);
   const [code, setCode] = useState("");
   const [section, go] = useState("Обзор");
@@ -86,8 +94,9 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   const [saved, setSaved] = useState("");
   const slot = live?.slot ?? db?.current;
   const box = slot?.box;
-  const syncLabel =
-    busy === "Синхронизация"
+  const syncLabel = rejected
+    ? "Изменение не сохранено"
+    : busy === "Синхронизация"
       ? busy
       : conflict
         ? "Конфликт"
@@ -136,7 +145,20 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
     try {
       guard();
       await fn();
-    } catch {
+    } catch (e) {
+      if (
+        e instanceof EnvelopeLimit ||
+        (e instanceof DOMException && e.name === "QuotaExceededError")
+      ) {
+        if (name === "Сохранение") rejectSave(true);
+        warn(
+          (e instanceof EnvelopeLimit
+            ? "Превышен лимит снимка 800 000 символов."
+            : "Недостаточно места на устройстве.") +
+            " Изменение не записано. Исходные данные сохранены. Выгрузите последнюю копию. Не очищайте данные сайта.",
+        );
+        return;
+      }
       if (name === "Синхронизация") fail(true);
       warn(
         name === "Синхронизация"
@@ -284,7 +306,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
     );
   }
   function sync() {
-    if (!online || !live || conflict) return;
+    if (!online || !live || conflict || rejected) return;
     void run("Синхронизация", async () => {
       const result = await synchronize(live.slot, live.keys, guard);
       guard();
@@ -303,6 +325,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   const change = live?.slot.box.change;
   useEffect(() => {
     if (
+      rejected ||
       !change ||
       !online ||
       conflict ||
@@ -311,7 +334,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       return;
     const timer = setTimeout(sync, 1800);
     return () => clearTimeout(timer);
-  }, [change, online]);
+  }, [change, online, rejected]);
   function save(journal: Journal, done: () => void) {
     try {
       project(journal);
@@ -327,6 +350,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         db!.device,
       );
       await install(live.keys, edited(live.slot, next), journal);
+      rejectSave(false);
       done();
       say("Сохранено на устройстве");
     });
@@ -691,7 +715,11 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
           </form>
         </>
       ) : (
-        <button className="primary" disabled={!online} onClick={sync}>
+        <button
+          className="primary"
+          disabled={!online || rejected}
+          onClick={sync}
+        >
           Синхронизировать
         </button>
       )}
@@ -745,6 +773,17 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         <button className="reminder" onClick={() => navigate("Копии")}>
           Сделать копию →
         </button>
+      )}
+      {(rejected || envelopeSize(box!) >= maxBytes * 0.9) && (
+        <article>
+          {rejected
+            ? "Последнее изменение не записано."
+            : "Журнал близок к лимиту."}{" "}
+          Сохраните копию перед дальнейшими изменениями.
+          <button className="link" onClick={() => navigate("Копии")}>
+            Перейти к копиям
+          </button>
+        </article>
       )}
       {status}
       <fieldset disabled={!!busy}>
