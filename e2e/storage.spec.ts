@@ -15,6 +15,20 @@ test("offline actions stay local to their origin and outside the app cache", asy
   await page.reload();
   await expect(task).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("strong")).toHaveText("1 250 000 ₽");
+  const denied = await page.evaluate(async () => {
+    return Promise.all(
+      ["/auth/session", "/api/ledger", "/index.html?private=1"].map(
+        async (path) => {
+          try {
+            return (await fetch(path)).ok;
+          } catch {
+            return false;
+          }
+        },
+      ),
+    );
+  });
+  expect(denied).toEqual([false, false, false]);
   const data = await page.evaluate(async () => {
     const keys = await caches.keys();
     const paths = [];
@@ -67,4 +81,15 @@ test("offline actions stay local to their origin and outside the app cache", asy
   await other.close();
   await page.reload();
   await expect(task).toHaveAttribute("aria-pressed", "true");
+});
+
+test("hide immediately on pagehide, restore demo on pageshow", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expect(page.locator("#root")).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await expect(page.locator("strong")).toBeVisible();
 });

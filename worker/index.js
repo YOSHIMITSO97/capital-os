@@ -1,9 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { isOwnerOrigin } from "./origin.js";
+import { SessionPolicy, lifetime } from "./policy.js";
 
 const cookie = "__Host-capital";
-const lifetime = 8 * 60 * 60;
-const windowMs = 60_000;
 const encoder = new TextEncoder();
 const digest = (value) =>
   crypto.subtle.digest("SHA-256", encoder.encode(value));
@@ -24,26 +23,17 @@ async function sessionKey(secret, token) {
 export class OwnerSessions extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.db = ctx.storage.sql;
-    this.db.exec("CREATE TABLE IF NOT EXISTS attempts (at INTEGER NOT NULL)");
-    this.db.exec(
-      "CREATE TABLE IF NOT EXISTS sessions (key BLOB PRIMARY KEY, expires INTEGER NOT NULL)",
-    );
+    this.policy = new SessionPolicy(ctx.storage, env.WORKER_VERSION?.id);
   }
-  async login(password) {
-    // One global sliding window. Reserve a slot synchronously before any await.
-    const now = Date.now();
-    const { count, first } = this.db
-      .exec(
-        "SELECT COUNT(*) AS count, MIN(at) AS first FROM attempts WHERE at > ?",
-        now - windowMs,
-      )
-      .one();
-    if (count >= 5)
-      return { retry: Math.ceil((first + windowMs - now) / 1000) };
-    this.db.exec("DELETE FROM attempts WHERE at <= ?", now - windowMs);
-    this.db.exec("INSERT INTO attempts VALUES (?)", now);
+  // An anonymous session probe also exercises the transactional constructor.
+  ready() {
+    return true;
+  }
+  async login(password, ip) {
     const secret = this.env.OWNER_PASSWORD;
+    const source = await sessionKey(secret, "source:" + ip);
+    const slot = this.policy.reserve(source, Date.now());
+    if (slot.retry) return { retry: slot.retry };
     if (
       !crypto.subtle.timingSafeEqual(
         await digest(password),
@@ -54,30 +44,13 @@ export class OwnerSessions extends DurableObject {
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join("");
-    const key = await sessionKey(secret, token);
-    this.db.exec("DELETE FROM sessions WHERE expires <= ?", now);
-    this.db.exec(
-      "INSERT INTO sessions VALUES (?, ?)",
-      key,
-      now + lifetime * 1000,
-    );
+    const key = await sessionKey(secret, "v2:" + token);
+    this.policy.issue(slot, key, Date.now());
     return { token };
   }
-  async check(token, revoke) {
-    const key = await sessionKey(this.env.OWNER_PASSWORD, token);
-    if (revoke) {
-      this.db.exec("DELETE FROM sessions WHERE key = ?", key);
-      return 0;
-    }
-    return (
-      this.db
-        .exec(
-          "SELECT expires FROM sessions WHERE key = ? AND expires > ?",
-          key,
-          Date.now(),
-        )
-        .toArray()[0]?.expires ?? 0
-    );
+  async check(token, action = "read") {
+    const key = await sessionKey(this.env.OWNER_PASSWORD, "v2:" + token);
+    return this.policy.check(key, action, Date.now());
   }
 }
 
@@ -142,12 +115,22 @@ async function handle(request, env) {
   const owner = env.OWNER.getByName("owner");
   const login = url.pathname === "/auth/login";
   const logout = url.pathname === "/auth/logout";
+  const all = url.pathname === "/auth/logout-all";
+  const activity = url.pathname === "/auth/activity";
   if (login && request.method === "GET") return loginPage();
-  if (request.method === "POST" && (login || logout)) {
+  if (request.method === "POST" && (login || logout || all || activity)) {
     if (request.headers.get("Origin") !== url.origin) return reply(403);
-    if (logout) {
+    if (activity || all) {
       const token = getToken(request);
-      if (token) await owner.check(token, true);
+      const until =
+        token && (await owner.check(token, all ? "all" : "activity"));
+      if (!until) return reply(401);
+      if (activity)
+        return reply(204, null, { "X-Capital-Until": String(until) });
+    }
+    if (logout || all) {
+      const token = getToken(request);
+      if (token && !all) await owner.check(token, "logout");
       return reply(204, null, {
         "Set-Cookie": setCookie("", 0),
         "Clear-Site-Data": '"cache"',
@@ -163,7 +146,10 @@ async function handle(request, env) {
       return reply(400);
     const form = new URLSearchParams(await request.text());
     if (form.getAll("password").length !== 1) return reply(400);
-    const { token, retry } = await owner.login(form.get("password"));
+    const { token, retry } = await owner.login(
+      form.get("password"),
+      request.headers.get("CF-Connecting-IP") || "unknown",
+    );
     if (retry)
       return loginPage(429, "Слишком много попыток. Повторите через минуту.", {
         "Retry-After": String(retry),
@@ -174,10 +160,20 @@ async function handle(request, env) {
       Location: "/",
     });
   }
-  if (!["GET", "HEAD"].includes(request.method) || login || logout)
+  if (
+    !["GET", "HEAD"].includes(request.method) ||
+    login ||
+    logout ||
+    all ||
+    activity
+  )
     return reply(405);
   const token = getToken(request);
-  const expires = token ? await owner.check(token, false) : 0;
+  if (!token && url.pathname === "/auth/session") {
+    if (!(await owner.ready())) return reply(503);
+    return reply(401, null, { "X-Capital-Session-Schema": "2" });
+  }
+  const expires = token ? await owner.check(token) : 0;
   if (!expires)
     return request.method === "GET" && url.pathname === "/"
       ? loginPage(401)
@@ -205,10 +201,21 @@ async function handle(request, env) {
 }
 export default {
   async fetch(request, env) {
+    let response;
     try {
-      return await handle(request, env);
+      response = await handle(request, env);
     } catch {
-      return reply(503, "Доступ закрыт");
+      response = reply(503, "Доступ закрыт");
     }
+    const h = response.headers;
+    h.set("Strict-Transport-Security", "max-age=300");
+    h.set("X-Frame-Options", "DENY");
+    h.set(
+      "Permissions-Policy",
+      "camera=(), microphone=(), geolocation=(), payment=()",
+    );
+    h.set("Cross-Origin-Resource-Policy", "same-origin");
+    h.set("Cross-Origin-Opener-Policy", "same-origin");
+    return response;
   },
 };

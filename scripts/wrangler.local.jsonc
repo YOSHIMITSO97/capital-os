@@ -3,6 +3,7 @@
   "name": "capital-os-local-test",
   "main": "./local-worker.js",
   "compatibility_date": "2026-01-15",
+  "version_metadata": { "binding": "WORKER_VERSION" },
   "workers_dev": false,
   "preview_urls": false,
   "dev": { "ip": "127.0.0.1", "local_protocol": "https" },

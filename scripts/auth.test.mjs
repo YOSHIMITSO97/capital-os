@@ -134,7 +134,6 @@ test(
     await page.getByText("Выйти из аккаунта").click();
     await page.getByRole("alert").waitFor();
     await context.setOffline(false);
-    await page.getByText("Выйти из аккаунта").click();
     await page.getByLabel("Пароль владельца").waitFor();
     assert.equal((await api.get("/auth/session")).status(), 401);
     assert.equal(
@@ -169,7 +168,7 @@ test(
         }),
     );
     assert.deepEqual(retained, ["reserve"]);
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 5; i++)
       assert.equal(
         (
           await api.post("/auth/login", {
@@ -355,5 +354,90 @@ test(
       assert.equal(response.status(), 403);
     }
     assert.equal((await api.get("/auth/session")).status(), 204);
+  },
+);
+
+test(
+  "HSTS, idle window, origin checks and authenticated global revocation",
+  { timeout: 30000 },
+  async (t) => {
+    const password = random();
+    const { api, baseURL, context } = await start(t, {
+      OWNER_PASSWORD: password,
+    });
+    const headers = { Origin: baseURL };
+    function secure(r, status) {
+      assert.equal(r.status(), status);
+      const h = r.headers();
+      assert.equal(h["strict-transport-security"], "max-age=300");
+      assert.equal(h["x-frame-options"], "DENY");
+      assert.equal(h["cross-origin-opener-policy"], "same-origin");
+      assert.match(h["permissions-policy"], /camera=\(\)/);
+      assert.match(h["cache-control"], /no-store/);
+    }
+    secure(await api.get("/"), 401);
+    secure(await api.post("/auth/logout-all", { headers }), 401);
+    const login = () =>
+      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+    secure(await login(), 303);
+    const first = (await context.cookies())[0];
+    secure(await login(), 303);
+    secure(await api.get("/sw.js"), 200);
+    for (const path of ["/auth/logout-all", "/auth/activity"]) {
+      secure(await api.get(path), 405);
+      secure(await api.post(path), 403);
+    }
+    const activity = await api.post("/auth/activity", { headers });
+    secure(activity, 204);
+    const left = Number(activity.headers()["x-capital-until"]) - Date.now();
+    assert.ok(left > 1790000 && left <= 1801000);
+    const prior = () =>
+      api.get("/auth/session", {
+        headers: { Cookie: first.name + "=" + first.value },
+      });
+    secure(await prior(), 204);
+    secure(await api.post("/auth/logout-all", { headers }), 204);
+    secure(await prior(), 401);
+    secure(await api.get("/auth/session"), 401);
+  },
+);
+
+test(
+  "owner can revoke other browsers from the demo UI",
+  { timeout: 30000 },
+  async (t) => {
+    const password = random();
+    const { api, baseURL, context } = await start(t, {
+      OWNER_PASSWORD: password,
+    });
+    const headers = { Origin: baseURL };
+    const login = () =>
+      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+    await login();
+    const prior = (await context.cookies())[0];
+    await login();
+    const page = await context.newPage();
+    page.setDefaultTimeout(9000);
+    await page.goto("/");
+    await page
+      .getByText("Ещё", { exact: true })
+      .evaluate((button) => button.click());
+    await page.getByText("Выйти на всех устройствах").waitFor();
+    const touched = page.waitForResponse(
+      (r) => r.url().endsWith("/auth/activity") && r.status() === 204,
+    );
+    await page.getByRole("button", { name: "Ещё", exact: true }).click();
+    await touched;
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Выйти на всех устройствах").click();
+    await page.getByLabel("Пароль владельца").waitFor();
+    assert.equal(
+      (
+        await api.get("/auth/session", {
+          headers: { Cookie: prior.name + "=" + prior.value },
+        })
+      ).status(),
+      401,
+    );
   },
 );
