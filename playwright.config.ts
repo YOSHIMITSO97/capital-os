@@ -11,7 +11,7 @@ export default defineConfig({
     },
     {
       name: "mobile-webkit",
-      testMatch: "**/storage.spec.ts",
+      testMatch: ["**/storage.spec.ts", "**/lifecycle.spec.ts"],
       use: { ...devices["iPhone 13"], browserName: "webkit" },
     },
   ],

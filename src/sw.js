@@ -26,27 +26,76 @@ async function forget() {
   );
   await self.registration.unregister();
 }
+// A VPN can keep a request (including its body) pending while the device
+// reports online. Only the small, known static shell is eligible for fallback.
+const deadlineMs = 4000;
+const denials = new Set([401, 403, 503]);
+
+function unavailable(request, status = 504) {
+  if (request.mode !== "navigate") return Response.error();
+  return new Response(
+    `<!doctype html><html lang="ru"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CAPITAL OS</title>
+    <body style="background:#101116;color:#f6f6fa;font:17px system-ui;padding:10vh 24px">
+    <h1>CAPITAL OS</h1>
+    <p>Приложение недоступно. Проверьте соединение и войдите снова.</p>
+    <a style="color:#acb3ff" href="/">Повторить загрузку</a></body></html>`,
+    {
+      status,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      },
+    },
+  );
+}
+
 async function load(request, url) {
-  let response;
+  const eligible =
+    !url.search && (url.pathname === "/" || paths.has(url.pathname));
+  const controller = new AbortController();
+  let timer, response;
+  const network = async () => {
+    response = await fetch(request, { signal: controller.signal });
+    if (eligible && (response.status === 200 || denials.has(response.status))) {
+      // Keep the original URL and headers of module responses.
+      await response.clone().arrayBuffer();
+    }
+    return response;
+  };
   try {
-    response = await fetch(request);
+    await Promise.race([
+      network(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error("network timeout"));
+        }, deadlineMs);
+      }),
+    ]);
   } catch {
-    // Never use a cached response for an HTTP denial or an authentication request.
-    if (url.search || (url.pathname !== "/" && !paths.has(url.pathname)))
-      return Response.error();
+    // A received HTTP error always wins, even if a body read fails.
+    if (response && denials.has(response.status)) {
+      await forget();
+      return unavailable(request, response.status);
+    }
+    if (response && !response.ok) return response;
+    if (!eligible) return unavailable(request);
     const asset = await matchPrecache(
       url.pathname === "/" ? "index.html" : url.pathname,
-    );
-    if (!asset) return Response.error();
+    ).catch(() => undefined);
+    if (!asset) return unavailable(request);
     const until = Number(asset.headers.get("X-Capital-Until"));
-    if (until > Date.now()) return asset;
+    if (Number.isFinite(until) && until > Date.now()) return asset;
     await forget();
-    return new Response("Войдите при подключении к сети.", {
-      status: 401,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
+    return unavailable(request, 401);
+  } finally {
+    clearTimeout(timer);
   }
-  if ([401, 403, 503].includes(response.status)) await forget();
+  if (denials.has(response.status)) await forget();
   return response;
 }
 self.addEventListener("fetch", (event) => {

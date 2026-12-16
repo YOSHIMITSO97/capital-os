@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { personalVault } from "../storage/vault";
 
 async function closeSession() {
   personalVault.lock();
-  document.body.replaceChildren();
+  document.getElementById("root")?.replaceChildren();
+  const notice = document.createElement("div");
+  notice.className = "cover";
+  notice.textContent = "Для входа подключитесь к сети.";
+  document.body.append(notice);
   try {
     const registrations =
       (await navigator.serviceWorker?.getRegistrations()) ?? [];
@@ -35,7 +39,7 @@ async function revoke(scope: Scope) {
     localStorage.setItem(pendingKey, scope);
     const response = await fetch(
       scope === "all" ? "/auth/logout-all" : "/auth/logout",
-      { method: "POST", cache: "no-store" },
+      { method: "POST", cache: "no-store", signal: AbortSignal.timeout(8000) },
     );
     if (response.status !== 204) {
       if (scope === "all" && response.status === 401) {
@@ -62,12 +66,15 @@ async function revoke(scope: Scope) {
 
 export function useSession() {
   const [active, setActive] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let expiry: number | undefined;
     let lastSent = -Infinity;
     let authenticated = false;
     let generation = 0;
     const root = document.getElementById("root")!;
+    const cover = document.getElementById("privacy")!;
+    const back = cover.querySelector("button")!;
+    let suspended = false;
     const channel =
       typeof BroadcastChannel !== "undefined"
         ? new BroadcastChannel("capital-auth")
@@ -79,8 +86,16 @@ export function useSession() {
       personalVault.lock();
     }
     function conceal() {
-      root.hidden = true;
+      suspended = true;
+      cover.hidden = false;
+      root.inert = true;
       lock();
+    }
+    function reveal() {
+      if (suspended || document.hidden) return;
+      cover.querySelector("p")!.textContent = "Экран скрыт";
+      root.inert = false;
+      cover.hidden = true;
     }
     function schedule(response: Response) {
       const until = Number(response.headers.get("X-Capital-Until"));
@@ -93,14 +108,13 @@ export function useSession() {
       );
     }
     async function check(touch = false) {
-      if (document.hidden) return conceal();
+      if (document.hidden || suspended) return conceal();
       const pending = localStorage.getItem(pendingKey);
       if (pending) {
         lock();
-        root.hidden = false;
+        reveal();
         setActive(true);
-        if (navigator.onLine)
-          await revoke(pending === "all" ? "all" : "current").catch(() => {});
+        await revoke(pending === "all" ? "all" : "current").catch(() => {});
         return;
       }
       const ticket = ++generation;
@@ -114,10 +128,19 @@ export function useSession() {
       } catch {
         if (ticket !== generation) return;
         lock();
-        root.hidden = false; // only the demo can resume offline
         const offline = generation;
-        const shell = await caches.match("/index.html", { ignoreSearch: true });
-        if (shell && offline === generation) schedule(shell);
+        const shell = await caches
+          .match("/index.html", { ignoreSearch: true })
+          .catch(() => undefined);
+        if (offline !== generation) return;
+        const until = Number(shell?.headers.get("X-Capital-Until"));
+        if (shell && Number.isFinite(until) && until > Date.now()) {
+          schedule(shell);
+          reveal(); // only the demo can resume offline
+        } else if (cover.hidden === false) {
+          cover.querySelector("p")!.textContent =
+            "Нет доступной офлайн-копии. Проверьте соединение.";
+        }
         return;
       }
       if (ticket !== generation) return;
@@ -128,7 +151,12 @@ export function useSession() {
         await closeSession();
         return;
       }
-      root.hidden = false;
+      reveal();
+    }
+    function foreground() {
+      if (document.hidden) return conceal();
+      suspended = false;
+      resume();
     }
     function resume() {
       void check();
@@ -153,15 +181,19 @@ export function useSession() {
       if (event.newValue) lock();
       else void closeSession();
     }
-    resume();
+    if (document.hidden) conceal();
+    else resume();
     const events = ["pointerdown", "keydown", "wheel", "touchmove"];
     for (const name of events)
       window.addEventListener(name, activity, { passive: true });
-    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("visibilitychange", foreground);
     window.addEventListener("online", resume);
     window.addEventListener("offline", lock);
     window.addEventListener("pagehide", conceal);
-    window.addEventListener("pageshow", resume);
+    window.addEventListener("blur", conceal);
+    window.addEventListener("focus", foreground);
+    back.addEventListener("click", foreground);
+    window.addEventListener("pageshow", foreground);
     window.addEventListener("storage", storage);
     navigator.serviceWorker?.addEventListener(
       "controllerchange",
@@ -172,11 +204,14 @@ export function useSession() {
       clearTimeout(expiry);
       channel?.close();
       for (const name of events) window.removeEventListener(name, activity);
-      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", lock);
       window.removeEventListener("pagehide", conceal);
-      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("blur", conceal);
+      window.removeEventListener("focus", foreground);
+      back.removeEventListener("click", foreground);
+      window.removeEventListener("pageshow", foreground);
       window.removeEventListener("storage", storage);
       navigator.serviceWorker?.removeEventListener(
         "controllerchange",
