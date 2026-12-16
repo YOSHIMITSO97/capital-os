@@ -12,6 +12,11 @@ import {
   ShieldCheck,
   ArrowLeft,
   RefreshCw,
+  LayoutDashboard,
+  ArrowLeftRight,
+  WalletCards,
+  CalendarDays,
+  Menu,
 } from "lucide-react";
 import { Keys, recoveryCode, type Box } from "../storage/cipher";
 import {
@@ -95,6 +100,10 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
               : "Синхронизировано";
   useEffect(() => {
     let disposed = false;
+    function changed(e: StorageEvent) {
+      if (e.key === "capital-local-change") lock();
+    }
+    window.addEventListener("storage", changed);
     local()
       .then((v) => {
         if (!disposed) setDB(v);
@@ -113,6 +122,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
     return () => {
       disposed = true;
+      window.removeEventListener("storage", changed);
       clearTimeout(timer);
       events.forEach((e) => window.removeEventListener(e, reset));
     };
@@ -284,13 +294,21 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         return;
       }
       await install(live.keys, result.next, result.journal ?? live.journal);
+      if (result.journal)
+        say("Загружен новый снимок. Проверьте записи перед продолжением.");
       fail(false);
     });
   }
   // A single debounced attempt per local revision. No retry loop on failure.
   const change = live?.slot.box.change;
   useEffect(() => {
-    if (!change || !online || conflict) return;
+    if (
+      !change ||
+      !online ||
+      conflict ||
+      (!live?.slot.dirty && live?.slot.synced !== db?.current?.synced)
+    )
+      return;
     const timer = setTimeout(sync, 1800);
     return () => clearTimeout(timer);
   }, [change, online]);
@@ -630,6 +648,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
             К резервным копиям
           </button>
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
@@ -648,7 +667,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
                   if (
                     head?.tag !== conflict.tag ||
                     !confirm(
-                      "Сохранить местный снимок и принять проверенную серверную версию? Для переноса изменений используйте файл.",
+                      "Внимание! Серверная версия может быть старше или из другого хранилища. Заменить местный журнал серверным? Для переноса изменений используйте проверенный файл.",
                     )
                   )
                     return;
@@ -724,7 +743,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       </button>
       {(!slot!.backup || Date.now() - slot!.backup >= 86400000) && (
         <button className="reminder" onClick={() => navigate("Копии")}>
-          Пора сделать копию →
+          Сделать копию →
         </button>
       )}
       {status}
@@ -744,15 +763,25 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       </fieldset>
       {section === "Ещё" && exit}
       <nav>
-        {["Обзор", "Операции", "Счета", "Долги", "Ещё"].map((p) => (
-          <button
-            key={p}
-            aria-current={p === section ? "page" : undefined}
-            onClick={() => navigate(p)}
-          >
-            {p}
-          </button>
-        ))}
+        {["Обзор", "Операции", "Счета", "Долги", "Ещё"].map((p, i) => {
+          const Icon = [
+            LayoutDashboard,
+            ArrowLeftRight,
+            WalletCards,
+            CalendarDays,
+            Menu,
+          ][i];
+          return (
+            <button
+              key={p}
+              aria-current={p === section ? "page" : undefined}
+              onClick={() => navigate(p)}
+            >
+              <Icon size={20} />
+              {p}
+            </button>
+          );
+        })}
       </nav>
     </div>
   );

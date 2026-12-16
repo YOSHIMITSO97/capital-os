@@ -38,3 +38,41 @@ it("roundtrips offline, authenticates the envelope and backup, rejects tampering
   await expect(pending).rejects.toThrow();
   await expect(fresh.save(journal, 3, device)).rejects.toThrow();
 }, 20000);
+
+it("lost acknowledgments are idempotent and divergent imports never publish over a head", async () => {
+  const { synchronize, synced } = await import("./sync");
+  const { edited } = await import("./local");
+  const key = await Keys.create(phrase, recoveryCode());
+  const first = await key.save({}, 1, id());
+  const second = await key.save({}, 2, id());
+  let calls = 0;
+  const fetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (_, init) => {
+      calls++;
+      expect(init?.method).toBe("GET");
+      return Response.json(first);
+    };
+    const replay = await synchronize(edited(undefined, first), key, () => {});
+    expect(replay.next?.dirty).toBe(0);
+    const imported = await synchronize(
+      edited(undefined, second),
+      key,
+      () => {},
+    );
+    expect(imported.conflict?.change).toBe(first.change);
+    const stale = await synchronize(synced(second), key, () => {});
+    expect(stale.conflict?.change).toBe(first.change);
+    await expect(
+      synchronize(
+        { ...edited(synced(first), second), baseTag: "invalid" },
+        key,
+        () => {},
+      ),
+    ).rejects.toThrow();
+    expect(calls).toBe(4);
+  } finally {
+    globalThis.fetch = fetch;
+    key.lock();
+  }
+});

@@ -233,7 +233,7 @@ async function handle(request, env) {
   result.headers.set("X-Content-Type-Options", "nosniff");
   result.headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
   );
   result.headers.set("Referrer-Policy", "same-origin");
   result.headers.set("Cross-Origin-Resource-Policy", "same-origin");

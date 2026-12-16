@@ -251,3 +251,27 @@
     color-scheme: dark;
   }
 }
+.pf nav {
+  background: #14151c;
+}
+.pf .period button {
+  min-width: 30px;
+}
+.pf .period button:first-child,
+.pf .period button:last-child {
+  font-size: 24px;
+  color: var(--accent);
+}
+.pf .sync-chip,
+.pf .reminder {
+  font-size: 12px;
+  margin: 0 6px 6px 0;
+}
+.pf .hero .metric {
+  padding-block: 9px;
+}
+@media (prefers-color-scheme: light) {
+  .pf nav {
+    background: white;
+  }
+}

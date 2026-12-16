@@ -280,9 +280,14 @@ export function useSession() {
       window.addEventListener(name, activity, { passive: true });
     document.addEventListener("visibilitychange", foreground);
     function rejected() {
+      localStorage.setItem("capital-denied", "1");
       lock();
       show("login");
     }
+    function message(e: MessageEvent) {
+      if (e.data === "capital-denied") rejected();
+    }
+    navigator.serviceWorker?.addEventListener("message", message);
     window.addEventListener("capital-denied", rejected);
     window.addEventListener("online", resume);
     window.addEventListener("offline", resume);
@@ -300,6 +305,7 @@ export function useSession() {
       channel?.close();
       for (const name of events) window.removeEventListener(name, activity);
       document.removeEventListener("visibilitychange", foreground);
+      navigator.serviceWorker?.removeEventListener("message", message);
       window.removeEventListener("capital-denied", rejected);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", resume);

@@ -169,6 +169,15 @@ export function Finance({
           due: get("due"),
           term: Number(get("term")),
         };
+        if (
+          next.items.some(
+            (p) =>
+              p.kind === category &&
+              p.key !== key &&
+              p.name.toLowerCase() === entry.name.toLowerCase(),
+          )
+        )
+          throw Error("Название уже используется");
         if (pos) next.items[next.items.findIndex((p) => p.key === key)] = entry;
         else next.items.push(entry);
       } else if (section === "Операции") {
@@ -215,16 +224,36 @@ export function Finance({
     }
   }
   const filterMonth = (
-    <label className="period">
-      Период · МСК
-      <input
-        type="month"
-        value={month}
-        onChange={(e) => {
-          if (/^\d{4}-\d\d$/.test(e.target.value)) select(e.target.value);
-        }}
-      />
-    </label>
+    <div className="period row">
+      <small>Период · МСК</small>
+      <div className="row">
+        <button
+          type="button"
+          aria-label="Предыдущий месяц"
+          onClick={() => select(monthAt(month, -1))}
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          aria-label="Вернуться к текущему месяцу"
+          onClick={() => select(today().slice(0, 7))}
+        >
+          {new Intl.DateTimeFormat("ru", {
+            month: "long",
+            year: "numeric",
+            timeZone: "Europe/Moscow",
+          }).format(new Date(month + "-01T00:00:00Z"))}
+        </button>
+        <button
+          type="button"
+          aria-label="Следующий месяц"
+          onClick={() => select(monthAt(month, 1))}
+        >
+          ›
+        </button>
+      </div>
+    </div>
   );
   const menu = [
     "Бюджет",

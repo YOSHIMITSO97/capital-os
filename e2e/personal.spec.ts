@@ -195,3 +195,35 @@ test("rekey and recover a previous generation without replacing a newer local le
   await expect(clean.getByText("Обзор · Конфиденциальность")).toBeVisible();
   await clean.close();
 });
+
+test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
+  page,
+}) => {
+  await create(page);
+  await button(page, "Счета").click();
+  await button(page, "Добавить счёт").click();
+  await page.getByLabel("Название").fill("NotCommitted");
+  await page.getByLabel("Начальный остаток").fill("777,77");
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "sealed" && key === "current") {
+        IDBObjectStore.prototype.put = original;
+        throw new DOMException("Test", "QuotaExceededError");
+      }
+      return original.call(this, value, key);
+    };
+  });
+  await button(page, "Сохранить").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByLabel("Заблокировать", { exact: true }).click();
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Разблокировать").click();
+  await expect(page.locator("strong")).toHaveText("0 ₽");
+  await expect(page.locator("body")).not.toContainText("NotCommitted");
+  await page.clock.install();
+  await button(page, "Счета").click();
+  await page.clock.fastForward(301000);
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.locator(".record")).toHaveCount(0);
+});

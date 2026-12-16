@@ -18,7 +18,11 @@ precache(shell);
 cleanupOutdatedCaches();
 clientsClaim();
 
-async function forget() {
+async function forget(status) {
+  if (status === 401 || status === 403) {
+    const pages = await self.clients.matchAll({ type: "window" });
+    for (const page of pages) page.postMessage("capital-denied");
+  }
   const keys = await caches.keys();
   await Promise.all(
     keys
@@ -94,7 +98,7 @@ async function load(request, url) {
   } catch {
     // A received HTTP error always wins, even if a body read fails.
     if (response && denials.has(response.status)) {
-      await forget();
+      await forget(response.status);
       return unavailable(request, response.status);
     }
     if (response && !response.ok) return response;
@@ -111,7 +115,7 @@ async function load(request, url) {
   } finally {
     clearTimeout(timer);
   }
-  if (denials.has(response.status)) await forget();
+  if (denials.has(response.status)) await forget(response.status);
   return response;
 }
 self.addEventListener("fetch", (event) => {

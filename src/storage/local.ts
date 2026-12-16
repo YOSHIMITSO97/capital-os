@@ -128,6 +128,13 @@ export async function commit(
     await secure.put(next, "current");
     guard();
     await tx.done;
+    if (previous?.box.change !== next.box.change) {
+      try {
+        localStorage.setItem("capital-local-change", next.stamp);
+      } catch {
+        /* CAS still prevents cross-tab overwrites */
+      }
+    }
   } catch (e) {
     try {
       tx.abort();
