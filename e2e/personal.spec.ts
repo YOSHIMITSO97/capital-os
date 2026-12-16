@@ -116,27 +116,25 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
           ["books", "current"],
           ["recovery", "previous"],
         ])
-          r.result
-            .createObjectStore(name)
-            .put(
-              {
-                revision: 2,
-                book: {
-                  version: 1,
-                  entries: [
-                    {
-                      date: "2026-01-01",
-                      id: "a",
-                      key: "a",
-                      kind: "account",
-                      name: "LegacySynthetic",
-                      opening: 12345,
-                    },
-                  ],
-                },
+          r.result.createObjectStore(name).put(
+            {
+              revision: 2,
+              book: {
+                version: 1,
+                entries: [
+                  {
+                    date: "2026-01-01",
+                    id: "a",
+                    key: "a",
+                    kind: "account",
+                    name: "LegacySynthetic",
+                    opening: 12345,
+                  },
+                ],
               },
-              key,
-            );
+            },
+            key,
+          );
       };
       r.onsuccess = () => {
         r.result.close();
@@ -157,4 +155,43 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
         }),
     ),
   ).toBe("VersionError");
+});
+
+test("rekey and recover a previous generation without replacing a newer local ledger", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(60000);
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  await page.getByText("Сменить также DEK", { exact: false }).click();
+  await page.getByLabel("Текущая фраза").fill(phrase);
+  await page.getByLabel("Новая фраза").fill(phrase + "2");
+  await page.getByLabel("Повторите фразу").fill(phrase + "2");
+  await page.getByLabel("Я сохранил").check();
+  await button(page, "Изменить защиту и заблокировать").click();
+  await page.getByText("Аварийные снимки").click();
+  const out = page.waitForEvent("download");
+  await page.locator("details button").first().click();
+  const path = await (await out).path();
+  await button(page, "Из файла").click();
+  await page.locator("input[type=file]").setInputFiles(path);
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Проверить копию").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await button(page, "Открыть").click();
+  await page.getByLabel("Мастер-фраза").fill(phrase + "2");
+  await button(page, "Разблокировать").click();
+  await expect(page.locator("strong")).toBeVisible();
+  const clean = await browser.newPage({ baseURL });
+  clean.on("dialog", (d) => d.accept());
+  await enter(clean);
+  await button(clean, "Из файла").click();
+  await clean.locator("input[type=file]").setInputFiles(path);
+  await clean.getByLabel("Мастер-фраза").fill(phrase);
+  await button(clean, "Проверить копию").click();
+  await expect(clean.getByText("Обзор · Конфиденциальность")).toBeVisible();
+  await clean.close();
 });
