@@ -1,0 +1,759 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type FormEvent,
+} from "react";
+import {
+  LockKeyhole,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  ArrowLeft,
+  RefreshCw,
+} from "lucide-react";
+import { Keys, recoveryCode, type Box } from "../storage/cipher";
+import {
+  commit,
+  local,
+  edited,
+  enroll,
+  legacyBooks,
+  readBackup,
+  download,
+  type Slot,
+} from "../storage/local";
+import { lease, personalVault } from "../storage/vault";
+import { remote, synced, synchronize, unseal } from "../storage/sync";
+import { blank, migrate, project, type Journal } from "../core/journal";
+import { moscow } from "../core/time";
+import { Finance } from "./Finance";
+import "./personal.css";
+type Props = {
+  online: boolean;
+  hidden: boolean;
+  hide: (v: boolean) => void;
+  back: () => void;
+  about: ReactNode;
+  exit: ReactNode;
+};
+type Unlock = { keys: Keys; journal: Journal; slot: Slot };
+const label = "Мастер-фраза";
+function Secret({
+  name = "password",
+  title = label,
+}: {
+  name?: string;
+  title?: string;
+}) {
+  return (
+    <label>
+      {title}
+      <input
+        type="password"
+        autoComplete="new-password"
+        spellCheck={false}
+        required
+        minLength={12}
+        maxLength={512}
+        name={name}
+      />
+    </label>
+  );
+}
+const lock = () => personalVault.lock();
+const stamp = (time: number) => (time ? moscow(time) : "Ещё не было");
+export function Personal({ online, hidden, hide, back, about, exit }: Props) {
+  const [guard] = useState(() => lease());
+  const [db, setDB] = useState<Awaited<ReturnType<typeof local>>>();
+  const [live, setLive] = useState<Unlock>();
+  const [busy, working] = useState("");
+  const [error, warn] = useState("");
+  const [notice, say] = useState("");
+  const [conflict, hold] = useState<Box>();
+  const [syncError, fail] = useState(false);
+  const [code, setCode] = useState("");
+  const [section, go] = useState("Обзор");
+  const [mode, setMode] = useState("local");
+  const [recovery, useCode] = useState(false);
+  const mutex = useRef(false);
+  const [saved, setSaved] = useState("");
+  const slot = live?.slot ?? db?.current;
+  const box = slot?.box;
+  const syncLabel =
+    busy === "Синхронизация"
+      ? busy
+      : conflict
+        ? "Конфликт"
+        : !online
+          ? "Ожидает подключения"
+          : syncError
+            ? "Ошибка синхронизации"
+            : slot?.dirty
+              ? "Есть изменения"
+              : "Синхронизировано";
+  useEffect(() => {
+    let disposed = false;
+    local()
+      .then((v) => {
+        if (!disposed) setDB(v);
+      })
+      .catch(() =>
+        warn("База недоступна. Закройте старые окна, не очищайте данные."),
+      );
+    let timer: number;
+    function reset(e?: Event) {
+      if (e && !e.isTrusted) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(lock, 300000);
+    }
+    reset();
+    const events = ["pointerdown", "keydown", "touchstart", "wheel"];
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, reset));
+    };
+  }, []);
+  async function run(name: string, fn: () => Promise<void>) {
+    if (mutex.current) return;
+    mutex.current = true;
+    working(name);
+    warn("");
+    say("");
+    try {
+      guard();
+      await fn();
+    } catch {
+      if (name === "Синхронизация") fail(true);
+      warn(
+        name === "Синхронизация"
+          ? "Синхронизация не завершена. Проверьте сеть и вход. Локальная версия сохранена."
+          : "Операция отклонена. Проверьте фразу, ключ, файл и версию журнала. При изменениях в другой вкладке заблокируйте журнал и войдите снова.",
+      );
+    } finally {
+      mutex.current = false;
+      working("");
+    }
+  }
+  async function install(
+    keys: Keys,
+    next: Slot,
+    journal: Journal,
+    migration?: Parameters<typeof commit>[4],
+  ) {
+    guard();
+    await commit(slot, next, db!.device, guard, migration);
+    guard();
+    personalVault.attach(keys);
+    setLive({ keys, slot: next, journal });
+    if (online) void enroll().catch(() => {});
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget,
+      fields = new FormData(form);
+    const password = String(fields.get("password"));
+    form.reset();
+    void run(
+      mode === "import"
+        ? "Восстановление"
+        : db?.legacy
+          ? "Миграция"
+          : "Разблокировка",
+      async () => {
+        let keys: Keys | undefined;
+        try {
+          if (!db) throw Error();
+          if (mode === "create") {
+            if (
+              !online ||
+              slot ||
+              password !== fields.get("confirm") ||
+              !code ||
+              !fields.has("saved")
+            )
+              throw Error();
+            if (!db.legacy && (await remote(guard))) {
+              warn(
+                "На сервере уже есть хранилище. Выберите «С сервера» и разблокируйте его.",
+              );
+              return;
+            }
+            const old = await legacyBooks();
+            if (old.length !== db.legacy) throw Error();
+            const journal = old.length ? migrate(old[0].book) : blank();
+            keys = await Keys.create(password, code);
+            const previous = old[1]
+              ? await keys.save(migrate(old[1].book), 1, db.device)
+              : undefined;
+            const created = await keys.save(
+              journal,
+              previous ? 2 : 1,
+              db.device,
+            );
+            const test = await Keys.unlock(created, password);
+            try {
+              await unseal(test, created);
+            } finally {
+              test.lock();
+            }
+            await install(
+              keys,
+              edited(undefined, created),
+              journal,
+              old.length ? { old, previous } : undefined,
+            );
+            void navigator.storage?.persist?.().catch(() => {});
+          } else {
+            let candidate: Box;
+            if (mode === "import") {
+              if (!online || db.legacy) throw Error();
+              const file = await readBackup(
+                fields.get("backup") as File,
+                password,
+                recovery,
+              );
+              keys = file.keys;
+              candidate = file.box;
+            } else {
+              const data =
+                mode === "remote" && online ? await remote(guard) : box;
+              if (!data) throw Error();
+              candidate = data;
+              keys = await Keys.unlock(data, password, recovery);
+            }
+            const journal = await unseal(keys, candidate);
+            guard();
+            if (mode === "local") {
+              personalVault.attach(keys);
+              setLive({ keys, slot: slot!, journal });
+            } else {
+              if (
+                db.legacy ||
+                (slot &&
+                  (candidate.vault !== box?.vault ||
+                    candidate.revision <= slot.box.revision ||
+                    slot.dirty))
+              )
+                throw Error();
+              if (
+                !confirm(
+                  "Проверена ревизия " +
+                    candidate.revision +
+                    " от " +
+                    moscow(candidate.date) +
+                    ". " +
+                    journal.ops.length +
+                    " записей. " +
+                    (slot
+                      ? "Сохранить прежнее состояние в локальных снимках и заменить журнал?"
+                      : "Открыть на этом устройстве?"),
+                )
+              )
+                return;
+              await install(
+                keys,
+                mode === "remote"
+                  ? synced(candidate)
+                  : edited(undefined, candidate),
+                journal,
+              );
+            }
+          }
+          keys = undefined;
+          setCode("");
+          setMode("local");
+          useCode(false);
+        } finally {
+          keys?.lock();
+        }
+      },
+    );
+  }
+  function sync() {
+    if (!online || !live || conflict) return;
+    void run("Синхронизация", async () => {
+      const result = await synchronize(live.slot, live.keys, guard);
+      guard();
+      if (result.conflict) {
+        hold(result.conflict);
+        go("Синхронизация");
+        return;
+      }
+      await install(live.keys, result.next, result.journal ?? live.journal);
+      fail(false);
+    });
+  }
+  // A single debounced attempt per local revision. No retry loop on failure.
+  const change = live?.slot.box.change;
+  useEffect(() => {
+    if (!change || !online || conflict) return;
+    const timer = setTimeout(sync, 1800);
+    return () => clearTimeout(timer);
+  }, [change, online]);
+  function save(journal: Journal, done: () => void) {
+    try {
+      project(journal);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Проверьте значения");
+      return;
+    }
+    void run("Сохранение", async () => {
+      if (!live || conflict) throw Error();
+      const next = await live.keys.save(
+        journal,
+        live.slot.box.revision + 1,
+        db!.device,
+      );
+      await install(live.keys, edited(live.slot, next), journal);
+      done();
+      say("Сохранено на устройстве");
+    });
+  }
+  function password(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    e.currentTarget.reset();
+    void run("Смена защиты", async () => {
+      if (
+        !live ||
+        !box ||
+        !online ||
+        conflict ||
+        fields.get("new") !== fields.get("confirm")
+      )
+        throw Error();
+      const proof = await Keys.unlock(
+        box,
+        String(fields.get("password")),
+        fields.has("rescue"),
+      );
+      proof.lock();
+      guard();
+      const phrase = String(fields.get("new"));
+      let next: Box;
+      if (code) {
+        if (!fields.has("saved")) throw Error();
+        const rotated = await Keys.create(phrase, code, box.vault);
+        try {
+          next = await rotated.save(live.journal, box.revision + 1, db!.device);
+        } finally {
+          rotated.lock();
+        }
+      } else next = await live.keys.changePassword(box, phrase, db!.device);
+      const test = await Keys.unlock(next, phrase);
+      try {
+        await unseal(test, next);
+      } finally {
+        test.lock();
+      }
+      await commit(slot, edited(slot, next), db!.device, guard);
+      guard();
+      lock();
+    });
+  }
+  function navigate(page: string) {
+    setCode("");
+    warn("");
+    say("");
+    go(page);
+    window.scrollTo(0, 0);
+  }
+  const recoveryPanel = code && (
+    <div className="recovery">
+      <p>
+        Сохраните ключ отдельно от файла. Утрата и фразы, и ключа означает
+        окончательную потерю доступа.
+      </p>
+      <code>{code}</code>
+      <label>
+        <input type="checkbox" required name="saved" /> Я сохранил ключ
+        восстановления
+      </label>
+    </div>
+  );
+  const controls = (
+    <>
+      <button
+        aria-label={hidden ? "Показать суммы" : "Скрыть суммы"}
+        onClick={() => hide(!hidden)}
+      >
+        {hidden ? <EyeOff /> : <Eye />}
+      </button>
+      <button aria-label="Заблокировать" onClick={lock}>
+        <LockKeyhole />
+      </button>
+    </>
+  );
+  const title = (
+    <header className="row">
+      <button onClick={back} aria-label="К оболочке">
+        <ArrowLeft />
+      </button>
+      <div>
+        <h1>
+          CAPITAL OS<span>.</span>
+        </h1>
+        <small>Личные финансы · RUB</small>
+      </div>
+      <div className="tools">{live && controls}</div>
+    </header>
+  );
+  const status = (
+    <div aria-live="polite">
+      {busy && <p>{busy}…</p>}
+      {error && <p role="alert">{error}</p>}
+      {notice && <p className="ok">{notice}</p>}
+    </div>
+  );
+  if (!live)
+    return (
+      <div className="pf narrow">
+        {title}
+        {status}
+        {db && (
+          <article>
+            <ShieldCheck size={30} />
+            <h2>
+              {slot
+                ? "Хранилище заблокировано"
+                : db.legacy
+                  ? "Перенос журнала"
+                  : "Личное хранилище"}
+            </h2>
+            <p>
+              Локальная защита независима от входа на сервер. Используйте
+              отдельную фразу от 12 символов. До завершения испытаний — только
+              тестовые данные.
+            </p>
+            {db.legacy > 0 && (
+              <p>
+                Найдены открытые записи старой версии. Закройте другие окна и
+                сохраните независимую копию перед переносом. Перенос заменит
+                открытые записи зашифрованными.
+              </p>
+            )}
+            {online && db.prior.length > 0 && (
+              <details>
+                <summary>Аварийные снимки</summary>
+                <p>
+                  Откройте на чистом устройстве с фразой или ключом на момент
+                  снимка.
+                </p>
+                {db.prior.map((p) => (
+                  <button
+                    key={p.change}
+                    className="link"
+                    onClick={() => download(JSON.stringify({ snapshot: p }), p)}
+                  >
+                    № {p.revision} · {moscow(p.date)} ↓
+                  </button>
+                ))}
+              </details>
+            )}
+            <fieldset disabled={!!busy}>
+              <div className="chips">
+                {[
+                  ...(slot
+                    ? [["local", "Открыть"]]
+                    : online
+                      ? [["create", db.legacy ? "Перенести" : "Создать"]]
+                      : []),
+                  ...(online && !db.legacy
+                    ? [
+                        ["import", "Из файла"],
+                        ...(!slot ? [["remote", "С сервера"]] : []),
+                      ]
+                    : []),
+                ].map(([key, title]) => (
+                  <button
+                    key={key}
+                    aria-pressed={mode === key}
+                    onClick={() => {
+                      setMode(key);
+                      setCode(key === "create" ? recoveryCode() : "");
+                      useCode(false);
+                      warn("");
+                    }}
+                  >
+                    {title}
+                  </button>
+                ))}
+              </div>
+              {!online && !slot && (
+                <p>Для первичной настройки подключитесь к серверу.</p>
+              )}
+              {(mode !== "local" || !!slot) && (
+                <form
+                  method="post"
+                  key={mode}
+                  onSubmit={submit}
+                  autoComplete="off"
+                >
+                  {mode === "import" && (
+                    <label>
+                      Файл .capital
+                      <input required type="file" name="backup" />
+                    </label>
+                  )}
+                  {mode !== "create" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={recovery}
+                        onChange={(e) => useCode(e.target.checked)}
+                      />{" "}
+                      Использовать ключ восстановления
+                    </label>
+                  )}
+                  <Secret title={recovery ? "Ключ восстановления" : label} />
+                  {mode === "create" && (
+                    <>
+                      <Secret name="confirm" title="Повторите фразу" />
+                      {recoveryPanel}
+                    </>
+                  )}
+                  <button className="primary">
+                    {mode === "create"
+                      ? "Создать хранилище"
+                      : mode === "import"
+                        ? "Проверить копию"
+                        : "Разблокировать"}
+                  </button>
+                </form>
+              )}
+            </fieldset>
+          </article>
+        )}
+        {exit}
+        {about}
+      </div>
+    );
+  const { keys, journal } = live;
+  const backupPage = (
+    <article>
+      <h2>Резервные копии</h2>
+      <p>Последняя проверенная внешняя копия · {stamp(slot!.backup)}</p>
+      <p>
+        Скачайте файл в независимое место. Затем выберите сохранённый файл для
+        проверки. Синхронизация не заменяет копию.
+      </p>
+      <button
+        className="primary"
+        onClick={() =>
+          void run("Экспорт", async () => {
+            const text = await keys.backup(box!);
+            guard();
+            download(text, box!);
+          })
+        }
+      >
+        Скачать копию
+      </button>
+      <label>
+        Проверить сохранённый файл
+        <input
+          type="file"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            void run("Проверка", async () => {
+              if (file.size > 801000) throw Error();
+              const data = JSON.parse(await file.text());
+              await keys.checkBackup(data);
+              if (data.box.tag !== box!.tag) throw Error();
+              const next = {
+                ...slot!,
+                backup: Date.parse(data.date),
+                stamp: crypto.randomUUID(),
+              };
+              await install(keys, next, journal);
+              setSaved(box!.change);
+              say("Целостность копии подтверждена");
+            });
+          }}
+        />
+      </label>
+      <h2>Локальные снимки</h2>
+      <p>
+        До пяти предыдущих поколений на этом устройстве. Для восстановления
+        откройте файл на чистом устройстве.
+      </p>
+      <button
+        className="link"
+        onClick={() =>
+          void run("Чтение", async () => {
+            const state = await local();
+            guard();
+            setDB(state);
+          })
+        }
+      >
+        Обновить список
+      </button>
+      {db?.prior.map((p) => (
+        <button
+          className="row link"
+          key={p.change}
+          onClick={() =>
+            void run("Экспорт", async () => {
+              const text = JSON.stringify({ snapshot: p });
+              guard();
+              download(text, p);
+            })
+          }
+        >
+          № {p.revision} · {moscow(p.date)} ↓
+        </button>
+      ))}
+    </article>
+  );
+  const statusPage = (
+    <article>
+      <h2>{syncLabel}</h2>
+      <p>
+        Ревизия {box!.revision} · Изменений к отправке {slot!.dirty}
+      </p>
+      <small>Последний обмен · {stamp(slot!.synced)}</small>
+      {conflict ? (
+        <>
+          <p>
+            На сервере другая версия № {conflict.revision}. Запись остановлена.
+            Скачайте и проверьте местную копию. Сравните журналы на двух
+            устройствах и перенесите изменения вручную. Автоматического
+            объединения нет.
+          </p>
+          <button className="link" onClick={() => navigate("Копии")}>
+            К резервным копиям
+          </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              e.currentTarget.reset();
+              void run("Разрешение конфликта", async () => {
+                if (!online || saved !== box!.change) throw Error();
+                const key = await Keys.unlock(
+                  conflict,
+                  String(f.get("password")),
+                  f.has("rescue"),
+                );
+                let adopted = false;
+                try {
+                  const restored = await unseal(key, conflict);
+                  const head = await remote(guard);
+                  if (
+                    head?.tag !== conflict.tag ||
+                    !confirm(
+                      "Сохранить местный снимок и принять проверенную серверную версию? Для переноса изменений используйте файл.",
+                    )
+                  )
+                    return;
+                  await install(key, synced(conflict), restored);
+                  adopted = true;
+                  hold(undefined);
+                  fail(false);
+                } finally {
+                  if (!adopted) key.lock();
+                }
+              });
+            }}
+          >
+            <Secret title="Фраза серверной версии или ключ" />
+            <label>
+              <input type="checkbox" name="rescue" /> Ключ восстановления
+            </label>
+            <button className="primary" disabled={saved !== box!.change}>
+              Принять серверную версию
+            </button>
+          </form>
+        </>
+      ) : (
+        <button className="primary" disabled={!online} onClick={sync}>
+          Синхронизировать
+        </button>
+      )}
+    </article>
+  );
+
+  const security = (
+    <>
+      <article>
+        <h2>Безопасность</h2>
+        <p>
+          Автоблокировка через 5 минут и при уходе в фон. Перед сворачиванием
+          скройте суммы. iOS может сохранить предыдущий кадр.
+        </p>
+        <p>
+          Старые ключи открывают старые копии. После смены защиты войдите
+          заново, синхронизируйте и сделайте новую копию.
+        </p>
+        <form method="post" onSubmit={password}>
+          <Secret title="Текущая фраза или ключ" />
+          <label>
+            <input name="rescue" type="checkbox" /> Ключ восстановления
+          </label>
+          <Secret name="new" title="Новая фраза" />
+          <Secret name="confirm" title="Повторите фразу" />
+          <button
+            type="button"
+            className="link"
+            onClick={() => setCode(code ? "" : recoveryCode())}
+          >
+            {code
+              ? "Отменить ротацию"
+              : "Сменить также DEK и ключ восстановления"}
+          </button>
+          {recoveryPanel}
+          <button className="primary" disabled={!online || !!conflict}>
+            Изменить защиту и заблокировать
+          </button>
+        </form>
+      </article>
+      {about}
+    </>
+  );
+  return (
+    <div className="pf">
+      {title}
+      <button className="sync-chip" onClick={() => navigate("Синхронизация")}>
+        <RefreshCw size={14} /> {syncLabel} · {slot!.dirty}
+      </button>
+      {(!slot!.backup || Date.now() - slot!.backup >= 86400000) && (
+        <button className="reminder" onClick={() => navigate("Копии")}>
+          Пора сделать копию →
+        </button>
+      )}
+      {status}
+      <fieldset disabled={!!busy}>
+        {section === "Безопасность" ? (
+          security
+        ) : section === "Копии" ? (
+          backupPage
+        ) : section === "Синхронизация" ? (
+          statusPage
+        ) : (
+          <Finance
+            key={section + box!.change}
+            {...{ journal, section, navigate, hidden, save }}
+          />
+        )}
+      </fieldset>
+      {section === "Ещё" && exit}
+      <nav>
+        {["Обзор", "Операции", "Счета", "Долги", "Ещё"].map((p) => (
+          <button
+            key={p}
+            aria-current={p === section ? "page" : undefined}
+            onClick={() => navigate(p)}
+          >
+            {p}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

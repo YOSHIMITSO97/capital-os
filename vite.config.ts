@@ -11,6 +11,10 @@ if (!/^[a-f0-9]{40}$/i.test(revision)) throw new Error("Invalid Git SHA");
 // Only Vite dev/preview has no authentication Worker. Never shipped in dist.
 function demoSession(server: PreviewServer | ViteDevServer) {
   server.middlewares.use((req, res, next) => {
+    if (req.url === "/api/vault") {
+      res.writeHead(req.method === "GET" ? 204 : 503).end();
+      return;
+    }
     if (req.url !== "/auth/session" && req.url !== "/auth/activity")
       return next();
     res

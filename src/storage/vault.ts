@@ -16,6 +16,7 @@ export class VaultGate {
     };
   };
   attach(handle: UnlockedVault) {
+    if (this.current === handle) return;
     this.current?.lock();
     this.current = handle;
   }

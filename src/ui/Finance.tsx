@@ -1,0 +1,881 @@
+import { useState, type FormEvent } from "react";
+import { ChevronRight, Plus, ArrowUpRight, ArrowDownLeft } from "lucide-react";
+import {
+  types,
+  classes,
+  project,
+  goalProgress,
+  forecast,
+  type Operation,
+  type Journal,
+  type Position,
+} from "../core/journal";
+import { decimal, parseMoney, rubles, kinds, type Kind } from "../core/ledger";
+import { today, dateLabel, monthAt } from "../core/time";
+
+type Props = {
+  journal: Journal;
+  section: string;
+  navigate: (s: string) => void;
+  hidden: boolean;
+  save: (journal: Journal, done: () => void) => void;
+};
+type Movement = Operation["kind"];
+const uuid = () => crypto.randomUUID();
+const pages: Record<string, Kind> = {
+  Счета: "account",
+  Долги: "debt",
+  Активы: "asset",
+};
+const entryFields: Record<Movement, string> = {
+  income: "Поступление",
+  expense: "Списание",
+  payment: "Основной долг",
+  borrow: "Получено",
+  accrue: "Начислено",
+  refund: "Сумма возврата",
+  add: "Увеличение",
+  subtract: "Уменьшение",
+  transfer: "Сумма перевода",
+  value: "Новая оценка",
+};
+const pct = (n: number, d: number) =>
+  d > 0
+    ? ((100 * n) / d).toLocaleString("ru", { maximumFractionDigits: 1 }) + "%"
+    : "—";
+const period = (m: string) => m.slice(5) + "." + m.slice(0, 4);
+function field(
+  title: string,
+  name: string,
+  value = "",
+  type = "text",
+  required = false,
+) {
+  return (
+    <label>
+      {title}
+      <input
+        autoComplete="off"
+        name={name}
+        defaultValue={value}
+        type={type}
+        required={required}
+        maxLength={name === "note" ? 500 : 80}
+      />
+    </label>
+  );
+}
+function cash(title: string, name: string, value?: number) {
+  return (
+    <label>
+      {title}
+      <input
+        name={name}
+        inputMode="decimal"
+        autoComplete="off"
+        maxLength={17}
+        placeholder="0,00"
+        defaultValue={value == null ? "" : decimal(value)}
+      />
+    </label>
+  );
+}
+function options(
+  title: string,
+  name: string,
+  items: Position[],
+  current?: string,
+  optional = false,
+) {
+  return (
+    <label>
+      {title}
+      <select name={name} defaultValue={current} required={!optional}>
+        {optional && <option value="">Вручную</option>}
+        {items
+          .filter((p) => !p.archived || p.key === current)
+          .map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.name}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
+}
+
+export function Finance({
+  journal: j,
+  section,
+  navigate,
+  hidden,
+  save,
+}: Props) {
+  const [month, select] = useState(today().slice(0, 7));
+  const [edit, change] = useState("");
+  const [type, choose] = useState<Movement>("expense");
+  const [text, search] = useState("");
+  const [account, filter] = useState("");
+  const [error, warn] = useState("");
+  const [extra, setExtra] = useState(0);
+  const [range, zoom] = useState(6);
+  const [past, history] = useState(false);
+  const report = project(j, month);
+  const { items, list, debts } = report;
+  const accounts = list.filter((x) => x.kind === "account");
+  const assets = list.filter((x) => x.kind === "asset");
+  const category = pages[section];
+  const pos = items.get(edit);
+  const op = j.ops.find((x) => x.id === edit);
+  const goal = j.goals.find((x) => x.id === edit);
+  const current = today();
+  const money = (n: number) => (hidden ? "•••••" : rubles(n));
+  const metric = (title: string, value: number | string) => (
+    <div className="row metric" key={title}>
+      <span>{title}</span>
+      <b>
+        {hidden ? "•••••" : typeof value === "number" ? money(value) : value}
+      </b>
+    </div>
+  );
+  function start(id: string, t: Movement = "expense") {
+    change(id);
+    choose(t);
+    warn("");
+    window.scrollTo(0, 0);
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const get = (k: string) => String(form.get(k) ?? "").trim();
+    const val = (k: string) => parseMoney(get(k) || "0");
+    try {
+      const next = structuredClone(j);
+      const date = get("date");
+      if (date > current && !form.has("plan"))
+        throw Error("Для будущей даты отметьте план");
+      if (category) {
+        const key = pos?.key ?? uuid();
+        const entry: Position = {
+          key,
+          kind: category,
+          name: get("name"),
+          type: get("type"),
+          opening: val("opening"),
+          date,
+          archived: !!pos?.archived,
+          rate: val("rate"),
+          payment: val("payment"),
+          due: get("due"),
+          term: Number(get("term")),
+        };
+        if (pos) next.items[next.items.findIndex((p) => p.key === key)] = entry;
+        else next.items.push(entry);
+      } else if (section === "Операции") {
+        const event: Operation = {
+          id: op?.id ?? uuid(),
+          kind: type,
+          from: get("from"),
+          to: get("to"),
+          date,
+          amount: val("amount"),
+          category: get("category") || "Прочее",
+          note: get("note"),
+          interest: val("interest"),
+          fee: val("fee"),
+          fine: val("fine"),
+          regular: form.has("regular"),
+          plan: form.has("plan"),
+          early: form.has("early"),
+          void: false,
+        };
+        if (op) {
+          next.history.push(op);
+          next.ops[next.ops.findIndex((x) => x.id === edit)] = event;
+        } else next.ops.push(event);
+      } else if (section === "Цели") {
+        const g = {
+          id: goal?.id ?? uuid(),
+          name: get("name"),
+          target: val("target"),
+          due: get("due"),
+          linked: get("linked"),
+          saved: val("saved"),
+        };
+        next.goals = next.goals.filter((x) => x.id !== edit).concat(g);
+      } else {
+        const category = get("category");
+        next.limits = next.limits
+          .filter((x) => x.month !== month || x.category !== category)
+          .concat({ month, category, amount: val("limit") });
+      }
+      save(next, () => start(""));
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Не удалось сохранить");
+    }
+  }
+  const filterMonth = (
+    <label className="period">
+      Период · МСК
+      <input
+        type="month"
+        value={month}
+        onChange={(e) => {
+          if (/^\d{4}-\d\d$/.test(e.target.value)) select(e.target.value);
+        }}
+      />
+    </label>
+  );
+  const menu = [
+    "Бюджет",
+    "Активы",
+    "Цели",
+    "Аналитика",
+    "Синхронизация",
+    "Копии",
+    "Безопасность",
+  ];
+  if (section === "Ещё")
+    return (
+      <article>
+        {menu.map((name) => (
+          <button
+            key={name}
+            className="row link"
+            onClick={() => navigate(name)}
+          >
+            {name}
+            <ChevronRight />
+          </button>
+        ))}
+      </article>
+    );
+  if (hidden)
+    return (
+      <article className="hero">
+        <small>{section} · Конфиденциальность</small>
+        <strong>•••••</strong>
+        <p>
+          Значения, история и формы скрыты. Нажмите на глаз, чтобы открыть
+          данные.
+        </p>
+      </article>
+    );
+  const suggestions = (
+    <datalist id="categories">
+      {[
+        ...new Set([
+          "Зарплата",
+          "Премии",
+          "Подработка",
+          "Бизнес",
+          "Проценты",
+          "Продукты",
+          "Транспорт",
+          "Жильё",
+          "Прочее",
+          ...j.ops.map((x) => x.category),
+          ...j.limits.map((x) => x.category),
+        ]),
+      ]
+        .filter(Boolean)
+        .map((c) => (
+          <option key={c}>{c}</option>
+        ))}
+    </datalist>
+  );
+  if (edit)
+    return (
+      <article className="narrow">
+        <div className="row">
+          <h2>
+            {category
+              ? kinds[category]
+              : section === "Цели"
+                ? "Цель"
+                : section === "Бюджет"
+                  ? "Лимит"
+                  : "Операция"}
+          </h2>
+          <button onClick={() => start("")}>Отмена</button>
+        </div>
+        <form
+          method="post"
+          onSubmit={submit}
+          autoComplete="off"
+          key={section + edit}
+        >
+          {category ? (
+            <>
+              {field(
+                category === "debt" ? "Кредитор" : "Название",
+                "name",
+                pos?.name,
+                "text",
+                true,
+              )}
+              <label>
+                Тип
+                <select defaultValue={pos?.type} name="type">
+                  {classes[category].map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+              {field(
+                "Дата открытия",
+                "date",
+                pos?.date ?? current,
+                "date",
+                true,
+              )}
+              {cash(
+                category === "debt"
+                  ? "Начальный долг, ₽"
+                  : "Начальный остаток, ₽",
+                "opening",
+                pos?.opening,
+              )}
+              {category === "debt" && (
+                <>
+                  {cash("Годовая ставка, %", "rate", pos?.rate)}
+                  {cash("Обязательный платёж, ₽", "payment", pos?.payment)}
+                  {field("Следующий платёж", "due", pos?.due, "date")}
+                  {field(
+                    "Срок в месяцах",
+                    "term",
+                    String(pos?.term ?? 0),
+                    "number",
+                  )}
+                  <small>
+                    При зачислении нового кредита укажите начальный долг 0 и
+                    добавьте «Получение кредита».
+                  </small>
+                </>
+              )}
+            </>
+          ) : section === "Операции" ? (
+            <>
+              <label>
+                Вид операции
+                <select
+                  value={type}
+                  onChange={(e) => choose(e.target.value as Movement)}
+                >
+                  {Object.entries(types).map(([v, t]) => (
+                    <option key={v} value={v}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {field("Дата", "date", op?.date ?? current, "date", true)}
+              {cash(entryFields[type] + ", ₽", "amount", op?.amount)}
+              <div key={type}>
+                {type === "value"
+                  ? options("Актив", "from", assets, op?.from)
+                  : type === "accrue"
+                    ? options("Обязательство", "from", debts, op?.from)
+                    : options("Счёт", "from", accounts, op?.from)}
+                {type === "transfer" &&
+                  options("На счёт", "to", accounts, op?.to)}
+                {(type === "payment" || type === "borrow") &&
+                  options("Обязательство", "to", debts, op?.to)}
+                {type === "payment" && (
+                  <>
+                    {cash("Проценты", "interest", op?.interest)}
+                    {cash("Комиссия", "fee", op?.fee)}
+                    {cash("Штраф", "fine", op?.fine)}
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="early"
+                        defaultChecked={op?.early}
+                      />{" "}
+                      Досрочно
+                    </label>
+                  </>
+                )}
+              </div>
+              <label>
+                Категория
+                <input
+                  list="categories"
+                  name="category"
+                  maxLength={80}
+                  defaultValue={op?.category}
+                />
+              </label>
+              {suggestions}
+              {field("Комментарий", "note", op?.note)}
+              <label>
+                <input type="checkbox" name="plan" defaultChecked={op?.plan} />{" "}
+                План без движения денег
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  name="regular"
+                  defaultChecked={op?.regular}
+                />{" "}
+                Ежемесячно (повторяются только планы доходов и расходов)
+              </label>
+            </>
+          ) : section === "Цели" ? (
+            <>
+              {field("Название", "name", goal?.name, "text", true)}
+              {cash("Цель, ₽", "target", goal?.target)}
+              {field("Срок", "due", goal?.due, "date", true)}
+              {options(
+                "Источник прогресса",
+                "linked",
+                [...accounts, ...assets],
+                goal?.linked,
+                true,
+              )}
+              {cash("Накоплено вручную", "saved", goal?.saved)}
+            </>
+          ) : (
+            <>
+              {filterMonth}
+              <label>
+                Категория (пусто — весь месяц)
+                <input list="categories" name="category" maxLength={80} />
+              </label>
+              {suggestions}
+              {cash("Лимит, ₽", "limit")}
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <button className="primary">Сохранить</button>
+        </form>
+      </article>
+    );
+  const goals = j.goals.map((g) => {
+    const { saved, pace, status } = goalProgress(g, items);
+    return (
+      <article key={g.id}>
+        <div className="row">
+          <b>{g.name}</b>
+          <button onClick={() => start(g.id)}>Изменить</button>
+        </div>
+        <p>
+          {money(saved)} из {money(g.target)} · {pct(saved, g.target)}
+        </p>
+        <progress max={g.target} value={Math.min(g.target, saved)} />
+        <small>
+          {status} · до {dateLabel(g.due)} · {money(pace)}/мес.
+        </small>
+      </article>
+    );
+  });
+  const add = (name: string) => (
+    <button className="primary" onClick={() => start("new")}>
+      <Plus size={18} />
+      {name}
+    </button>
+  );
+  const historyRows = (key: string) =>
+    j.ops.filter((o) => !o.void && (o.from === key || o.to === key)).map(row);
+  function row(o: Operation) {
+    const costs = o.interest + o.fee + o.fine;
+    return (
+      <div key={o.id} className="record">
+        <div className="row">
+          <span>
+            {types[o.kind]} {o.early ? "· досрочно" : ""}
+          </span>
+          <b>{money(o.amount + costs)}</b>
+        </div>
+        <small>
+          {dateLabel(o.date)} · {items.get(o.from)?.name}{" "}
+          {o.to && "→ " + items.get(o.to)?.name} · {o.category}{" "}
+          {o.regular && "· ежемесячно"} {o.plan && "· План"}{" "}
+          {o.void && "· Отменено"}
+        </small>
+        {o.kind === "payment" && (
+          <p>
+            Тело {money(o.amount)} · проценты {money(o.interest)} · комиссия{" "}
+            {money(o.fee)} · штраф {money(o.fine)}
+          </p>
+        )}
+        {o.note && <p>{o.note}</p>}
+      </div>
+    );
+  }
+  function projection() {
+    const base = forecast(debts, 0, "rate");
+    return (
+      <article>
+        <h2>Прогноз погашения</h2>
+        <p>
+          Номинальная ставка, равные месяцы, высвобождаемые платежи идут на
+          другие долги. Без будущих комиссий. Это оценка, точный график уточните
+          в банке.
+        </p>
+        <label>
+          Дополнительно в месяц, ₽
+          <input
+            inputMode="decimal"
+            onChange={(e) => {
+              try {
+                setExtra(parseMoney(e.target.value || "0"));
+                warn("");
+              } catch {
+                warn("Проверьте сумму");
+              }
+            }}
+          />
+        </label>
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : (
+          (["rate", "small"] as const).map((method) => {
+            const f = forecast(debts, extra, method);
+            return (
+              <details key={method}>
+                <summary>
+                  {method === "rate" ? "Высокая ставка" : "Малый остаток"} ·{" "}
+                  {f.finished
+                    ? period(f.schedule.at(-1)?.month ?? month)
+                    : "Более 50 лет"}
+                </summary>
+                {metric("Будущие проценты", f.cost)}
+                {base.finished &&
+                  f.finished &&
+                  metric("Экономия к базовой стратегии", base.cost - f.cost)}
+                {f.schedule.map((s) => metric(period(s.month), s.debt))}
+              </details>
+            );
+          })
+        )}
+      </article>
+    );
+  }
+  if (category)
+    return (
+      <>
+        <h2>{section}</h2>
+        {add("Добавить " + kinds[category].toLowerCase())}
+        {category === "debt" && (
+          <article>
+            {metric("Всего долгов", report.debt)}
+            {metric("Платёж в месяц", report.monthly)}
+            <h2>Календарь</h2>
+            {debts
+              .filter((x) => x.due && (x.balance || x.accrued))
+              .sort((a, b) => a.due.localeCompare(b.due))
+              .map((x) => metric(dateLabel(x.due) + " · " + x.name, x.payment))}
+          </article>
+        )}
+        {!list.some((x) => x.kind === category) && (
+          <article>Пока нет записей. Добавьте первую.</article>
+        )}
+        <div className="cards">
+          {list
+            .filter((x) => x.kind === category)
+            .map((p) => (
+              <article key={p.key}>
+                <small>
+                  {p.type} · RUB {p.archived ? "· Архив" : ""}
+                </small>
+                <h2>{p.name}</h2>
+                <b>{money(p.balance)}</b>
+                {metric("Начальный остаток", p.opening)}
+                {category === "debt" && (
+                  <>
+                    {metric("Начислено", p.accrued)}
+                    {metric("Ставка", decimal(p.rate) + "%")}
+                    {metric("Платёж", p.payment)}
+                    <small>
+                      {p.balance || p.accrued ? "Активен" : "Погашен"} ·{" "}
+                      {p.term} мес.
+                    </small>
+                  </>
+                )}
+                <details>
+                  <summary>История</summary>
+                  {historyRows(p.key)}
+                </details>
+                <div className="row">
+                  <button onClick={() => start(p.key)}>Изменить</button>
+                  <button
+                    onClick={() =>
+                      save(
+                        {
+                          ...j,
+                          items: j.items.map((x) =>
+                            x.key === p.key
+                              ? { ...x, archived: !x.archived }
+                              : x,
+                          ),
+                        },
+                        () => {},
+                      )
+                    }
+                  >
+                    {p.archived ? "Вернуть" : "В архив"}
+                  </button>
+                </div>
+              </article>
+            ))}
+        </div>
+        {category === "debt" && debts.length > 0 && projection()}
+      </>
+    );
+  if (section === "Цели")
+    return (
+      <>
+        {add("Добавить цель")}
+        {goals}
+      </>
+    );
+  if (section === "Операции")
+    return (
+      <>
+        <h2>Операции</h2>
+        {add("Добавить операцию")}
+        {!accounts.length && (
+          <button className="link" onClick={() => navigate("Счета")}>
+            Сначала создайте счёт →
+          </button>
+        )}
+        <article>
+          <label>
+            Поиск
+            <input
+              type="search"
+              autoComplete="off"
+              value={text}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+          <label>
+            Счёт
+            <select value={account} onChange={(e) => filter(e.target.value)}>
+              <option value="">Все</option>
+              {accounts.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={past}
+              onChange={(e) => history(e.target.checked)}
+            />{" "}
+            Показать отменённые записи
+          </label>
+        </article>
+        {j.ops
+          .slice()
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .filter(
+            (o) =>
+              (past || !o.void) &&
+              (!account || [o.from, o.to].includes(account)) &&
+              [
+                types[o.kind],
+                o.category,
+                o.note,
+                dateLabel(o.date),
+                items.get(o.from)?.name,
+              ]
+                .join(" ")
+                .toLowerCase()
+                .includes(text.toLowerCase()),
+          )
+          .map((o) => (
+            <article key={o.id}>
+              {row(o)}
+              {!o.void && (
+                <div className="row">
+                  <button onClick={() => start(o.id, o.kind)}>Изменить</button>
+                  <button
+                    onClick={() => {
+                      if (confirm("Отменить проведение и пересчитать остатки?"))
+                        save(
+                          {
+                            ...j,
+                            history: [...j.history, o],
+                            ops: j.ops.map((x) =>
+                              x === o ? { ...x, void: true } : x,
+                            ),
+                          },
+                          () => {},
+                        );
+                    }}
+                  >
+                    Сторнировать
+                  </button>
+                </div>
+              )}
+              {j.history.some((h) => h.id === o.id) && (
+                <details>
+                  <summary>История изменений</summary>
+                  {j.history
+                    .filter((h) => h.id === o.id)
+                    .map((h, i) => (
+                      <div key={i}>{row(h)}</div>
+                    ))}
+                </details>
+              )}
+            </article>
+          ))}
+      </>
+    );
+  if (section === "Бюджет") {
+    const old = project(j, monthAt(month, -1));
+    return (
+      <>
+        {filterMonth}
+        {add("Задать лимит")}
+        <article>
+          {metric("План доходов", report.plannedIncome)}
+          {metric("План расходов", report.plannedExpense)}
+          {metric("Расходы", report.expenses)}
+          {metric(
+            "Изменение к прошлому месяцу",
+            report.expenses - old.expenses,
+          )}
+        </article>
+        {j.limits
+          .filter((l) => l.month === month)
+          .map((l) => (
+            <article key={l.category}>
+              <h2>{l.category || "Весь месяц"}</h2>
+              {metric("Лимит", l.amount)}
+              {metric(
+                "Осталось",
+                l.amount -
+                  (l.category
+                    ? (report.breakdown.get(l.category) ?? 0)
+                    : report.expenses),
+              )}
+            </article>
+          ))}
+        <article>
+          <h2>Расходы по категориям</h2>
+          {[...report.breakdown].map(([key, n]) => metric(key, n))}
+        </article>
+      </>
+    );
+  }
+  const data = Array.from({ length: range }, (_, i) => {
+    const m = monthAt(month, i - range + 1);
+    const s = project(j, m, m + "-31");
+    return { m, ...s };
+  });
+  const max = Math.max(1, ...data.map((s) => Math.abs(s.wealth)));
+  return (
+    <>
+      {filterMonth}
+      <div className="cards">
+        <div>
+          <article className="hero">
+            <small>Чистый капитал · сейчас</small>
+            <strong>{money(report.wealth)}</strong>
+            <div className="row">
+              <small>На конец месяца</small>
+              <div className="chips">
+                {[3, 6, 12].map((n) => (
+                  <button
+                    key={n}
+                    aria-pressed={range === n}
+                    onClick={() => zoom(n)}
+                  >
+                    {n}М
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="bars">
+              {data.map((s) => (
+                <button
+                  key={s.m}
+                  aria-label={period(s.m) + " " + money(s.wealth)}
+                  onClick={() => select(s.m)}
+                >
+                  <span
+                    className={s.wealth < 0 ? "negative" : ""}
+                    style={{
+                      height: Math.max(2, (Math.abs(s.wealth) / max) * 82),
+                    }}
+                  />
+                  {s.m.slice(5)}
+                </button>
+              ))}
+            </div>
+            {metric("Активы", report.assets)}
+            {metric("Обязательства", report.debt)}
+            {metric("Ликвидный капитал", report.liquid)}
+          </article>
+          <div className="pair flow">
+            <article>
+              <small>
+                <ArrowDownLeft />
+                Доходы
+              </small>
+              <b>{money(report.income)}</b>
+            </article>
+            <article>
+              <small>
+                <ArrowUpRight />
+                Расходы
+              </small>
+              <b>{money(report.expenses)}</b>
+            </article>
+          </div>
+        </div>
+        <div>
+          <article>
+            <h2>Денежный поток</h2>
+            {metric("Чистый", report.flow)}
+            {metric("Свободный", report.free)}
+            {metric(
+              "Норма сбережений",
+              pct(report.income - report.expenses, report.income),
+            )}
+            {metric("Долговая нагрузка", pct(report.monthly, report.income))}
+          </article>
+          {!j.items.length && (
+            <button className="primary" onClick={() => navigate("Счета")}>
+              Создать первый счёт
+            </button>
+          )}
+          {goals}
+        </div>
+      </div>
+      {section === "Аналитика" ? (
+        <>
+          <article>
+            <h2>Динамика</h2>
+            {data.map((s) => (
+              <details key={s.m}>
+                <summary>
+                  {period(s.m)} · {money(s.wealth)}
+                </summary>
+                {metric("Доходы", s.income)}
+                {metric("Расходы", s.expenses)}
+                {metric("Долг", s.debt)}
+              </details>
+            ))}
+          </article>
+          <article>
+            <h2>Структура капитала</h2>
+            {list.map((p) =>
+              metric(kinds[p.kind] + " · " + p.name, p.balance + p.accrued),
+            )}
+          </article>
+        </>
+      ) : (
+        <button className="link" onClick={() => navigate("Аналитика")}>
+          Подробная аналитика →
+        </button>
+      )}
+    </>
+  );
+}

@@ -192,7 +192,11 @@ async function handle(request, env) {
       return reply(400);
     if (!(await owner.check(token))) return reply(401);
     return reply(
-      await replica.publish(message.base, JSON.stringify(message.box)),
+      await replica.publish(
+        message.base,
+        message.baseTag,
+        JSON.stringify(message.box),
+      ),
     );
   }
   if (url.pathname.startsWith("/api/")) return reply(404);

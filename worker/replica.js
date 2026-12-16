@@ -14,13 +14,14 @@ export class FinanceReplica extends DurableObject {
       null
     );
   }
-  publish(base, text) {
+  publish(base, baseTag, text) {
     return this.ctx.storage.transactionSync(() => {
       const current = this.latest();
       if (current === text) return 204;
       const live = current && JSON.parse(current);
       const incoming = JSON.parse(text);
       if (
+        baseTag !== (live?.tag ?? null) ||
         base !== (live?.change ?? null) ||
         (live &&
           (live.vault !== incoming.vault ||

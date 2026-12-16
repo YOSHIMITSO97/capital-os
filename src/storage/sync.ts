@@ -12,12 +12,12 @@ async function request(guard: Guard, body?: string) {
     signal: AbortSignal.timeout(12000),
     ...(body ? { body, headers: { "Content-Type": "application/json" } } : {}),
   });
-  guard();
   if ([401, 403].includes(response.status)) {
     localStorage.setItem("capital-denied", "1");
     personalVault.lock();
     window.dispatchEvent(new Event("capital-denied"));
   }
+  guard();
   if (!response.ok && response.status !== 409) throw Error("Сервер недоступен");
   return response;
 }
@@ -39,6 +39,7 @@ export async function remote(guard: Guard): Promise<Box | null> {
 export const synced = (box: Box, backup = 0): Slot => ({
   box,
   base: box.change,
+  baseTag: box.tag,
   stamp: id(),
   dirty: 0,
   synced: Date.now(),
@@ -59,6 +60,7 @@ export async function synchronize(slot: Slot, keys: Keys, guard: Guard) {
       if (other.tag !== slot.box.tag) throw Error();
       return { next: synced(other, slot.backup) };
     }
+    if (other.change === slot.base && other.tag !== slot.baseTag) throw Error();
     if (other.change !== slot.base) {
       if (
         slot.dirty ||
@@ -74,7 +76,7 @@ export async function synchronize(slot: Slot, keys: Keys, guard: Guard) {
   if (!slot.dirty) throw Error();
   const result = await request(
     guard,
-    JSON.stringify({ base: slot.base, box: slot.box }),
+    JSON.stringify({ base: slot.base, baseTag: slot.baseTag, box: slot.box }),
   );
   if (result.status === 409) {
     const conflict = await remote(guard);

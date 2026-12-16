@@ -474,7 +474,12 @@ test(
       tag: b(32),
     };
     const put = async (box, base = null) =>
-      (await api.put(url, { headers, data: { base, box } })).status();
+      (
+        await api.put(url, {
+          headers,
+          data: { base, baseTag: base ? packet.tag : null, box },
+        })
+      ).status();
     assert.equal(await put({ ...packet, note: "synthetic" }), 400);
     assert.equal(
       (await api.put(url, { data: { base: null, box: packet } })).status(),

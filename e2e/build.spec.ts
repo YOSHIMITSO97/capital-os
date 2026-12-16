@@ -26,9 +26,10 @@ test("installed build identity is available offline on a narrow screen", async (
   const time = about.locator("time");
   const iso = await time.getAttribute("datetime");
   expect(new Date(iso!).toISOString()).toBe(iso);
-  const [year, month, day] = iso!.slice(0, 10).split("-");
+  const local = new Date(Date.parse(iso!) + 10800000).toISOString();
+  const [year, month, day] = local.slice(0, 10).split("-");
   await expect(time).toHaveText(
-    `${day}.${month}.${year}, ${iso!.slice(11, 16)} UTC`,
+    `${day}.${month}.${year}, ${local.slice(11, 16)} МСК`,
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,

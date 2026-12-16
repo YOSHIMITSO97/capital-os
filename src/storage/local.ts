@@ -1,3 +1,4 @@
+import { today } from "../core/time";
 import { openDB } from "idb";
 import { Keys, id, inspect, maxBytes, type Box } from "./cipher";
 import { summarize, type Book } from "../core/ledger";
@@ -6,6 +7,7 @@ import { lease } from "./vault";
 export type Slot = {
   box: Box;
   base: string | null;
+  baseTag: string | null;
   dirty: number;
   synced: number;
   backup: number;
@@ -72,6 +74,7 @@ export function edited(old: Slot | undefined, box: Box): Slot {
   return {
     box,
     base: old?.base ?? null,
+    baseTag: old?.baseTag ?? null,
     dirty: (old?.dirty ?? 0) + 1,
     synced: old?.synced ?? 0,
     backup: old?.backup ?? 0,
@@ -138,6 +141,14 @@ export async function commit(
 export async function readBackup(file: Blob, input: string, recovery: boolean) {
   if (file.size > maxBytes + 256) throw Error("Слишком большой файл");
   const data = JSON.parse(await file.text());
+  if (Object.keys(data).join() === "snapshot") {
+    const box: Box = data.snapshot;
+    return {
+      box,
+      keys: await Keys.unlock(box, input, recovery),
+      date: box.date,
+    };
+  }
   if (Object.keys(data).sort().join() !== "box,date,proof") throw Error();
   const keys = await Keys.unlock(data.box, input, recovery);
   try {
@@ -153,12 +164,19 @@ export function download(data: string, box: Box) {
   link.href = URL.createObjectURL(
     new Blob([data], { type: "application/octet-stream" }),
   );
-  link.download =
-    "CAPITAL-" +
-    new Date().toISOString().slice(0, 10) +
-    "-r" +
-    box.revision +
-    ".capital";
+  link.download = "CAPITAL-" + today() + "-r" + box.revision + ".capital";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+export async function enroll() {
+  const db = await openDB("capital-enrollment", 1, {
+    upgrade(db) {
+      db.createObjectStore("flags");
+    },
+  });
+  try {
+    await db.put("flags", true, "ready");
+  } finally {
+    db.close();
+  }
 }

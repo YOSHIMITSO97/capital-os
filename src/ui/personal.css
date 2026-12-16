@@ -1,0 +1,253 @@
+.personal-entry,
+.sync-chip,
+.reminder,
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--accent);
+  font-weight: 550;
+  font-size: 14px;
+}
+.personal-entry {
+  margin: -12px 0 6px;
+}
+.primary {
+  border-radius: 14px;
+  background: #aeb6ff;
+  color: #12142b;
+  font-size: 16px;
+  min-height: 48px;
+  width: 100%;
+  margin: 12px 0;
+  padding: 10px;
+}
+.pf {
+  overflow-wrap: anywhere;
+  --surface: #14161f;
+}
+.pf .row {
+  flex-wrap: wrap;
+}
+.pf header {
+  justify-content: flex-start;
+  gap: 15px;
+  margin-bottom: 8px;
+}
+.pf .tools {
+  margin-left: auto;
+}
+.pf fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.pf h2 {
+  font-size: 20px;
+  margin: 12px 0;
+}
+.pf input:not([type="checkbox"]),
+.pf select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: 16px;
+  margin-top: 6px;
+  min-height: 46px;
+  color: inherit;
+  background: var(--surface);
+  padding: 10px;
+}
+.pf label {
+  display: block;
+  font-size: 14px;
+  margin: 14px 0;
+  color: inherit;
+  line-height: 1.55;
+}
+.pf input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+.pf p,
+.pf details {
+  line-height: 1.5;
+  font-size: 15px;
+}
+.pf article > svg {
+  color: var(--accent);
+}
+.pf summary {
+  padding: 12px 0;
+  cursor: pointer;
+}
+.pf article button:not(.primary),
+.pf summary,
+.pf .recovery code {
+  color: var(--accent);
+}
+.pf .record {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.pf .metric {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.pf .metric b,
+.pf .record b {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.pf .period {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 0 14px;
+}
+.pf .period input {
+  width: 63%;
+  margin: 0;
+}
+.chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.chips button {
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.chips [aria-pressed="true"],
+.recovery {
+  background: #363958;
+}
+.recovery {
+  padding: 12px;
+  border-radius: 14px;
+  color: #fff;
+}
+.recovery code {
+  font-size: 17px;
+  user-select: all;
+  display: block;
+}
+.pf [role="alert"] {
+  color: #ffb5a3;
+}
+.pf .ok {
+  color: #86e3b1;
+}
+.pf progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.pf .bars {
+  display: flex;
+  gap: 4px;
+  padding-block: 6px 16px;
+}
+.bars button {
+  height: 110px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  font-size: 11px;
+  gap: 5px;
+  flex: 1;
+}
+.bars span {
+  width: 80%;
+  background: linear-gradient(#b1b8ff, #696dc7);
+  border-radius: 5px 5px 2px 2px;
+}
+.bars .negative {
+  background: #ec9588;
+}
+.sync-chip {
+  padding-inline: 10px;
+  border-radius: 16px;
+  background: var(--line);
+  margin: 8px 10px 12px 0;
+}
+.pf .reminder {
+  color: #ffcd89;
+}
+.narrow {
+  max-width: 540px;
+  margin: auto;
+}
+.pf button:disabled {
+  opacity: 0.55;
+}
+.pf nav button {
+  min-width: 0;
+  padding-inline: 0;
+}
+@media (min-width: 800px) {
+  .pf .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+    align-items: start;
+  }
+}
+@media (prefers-color-scheme: light) {
+  body[style] {
+    background: #f4f5fb !important;
+    color: #191c34;
+    color-scheme: light;
+    --accent: #454bab;
+    --line: #23265a1c;
+  }
+  .pf {
+    --surface: #f5f6fb;
+  }
+  article,
+  .ai,
+  nav,
+  .hero {
+    background: white;
+    box-shadow: 0 1px 5px #1f244609;
+  }
+  nav,
+  small,
+  .build dt,
+  .tools button,
+  .ranges button {
+    color: #565d75;
+  }
+  .tools small,
+  .chips [aria-pressed="true"] {
+    background: #edefff;
+  }
+  .pf .recovery code {
+    color: white;
+  }
+  .connection,
+  .pf .reminder,
+  .pf [role="alert"] {
+    color: #91411b;
+  }
+  .connection.online,
+  .pf .ok,
+  .flow article:first-child b,
+  .flow article:first-child svg {
+    color: #13734b;
+  }
+  .cover {
+    color-scheme: dark;
+  }
+}

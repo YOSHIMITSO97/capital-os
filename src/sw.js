@@ -1,3 +1,4 @@
+import { openDB } from "idb";
 import { clientsClaim, setCacheNameDetails } from "workbox-core";
 import {
   precache,
@@ -53,6 +54,20 @@ function unavailable(request, status = 504) {
   );
 }
 
+// A previously enrolled device can load neutral resources after the
+// demo deadline. Never read or decrypt a financial snapshot in the SW.
+async function enrolled() {
+  const db = await openDB("capital-enrollment", 1, {
+    upgrade(db) {
+      db.createObjectStore("flags");
+    },
+  });
+  try {
+    return (await db.get("flags", "ready")) === true;
+  } finally {
+    db.close();
+  }
+}
 async function load(request, url) {
   const eligible =
     !url.search && (url.pathname === "/" || paths.has(url.pathname));
@@ -90,6 +105,7 @@ async function load(request, url) {
     if (!asset) return unavailable(request);
     const until = Number(asset.headers.get("X-Capital-Until"));
     if (Number.isFinite(until) && until > Date.now()) return asset;
+    if (await enrolled().catch(() => false)) return asset;
     await forget();
     return unavailable(request, 401);
   } finally {
@@ -103,7 +119,8 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin === self.location.origin &&
     event.request.method === "GET" &&
-    !url.pathname.startsWith("/auth/")
+    !url.pathname.startsWith("/auth/") &&
+    !url.pathname.startsWith("/api/")
   ) {
     event.respondWith(load(event.request, url));
   }
