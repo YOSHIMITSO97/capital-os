@@ -603,7 +603,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
             const file = e.target.files?.[0];
             if (!file) return;
             void run("Проверка", async () => {
-              if (file.size > 801000) throw Error();
+              if (file.size > maxBytes + 256) throw Error();
               const data = JSON.parse(await file.text());
               await keys.checkBackup(data);
               if (data.box.tag !== box!.tag) throw Error();
@@ -688,6 +688,9 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
                 try {
                   const restored = await unseal(key, conflict);
                   const head = await remote(guard);
+                  if (!head) throw Error();
+                  await key.verify(head);
+                  guard();
                   if (
                     head?.tag !== conflict.tag ||
                     !confirm(
