@@ -2,6 +2,7 @@ import { useLayoutEffect, useState, useRef } from "react";
 import { personalVault } from "../storage/vault";
 
 async function closeSession() {
+  localStorage.setItem("capital-denied", "1");
   personalVault.lock();
   document.getElementById("root")?.replaceChildren();
   const notice = document.createElement("div");
@@ -37,6 +38,7 @@ async function revoke(scope: Scope) {
   }));
 }
 async function sendLogout(scope: Scope) {
+  localStorage.setItem("capital-denied", "1");
   if (localStorage.getItem(pendingKey) === "all") scope = "all";
   localStorage.setItem(pendingKey, scope);
   const response = await fetch(
@@ -138,6 +140,9 @@ export function useSession() {
     if (channel) channel.onmessage = finish;
     function show(status: Status, pending = false) {
       if (disposed || closing || suspended.current || document.hidden) return;
+      if (status === "login" || status === "forbidden")
+        localStorage.setItem("capital-denied", "1");
+      if (status === "online") localStorage.removeItem("capital-denied");
       if (status !== "online") {
         authenticated = false;
         personalVault.lock();
@@ -221,8 +226,7 @@ export function useSession() {
         show("online");
         clearTimeout(expiry);
         expiry = window.setTimeout(() => {
-          lock();
-          show("login");
+          void check();
         }, until - Date.now());
       } catch {
         if (ticket === generation && !late) restrict(allowRetry);
@@ -259,6 +263,11 @@ export function useSession() {
       void check(true);
     }
     function storage(event: StorageEvent) {
+      if (event.key === "capital-denied" && event.newValue) {
+        lock();
+        show("login");
+        return;
+      }
       if (event.key !== pendingKey) return;
       if (!event.newValue) return finish();
       lock();
@@ -270,6 +279,16 @@ export function useSession() {
     for (const name of events)
       window.addEventListener(name, activity, { passive: true });
     document.addEventListener("visibilitychange", foreground);
+    function rejected() {
+      localStorage.setItem("capital-denied", "1");
+      lock();
+      show("login");
+    }
+    function message(e: MessageEvent) {
+      if (e.data === "capital-denied") rejected();
+    }
+    navigator.serviceWorker?.addEventListener("message", message);
+    window.addEventListener("capital-denied", rejected);
     window.addEventListener("online", resume);
     window.addEventListener("offline", resume);
     window.addEventListener("pagehide", conceal);
@@ -286,6 +305,8 @@ export function useSession() {
       channel?.close();
       for (const name of events) window.removeEventListener(name, activity);
       document.removeEventListener("visibilitychange", foreground);
+      navigator.serviceWorker?.removeEventListener("message", message);
+      window.removeEventListener("capital-denied", rejected);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", resume);
       window.removeEventListener("pagehide", conceal);
@@ -336,8 +357,8 @@ export function useSession() {
                   : "Не удалось подключиться к серверу. Проверьте интернет-соединение или настройки VPN."}
               </p>
               <p>
-                Доступны сведения о сборке. Показатели и отметки скрыты до
-                проверки сессии.
+                Демо скрыто до проверки сессии. Ранее настроенное личное
+                хранилище требует отдельной разблокировки.
               </p>
               <button onClick={() => retry.current()}>
                 Повторить подключение
@@ -350,6 +371,10 @@ export function useSession() {
   );
   return {
     active,
+    offline:
+      !pending &&
+      ["limited", "offline", "unavailable"].includes(status) &&
+      !localStorage.getItem("capital-denied"),
     indicator,
     banner,
     logout: (scope: Scope) => logout.current(scope),

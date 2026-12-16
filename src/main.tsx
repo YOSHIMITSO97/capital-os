@@ -1,3 +1,7 @@
+import { Personal } from "./ui/Personal";
+import { personalVault } from "./storage/vault";
+import { moscow } from "./core/time";
+import { useSyncExternalStore } from "react";
 import { Logout, useSession } from "./ui/Session";
 import { formatMoney } from "./ui/money";
 import { createRoot } from "react-dom/client";
@@ -176,37 +180,76 @@ function About() {
         </dd>
         <dt>Дата сборки</dt>
         <dd>
-          <time dateTime={build.date}>
-            {new Date(build.date).toLocaleString("ru-RU", {
-              year: "numeric",
-              month: "2-digit",
-              day: "2-digit",
-              hour: "2-digit",
-              minute: "2-digit",
-              timeZone: "UTC",
-            })}{" "}
-            UTC
-          </time>
+          <time dateTime={build.date}>{moscow(build.date)}</time>
         </dd>
       </dl>
     </article>
   );
 }
 function App() {
-  const { active, indicator, banner, logout, canExit } = useSession();
+  const { active, offline, indicator, banner, logout, canExit } = useSession();
   const [page, go] = useState("Главная");
   const [range, set] = useState(12);
-  const [hidden, hide] = useState(false);
+  const [personal, choose] = useState(false);
+  const epoch = useSyncExternalStore(
+    personalVault.subscribe,
+    personalVault.epoch,
+  );
+  const [hidden, mask] = useState(
+    () => localStorage.getItem("privacy") === "on",
+  );
+  function hide(value: boolean) {
+    localStorage.setItem("privacy", value ? "on" : "off");
+    mask(value);
+  }
+  function enter() {
+    if (!localStorage.getItem("personal-initialized")) {
+      hide(true);
+      localStorage.setItem("personal-initialized", "1");
+    }
+    choose(true);
+  }
+  useEffect(() => {
+    function changed(e: StorageEvent) {
+      if (e.key === "privacy" && e.newValue === "on") mask(true);
+    }
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
   function open(name: string) {
     go(name);
     window.scrollTo(0, 0);
   }
+  if (personal && (active || offline))
+    return (
+      <>
+        {indicator}
+        {!active && banner}
+        <Personal
+          key={epoch}
+          online={active}
+          hidden={hidden}
+          hide={hide}
+          back={() => {
+            personalVault.lock();
+            choose(false);
+          }}
+          about={<About />}
+          exit={<Logout logout={logout} />}
+        />
+      </>
+    );
   if (!active)
     return (
       <>
         {indicator}
         <h1>CAPITAL OS</h1>
         {banner}
+        {offline && (
+          <button className="primary" onClick={enter}>
+            Личное хранилище
+          </button>
+        )}
         <About />
         {canExit && <Logout logout={logout} />}
       </>
@@ -235,6 +278,9 @@ function App() {
           </button>
         </div>
       </header>
+      <button className="personal-entry" onClick={enter}>
+        Личное хранилище <ChevronRight size={17} />
+      </button>
       {!home && <h2>{page}</h2>}
       <main className={home ? "home" : ""}>
         {(home || finance) && (
@@ -242,7 +288,7 @@ function App() {
             <article className="hero">
               <small>Чистый капитал</small>
               <strong>{money(wealth)}</strong>
-              <Chart hidden={hidden} range={range} set={set} />
+              {!hidden && <Chart hidden={hidden} range={range} set={set} />}
               <div className="pair">
                 <div>
                   <small>Активы</small>
@@ -285,7 +331,7 @@ function App() {
                   </small>
                 </div>
                 <small>{hidden ? "•••••" : g.target}</small>
-                <div className="track">
+                <div className="track" hidden={hidden}>
                   <div style={{ width: g.progress + "%" }} />
                 </div>
               </article>

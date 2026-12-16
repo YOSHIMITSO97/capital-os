@@ -442,3 +442,198 @@ test(
     );
   },
 );
+
+test(
+  "encrypted CAS: requires session and origin, rejects plaintext, races and replays",
+  { timeout: 30000 },
+  async (t) => {
+    const password = random();
+    const { api, baseURL, context } = await start(t, {
+      OWNER_PASSWORD: password,
+    });
+    const url = "/api/vault",
+      headers = { Origin: baseURL };
+    assert.equal((await api.get(url)).status(), 401);
+    const login = () =>
+      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+    await login();
+    assert.equal((await api.get(url)).status(), 204);
+    const b = (n) => randomBytes(n).toString("base64");
+    const wrap = () => ({ iv: b(12), salt: b(16), data: b(48) });
+    const packet = {
+      format: 1,
+      master: wrap(),
+      rescue: wrap(),
+      sealed: wrap(),
+      payload: 1,
+      revision: 1,
+      device: crypto.randomUUID(),
+      vault: crypto.randomUUID(),
+      change: crypto.randomUUID(),
+      date: new Date().toISOString(),
+      tag: b(32),
+    };
+    const put = async (box, base = null) =>
+      (
+        await api.put(url, {
+          headers,
+          data: { base, baseTag: base ? packet.tag : null, box },
+        })
+      ).status();
+    assert.equal(await put({ ...packet, note: "synthetic" }), 400);
+    assert.equal(
+      (await api.put(url, { data: { base: null, box: packet } })).status(),
+      403,
+    );
+    assert.equal(await put(packet), 204);
+    assert.equal(await put(packet), 204);
+    const next = () => ({
+      ...packet,
+      change: crypto.randomUUID(),
+      revision: 2,
+      sealed: wrap(),
+    });
+    const a = next(),
+      c = next();
+    assert.deepEqual(
+      (
+        await Promise.all([put(a, packet.change), put(c, packet.change)])
+      ).sort(),
+      [204, 409],
+    );
+    const read = await api.get(url);
+    assert.match(read.headers()["cache-control"], /no-store/);
+    const current = await read.json();
+    assert.ok([a.change, c.change].includes(current.change));
+    assert.equal(await put(packet, current.change), 409);
+    const large = { ...next(), revision: 3 };
+    large.sealed.data = b(590000);
+    assert.equal(await put(large, current.change), 204);
+    assert.equal((await (await api.get(url)).json()).tag, large.tag);
+    assert.equal(
+      await put(
+        { ...large, sealed: { ...large.sealed, data: b(601000) } },
+        large.change,
+      ),
+      413,
+    );
+    await api.post("/auth/logout-all", { headers });
+    assert.equal((await api.get(url)).status(), 401);
+    assert.equal(await put(current, packet.change), 401);
+    await context.clearCookies();
+  },
+);
+
+test(
+  "two independent devices reconcile offline edits with authenticated Worker without silent overwrite",
+  { timeout: 80000 },
+  async (t) => {
+    const password = random(),
+      phrase = random();
+    const { api, baseURL, context } = await start(t, {
+      OWNER_PASSWORD: password,
+    });
+    const laptop = await context
+      .browser()
+      .newContext({ baseURL, ignoreHTTPSErrors: true });
+    const btn = (p, name) => p.getByRole("button", { name, exact: true });
+    const wait = (p, text) =>
+      p.locator(".sync-chip").filter({ hasText: text }).waitFor();
+    const open = async (ctx) => {
+      assert.equal(
+        (
+          await ctx.request.post("/auth/login", {
+            form: { password },
+            headers: { Origin: baseURL },
+            maxRedirects: 0,
+          })
+        ).status(),
+        303,
+      );
+      const p = await ctx.newPage();
+      p.setDefaultTimeout(9500);
+      p.on("dialog", (d) => d.accept());
+      await p.goto("/");
+      await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+      await btn(p, "Личное хранилище").click();
+      return p;
+    };
+    const unlock = async (p) => {
+      await p.getByLabel("Мастер-фраза").fill(phrase);
+      await btn(p, "Разблокировать").click();
+    };
+    const add = async (p, name) => {
+      await btn(p, "Счета").click();
+      await btn(p, "Добавить счёт").click();
+      await p.getByLabel("Название").fill(name);
+      await p.getByLabel("Начальный остаток").fill("100,01");
+      await btn(p, "Сохранить").click();
+      await p.getByText(name, { exact: true }).waitFor();
+    };
+    const a = await open(context);
+    await btn(a, "Создать").click();
+    await a.getByLabel("Мастер-фраза").fill(phrase);
+    await a.getByLabel("Повторите фразу").fill(phrase);
+    await a.getByLabel("Я сохранил").check();
+    await btn(a, "Создать хранилище").click();
+    await a.getByLabel("Показать суммы").click();
+    await add(a, "SyntheticFirst");
+    await wait(a, "Синхронизировано");
+    const cipher = await (await api.get("/api/vault")).text();
+    assert.ok(!cipher.includes("SyntheticFirst") && !cipher.includes(phrase));
+    const b = await open(laptop);
+    await btn(b, "С сервера").click();
+    await unlock(b);
+    await b.getByLabel("Показать суммы").click();
+    await b.getByText("100,01 ₽", { exact: true }).first().waitFor();
+    await context.setOffline(true);
+    await a.getByText("Офлайн", { exact: false }).first().waitFor();
+    await unlock(a);
+    await add(a, "DeviceA");
+    await add(b, "DeviceB");
+    await wait(b, "Синхронизировано");
+    const before = await (await laptop.request.get("/api/vault")).text();
+    await context.setOffline(false);
+    await a.getByText("Хранилище заблокировано").waitFor();
+    await unlock(a);
+    await wait(a, "Конфликт");
+    assert.equal(await (await api.get("/api/vault")).text(), before);
+    await btn(a, "Счета").click();
+    await a.getByText("DeviceA").waitFor();
+    await btn(a, "Ещё").click();
+    await btn(a, "Копии").click();
+    const file = a.waitForEvent("download");
+    await btn(a, "Скачать копию").click();
+    await a
+      .getByLabel("Проверить сохранённый файл")
+      .setInputFiles(await (await file).path());
+    await a.getByText("Целостность копии подтверждена").waitFor();
+    await a.locator(".sync-chip").click();
+    await a.getByLabel("Фраза серверной версии").fill(phrase);
+    await btn(a, "Принять серверную версию").click();
+    await wait(a, "Синхронизировано");
+    await btn(a, "Счета").click();
+    await a.getByText("DeviceB").waitFor();
+    await context.setOffline(true);
+    await a.getByText("Хранилище заблокировано").waitFor();
+    await unlock(a);
+    await add(a, "DeviceA2");
+    await context.setOffline(false);
+    await a.getByText("Хранилище заблокировано").waitFor();
+    await unlock(a);
+    await wait(a, "Синхронизировано");
+    await b.locator(".sync-chip").click();
+    await btn(b, "Синхронизировать").click();
+    await wait(b, "Синхронизировано");
+    await btn(b, "Счета").click();
+    await b.getByText("DeviceA2").waitFor();
+    await laptop.request.post("/auth/logout-all", {
+      headers: { Origin: baseURL },
+    });
+    await a.locator(".sync-chip").click();
+    await btn(a, "Синхронизировать").click();
+    await a.getByText("Требуется вход", { exact: false }).first().waitFor();
+    assert.equal(await a.getByText("DeviceB").count(), 0);
+    await laptop.close();
+  },
+);

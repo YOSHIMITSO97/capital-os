@@ -1,3 +1,4 @@
+import { openDB } from "idb";
 import { clientsClaim, setCacheNameDetails } from "workbox-core";
 import {
   precache,
@@ -17,7 +18,11 @@ precache(shell);
 cleanupOutdatedCaches();
 clientsClaim();
 
-async function forget() {
+async function forget(status) {
+  if (status === 401 || status === 403) {
+    const pages = await self.clients.matchAll({ type: "window" });
+    for (const page of pages) page.postMessage("capital-denied");
+  }
   const keys = await caches.keys();
   await Promise.all(
     keys
@@ -53,6 +58,20 @@ function unavailable(request, status = 504) {
   );
 }
 
+// A previously enrolled device can load neutral resources after the
+// demo deadline. Never read or decrypt a financial snapshot in the SW.
+async function enrolled() {
+  const db = await openDB("capital-enrollment", 1, {
+    upgrade(db) {
+      db.createObjectStore("flags");
+    },
+  });
+  try {
+    return (await db.get("flags", "ready")) === true;
+  } finally {
+    db.close();
+  }
+}
 async function load(request, url) {
   const eligible =
     !url.search && (url.pathname === "/" || paths.has(url.pathname));
@@ -79,7 +98,7 @@ async function load(request, url) {
   } catch {
     // A received HTTP error always wins, even if a body read fails.
     if (response && denials.has(response.status)) {
-      await forget();
+      await forget(response.status);
       return unavailable(request, response.status);
     }
     if (response && !response.ok) return response;
@@ -90,12 +109,13 @@ async function load(request, url) {
     if (!asset) return unavailable(request);
     const until = Number(asset.headers.get("X-Capital-Until"));
     if (Number.isFinite(until) && until > Date.now()) return asset;
+    if (await enrolled().catch(() => false)) return asset;
     await forget();
     return unavailable(request, 401);
   } finally {
     clearTimeout(timer);
   }
-  if (denials.has(response.status)) await forget();
+  if (denials.has(response.status)) await forget(response.status);
   return response;
 }
 self.addEventListener("fetch", (event) => {
@@ -103,7 +123,8 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin === self.location.origin &&
     event.request.method === "GET" &&
-    !url.pathname.startsWith("/auth/")
+    !url.pathname.startsWith("/auth/") &&
+    !url.pathname.startsWith("/api/")
   ) {
     event.respondWith(load(event.request, url));
   }

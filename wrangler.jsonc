@@ -16,6 +16,7 @@
   "main": "worker/index.js",
   "durable_objects": {
     "bindings": [
+      { "name": "FINANCE", "class_name": "FinanceReplica" },
       {
         "name": "OWNER",
         "class_name": "OwnerSessions",
@@ -27,5 +28,6 @@
       "tag": "auth-v1",
       "new_sqlite_classes": ["OwnerSessions"],
     },
+    { "tag": "finance-v1", "new_sqlite_classes": ["FinanceReplica"] },
   ],
 }

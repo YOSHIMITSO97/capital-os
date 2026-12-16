@@ -1,0 +1,419 @@
+import { summarize, type Book, type Item, movements } from "./ledger";
+import { today, monthAt } from "./time";
+export const types = {
+  ...movements,
+  borrow: "Получение кредита",
+  refund: "Возврат расхода",
+  add: "Корректировка +",
+  subtract: "Корректировка −",
+  accrue: "Начисление процентов",
+  value: "Переоценка",
+  buy: "Покупка актива",
+  sell: "Продажа актива",
+} as const;
+export const classes = {
+  account: [
+    "Банковский счёт",
+    "Дебетовая карта",
+    "Наличные",
+    "Накопительный счёт",
+    "Вклад",
+    "Другой счёт",
+  ],
+  asset: ["Инвестиции", "Недвижимость", "Иной актив"],
+  debt: ["Кредит", "Кредитная карта", "Рассрочка", "Ипотека", "Прочий долг"],
+};
+export type Position = Item & {
+  type: string;
+  date: string;
+  archived: boolean;
+  available?: number;
+  rate: number;
+  due: string;
+  payment: number;
+  term: number;
+};
+export type Operation = {
+  id: string;
+  date: string;
+  kind: keyof typeof types;
+  from: string;
+  to: string;
+  amount: number;
+  interest: number;
+  fee: number;
+  fine: number;
+  bookValue?: number;
+  category: string;
+  note: string;
+  plan: boolean;
+  regular: boolean;
+  early: boolean;
+  void: boolean;
+};
+export type Goal = {
+  id: string;
+  name: string;
+  target: number;
+  due: string;
+  linked: string;
+  saved: number;
+};
+export type Limit = { month: string; category: string; amount: number };
+export type Journal = {
+  version: 3;
+  items: Position[];
+  ops: Operation[];
+  history: Operation[];
+  goals: Goal[];
+  limits: Limit[];
+  legacy?: Book;
+};
+export function blank(): Journal {
+  return { version: 3, items: [], ops: [], history: [], goals: [], limits: [] };
+}
+export const defaults = {
+  interest: 0,
+  fee: 0,
+  fine: 0,
+  category: "Прочее",
+  note: "",
+  regular: false,
+  plan: false,
+  early: false,
+  void: false,
+};
+export function migrate(book: Book) {
+  const report = summarize(book);
+  const j = blank();
+  j.legacy = book;
+  const first = book.entries.map((e) => e.date).sort()[0] ?? today();
+  for (const { kind, key, name, opening } of report.items.values())
+    j.items.push({
+      kind,
+      key,
+      name,
+      opening,
+      type: classes[kind][0],
+      date: first,
+      rate: 0,
+      due: "",
+      payment: 0,
+      term: 0,
+      archived: false,
+    });
+  for (const e of book.entries)
+    if ("from" in e) j.ops.push({ ...defaults, ...e });
+  const state = project(j);
+  if (
+    state.wealth !== report.wealth ||
+    [...report.items].some(
+      ([key, p]) => state.items.get(key)?.balance !== p.balance,
+    )
+  )
+    throw Error("Остатки не совпали");
+  return j;
+}
+function assert(x: unknown, msg = "Проверьте журнал и реквизиты"): asserts x {
+  if (!x) throw Error(msg);
+}
+const label = (s: string) =>
+  typeof s === "string" && s.trim().length > 0 && s.length <= 100;
+const validDate = (s: string) =>
+  typeof s === "string" &&
+  /^\d{4}-\d\d-\d\d$/.test(s) &&
+  new Date(s).toISOString().slice(0, 10) === s;
+function safe(n: number) {
+  assert(Number.isSafeInteger(n), "Превышен лимит суммы");
+  return n;
+}
+const amount = (n: number) => safe(n) >= 0;
+export const sum = (values: number[]) =>
+  values.reduce((s, n) => safe(s + n), 0);
+export type Balance = Position & { balance: number; accrued: number };
+export function project(
+  j: Journal,
+  month = today().slice(0, 7),
+  cutoff = "9999-12-31",
+) {
+  assert(
+    j.version === 3 &&
+      [j.items, j.ops, j.history, j.goals, j.limits].every(Array.isArray),
+  );
+  const ids = new Set<string>();
+  function unique(value: string) {
+    assert(label(value) && !ids.has(value), "Повтор идентификатора");
+    ids.add(value);
+  }
+  const items = new Map<string, Balance>();
+  for (const p of j.items) {
+    unique(p.key);
+    assert(
+      Object.hasOwn(classes, p.kind) &&
+        classes[p.kind].includes(p.type) &&
+        label(p.name) &&
+        validDate(p.date) &&
+        amount(p.opening) &&
+        (p.available === undefined ||
+          (p.kind === "account" && amount(p.available))) &&
+        amount(p.rate) &&
+        p.rate <= 100000 &&
+        amount(p.payment) &&
+        amount(p.term) &&
+        typeof p.archived === "boolean" &&
+        (!p.due || validDate(p.due)),
+    );
+    items.set(p.key, {
+      ...p,
+      balance: p.date <= cutoff ? p.opening : 0,
+      accrued: 0,
+    });
+  }
+  for (const g of j.goals) {
+    unique(g.id);
+    assert(
+      label(g.name) &&
+        amount(g.target) &&
+        g.target > 0 &&
+        amount(g.saved) &&
+        validDate(g.due) &&
+        (!g.linked ||
+          ["account", "asset"].includes(items.get(g.linked)?.kind ?? "")),
+    );
+  }
+  for (const l of j.limits) {
+    assert(
+      validDate(l.month + "-01") &&
+        amount(l.amount) &&
+        (l.category === "" || label(l.category)),
+    );
+    unique("budget:" + l.month + ":" + l.category);
+  }
+  const breakdown = new Map<string, number>();
+  let income = 0,
+    expenses = 0,
+    principal = 0,
+    borrowed = 0,
+    plannedIncome = 0,
+    plannedExpense = 0,
+    investments = 0,
+    adjustments = 0;
+  for (const op of [...j.ops].sort((a, b) => a.date.localeCompare(b.date))) {
+    unique(op.id);
+    const { kind, from, to, date } = op;
+    assert(
+      Object.hasOwn(types, kind) &&
+        validDate(date) &&
+        label(op.category) &&
+        typeof op.note === "string" &&
+        op.note.length <= 500 &&
+        [op.plan, op.regular, op.void, op.early].every(
+          (x) => typeof x === "boolean",
+        ),
+    );
+    assert([op.amount, op.interest, op.fee, op.fine].every(amount));
+    const charges = sum([op.interest, op.fee, op.fine]);
+    const total = sum([op.amount, charges]);
+    assert(
+      (total > 0 || kind === "value") && (!charges || kind === "payment"),
+      "Проверьте сумму",
+    );
+    const a = items.get(from),
+      b = items.get(to);
+    assert(
+      a &&
+        a.kind ===
+          (kind === "value"
+            ? "asset"
+            : kind === "accrue"
+              ? "debt"
+              : "account") &&
+        a.date <= date,
+      "Проверьте источник и дату открытия",
+    );
+    if (kind === "sell")
+      assert(
+        op.bookValue !== undefined && amount(op.bookValue) && op.bookValue > 0,
+        "Укажите стоимость выбывающей части до продажи",
+      );
+    else assert(op.bookValue === undefined);
+    if (kind === "buy" || kind === "sell")
+      assert(
+        b?.kind === "asset" && b.date <= date,
+        "Выберите актив и проверьте дату",
+      );
+    else if (kind === "transfer" || kind === "payment" || kind === "borrow")
+      assert(
+        b &&
+          a !== b &&
+          b.kind === (kind === "transfer" ? "account" : "debt") &&
+          b.date <= date,
+        "Выберите правильный счёт или долг",
+      );
+    else assert(to === "");
+    if (op.void) continue;
+    if (op.plan) {
+      if ((op.regular && date.slice(0, 7) <= month) || date.startsWith(month)) {
+        if (kind === "income") plannedIncome = safe(plannedIncome + total);
+        if (kind === "expense") plannedExpense = safe(plannedExpense + total);
+      }
+      continue;
+    }
+    if (date > cutoff) continue;
+    if (kind === "value") {
+      a.balance = total;
+      continue;
+    }
+    if (kind === "accrue") {
+      a.accrued = safe(a.accrued + total);
+      continue;
+    }
+    const sign = ["income", "borrow", "refund", "add", "sell"].includes(kind)
+      ? 1
+      : -1;
+    a.balance = safe(a.balance + sign * total);
+    assert(
+      a.balance >= 0,
+      "Недостаточно средств на " + date.split("-").reverse().join("."),
+    );
+    if (kind === "buy" || kind === "sell") {
+      b!.balance = safe(b!.balance + (kind === "buy" ? total : -op.bookValue!));
+      assert(b!.balance >= 0, "Списание превышает оценку актива");
+      if (date.startsWith(month))
+        investments = safe(investments + sign * total);
+    }
+    if (kind === "transfer" || kind === "borrow")
+      b!.balance = safe(b!.balance + total);
+    if (kind === "payment") {
+      b!.balance -= op.amount;
+      assert(b!.balance >= 0, "Платёж превышает основной долг");
+      b!.accrued = Math.max(0, b!.accrued - op.interest);
+    }
+    if (!date.startsWith(month)) continue;
+    if (kind === "income") income = safe(income + total);
+    if (kind === "borrow") borrowed = safe(borrowed + total);
+    if (kind === "payment") principal = safe(principal + op.amount);
+    if (kind === "add" || kind === "subtract")
+      adjustments = safe(adjustments + sign * total);
+    const cost =
+      kind === "expense" ? total : kind === "refund" ? -total : charges;
+    expenses = safe(expenses + cost);
+    if (cost)
+      breakdown.set(
+        op.category,
+        safe((breakdown.get(op.category) ?? 0) + cost),
+      );
+  }
+  const list = [...items.values()].filter((p) => p.date <= cutoff);
+  const debts = list.filter((p) => p.kind === "debt");
+  const assets = sum(
+    list.filter((p) => p.kind !== "debt").map((p) => p.balance),
+  );
+  const debt = sum(debts.map((p) => safe(p.balance + p.accrued)));
+  const liquid = sum(
+    list
+      .filter((p) => p.kind === "account")
+      .map((p) =>
+        Math.min(
+          p.balance,
+          p.available ?? (p.type === "Вклад" ? 0 : p.balance),
+        ),
+      ),
+  );
+  const monthly = sum(
+    debts.filter((p) => p.balance || p.accrued).map((p) => p.payment),
+  );
+  const free = sum([income, -expenses, -principal]);
+  return {
+    items,
+    list,
+    debts,
+    assets,
+    debt,
+    liquid,
+    monthly,
+    wealth: assets - debt,
+    breakdown,
+    income,
+    expenses,
+    principal,
+    borrowed,
+    adjustments,
+    plannedIncome,
+    plannedExpense,
+    free,
+    investments,
+    flow: sum([free, borrowed, investments]),
+  };
+}
+export function goalProgress(
+  g: Goal,
+  items: Map<string, Balance>,
+  now = today(),
+) {
+  const saved = g.linked ? items.get(g.linked)!.balance : g.saved;
+  const left = Math.max(0, g.target - saved);
+  const months = Math.max(
+    1,
+    (+g.due.slice(0, 4) - +now.slice(0, 4)) * 12 +
+      +g.due.slice(5, 7) -
+      +now.slice(5, 7) +
+      1,
+  );
+  return {
+    saved,
+    pace: Number((BigInt(left) + BigInt(months - 1)) / BigInt(months)),
+    status: !left ? "Достигнута" : g.due < now ? "Срок прошёл" : "В работе",
+  };
+}
+// Monthly nominal APR in basis points. Round half up to kopecks.
+export function forecast(
+  input: Balance[],
+  extra: number,
+  order: "rate" | "small",
+  start = today().slice(0, 7),
+) {
+  assert(amount(extra));
+  const debts = input
+    .filter((x) => x.balance || x.accrued)
+    .map((x) => ({ ...x }));
+  const budget = sum([extra, ...debts.map((x) => x.payment)]);
+  let cost = 0,
+    months = 0;
+  const schedule: { month: string; debt: number; interest: number }[] = [];
+  function pay(d: Balance, cash: number) {
+    const paid = Math.min(cash, safe(d.balance + d.accrued));
+    const i = Math.min(paid, d.accrued);
+    d.accrued -= i;
+    d.balance -= paid - i;
+    return paid;
+  }
+  while (debts.some((d) => d.balance || d.accrued) && months < 600) {
+    let remaining = budget,
+      interest = 0;
+    for (const d of debts) {
+      const charge = safe(
+        Number((BigInt(d.balance) * BigInt(d.rate) + 60000n) / 120000n),
+      );
+      interest = safe(interest + charge);
+      d.accrued = safe(d.accrued + charge);
+      remaining -= pay(d, d.payment);
+    }
+    cost = safe(cost + interest);
+    debts.sort((a, b) =>
+      order === "rate" ? b.rate - a.rate : a.balance - b.balance,
+    );
+    for (const d of debts) remaining -= pay(d, remaining);
+    schedule.push({
+      month: monthAt(start, ++months),
+      debt: sum(debts.map((d) => safe(d.balance + d.accrued))),
+      interest,
+    });
+  }
+  return {
+    months,
+    cost,
+    schedule,
+    finished: !debts.some((d) => d.balance || d.accrued),
+  };
+}

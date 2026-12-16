@@ -1,0 +1,229 @@
+import { test, expect, type Page } from "@playwright/test";
+const phrase = "Synthetic vault phrase 123";
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+async function enter(p: Page) {
+  await p.goto("/");
+  await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await button(p, "Личное хранилище").click();
+}
+async function create(p: Page, legacy = false) {
+  await enter(p);
+  await button(p, legacy ? "Перенести" : "Создать").click();
+  await p.getByLabel("Мастер-фраза").fill(phrase);
+  await p.getByLabel("Повторите фразу").fill(phrase);
+  const code = await p.locator(".recovery code").innerText();
+  await p.getByLabel("Я сохранил").check();
+  await button(p, "Создать хранилище").click();
+  await expect(p.getByText("Обзор · Конфиденциальность")).toBeVisible();
+  await p.getByLabel("Показать суммы").click();
+  return code;
+}
+async function inspect(p: Page) {
+  return p.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const r = indexedDB.open("capital-personal");
+      r.onsuccess = () => resolve(r.result);
+    });
+    const tx = db.transaction(Array.from(db.objectStoreNames));
+    const all = await Promise.all(
+      Array.from(db.objectStoreNames).map(
+        (key) =>
+          new Promise<unknown>((resolve) => {
+            const r = tx.objectStore(key).getAll();
+            r.onsuccess = () => resolve(r.result);
+          }),
+      ),
+    );
+    db.close();
+    return JSON.stringify([all, localStorage, sessionStorage]);
+  });
+}
+test("encrypted balances, no plaintext, privacy, local unlock, backup on clean profile", async ({
+  page,
+  browser,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(80000);
+  await page.setViewportSize({ width: 320, height: 780 });
+  const code = await create(page);
+  await button(page, "Счета").click();
+  await button(page, "Добавить счёт").click();
+  await page.getByLabel("Название").fill("SyntheticAlpha");
+  await page.getByLabel("Начальный остаток").fill("1200,01");
+  await button(page, "Сохранить").click();
+  await expect(page.getByText("SyntheticAlpha")).toBeVisible();
+  await button(page, "Операции").click();
+  await button(page, "Добавить операцию").click();
+  await page.getByLabel("Списание").fill("100,02");
+  await button(page, "Сохранить").click();
+  await button(page, "Обзор").click();
+  await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  const storage = await inspect(page);
+  for (const secret of [phrase, code, "SyntheticAlpha"])
+    expect(storage.includes(secret)).toBeFalsy();
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator("body")).not.toContainText("₽");
+  await button(page, "Счета").click();
+  await expect(page.locator("body")).not.toContainText("SyntheticAlpha");
+  await page.getByLabel("Показать суммы").click();
+  await button(page, "Ещё").click();
+  await button(page, "Копии").click();
+  const file = page.waitForEvent("download");
+  await button(page, "Скачать копию").click();
+  const path = await (await file).path();
+  await page.getByLabel("Проверить сохранённый файл").setInputFiles(path);
+  await expect(page.getByText("Целостность копии подтверждена")).toBeVisible();
+  await context.setOffline(true);
+  await page.reload();
+  await button(page, "Личное хранилище").click();
+  await page.getByLabel("Мастер-фраза").fill(phrase + "x");
+  await button(page, "Разблокировать").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.locator("strong")).toHaveCount(0);
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Разблокировать").click();
+  await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(page.locator("strong")).toHaveCount(0);
+  await context.setOffline(false);
+  const next = await browser.newContext({ baseURL });
+  const clean = await next.newPage();
+  clean.on("dialog", (d) => d.accept());
+  await enter(clean);
+  await button(clean, "Из файла").click();
+  await clean.locator("input[type=file]").setInputFiles(path);
+  await clean.getByLabel("Использовать ключ восстановления").check();
+  await clean.getByLabel("Ключ восстановления", { exact: true }).fill(code);
+  await button(clean, "Проверить копию").click();
+  await clean.getByLabel("Показать суммы").click();
+  await expect(clean.locator("strong")).toHaveText("1 099,99 ₽");
+  await next.close();
+});
+test("PR4 atomic upgrade converts both generations and blocks downgrade", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => {
+      const r = indexedDB.open("capital-personal", 2);
+      r.onupgradeneeded = () => {
+        for (const [name, key] of [
+          ["books", "current"],
+          ["recovery", "previous"],
+        ])
+          r.result.createObjectStore(name).put(
+            {
+              revision: 2,
+              book: {
+                version: 1,
+                entries: [
+                  {
+                    date: "2026-01-01",
+                    id: "a",
+                    key: "a",
+                    kind: "account",
+                    name: "LegacySynthetic",
+                    opening: 12345,
+                  },
+                ],
+              },
+            },
+            key,
+          );
+      };
+      r.onsuccess = () => {
+        r.result.close();
+        resolve();
+      };
+    });
+  });
+  await create(page, true);
+  await expect(page.locator("strong")).toHaveText("123,45 ₽");
+  expect((await inspect(page)).includes("LegacySynthetic")).toBeFalsy();
+  expect(
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const r = indexedDB.open("capital-personal", 2);
+          r.onerror = () => resolve(r.error?.name);
+          r.onsuccess = () => resolve("open");
+        }),
+    ),
+  ).toBe("VersionError");
+});
+
+test("rekey and recover a previous generation without replacing a newer local ledger", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(60000);
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  await page.getByText("Сменить также DEK", { exact: false }).click();
+  await page.getByLabel("Текущая фраза").fill(phrase);
+  await page.getByLabel("Новая фраза").fill(phrase + "2");
+  await page.getByLabel("Повторите фразу").fill(phrase + "2");
+  await page.getByLabel("Я сохранил").check();
+  await button(page, "Изменить защиту и заблокировать").click();
+  await page.getByText("Аварийные снимки").click();
+  const out = page.waitForEvent("download");
+  await page.locator("details button").first().click();
+  const path = await (await out).path();
+  await button(page, "Из файла").click();
+  await page.locator("input[type=file]").setInputFiles(path);
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Проверить копию").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await button(page, "Открыть").click();
+  await page.getByLabel("Мастер-фраза").fill(phrase + "2");
+  await button(page, "Разблокировать").click();
+  await expect(page.locator("strong")).toBeVisible();
+  const clean = await browser.newPage({ baseURL });
+  clean.on("dialog", (d) => d.accept());
+  await enter(clean);
+  await button(clean, "Из файла").click();
+  await clean.locator("input[type=file]").setInputFiles(path);
+  await clean.getByLabel("Мастер-фраза").fill(phrase);
+  await button(clean, "Проверить копию").click();
+  await expect(clean.getByText("Обзор · Конфиденциальность")).toBeVisible();
+  await clean.close();
+});
+
+test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
+  page,
+}) => {
+  await create(page);
+  await button(page, "Счета").click();
+  await button(page, "Добавить счёт").click();
+  await page.getByLabel("Название").fill("NotCommitted");
+  await page.getByLabel("Начальный остаток").fill("777,77");
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "sealed" && key === "current") {
+        IDBObjectStore.prototype.put = original;
+        throw new DOMException("Test", "QuotaExceededError");
+      }
+      return original.call(this, value, key);
+    };
+  });
+  await button(page, "Сохранить").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByLabel("Заблокировать", { exact: true }).click();
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Разблокировать").click();
+  await expect(page.locator("strong")).toHaveText("0 ₽");
+  await expect(page.locator("body")).not.toContainText("NotCommitted");
+  await page.clock.install();
+  await button(page, "Счета").click();
+  await page.clock.fastForward(301000);
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.locator(".record")).toHaveCount(0);
+});
