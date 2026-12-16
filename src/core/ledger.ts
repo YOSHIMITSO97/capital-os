@@ -26,7 +26,7 @@ export type Entry = Stamp &
   );
 export type Book = { version: 1; entries: Entry[] };
 export const empty = (): Book => ({ version: 1, entries: [] });
-import {today} from "./time";
+import { today } from "./time";
 function check(valid: unknown, message = "Некорректная запись"): asserts valid {
   if (!valid) throw Error(message);
 }

@@ -7,11 +7,27 @@ export class VaultGate {
   private current?: UnlockedVault;
   private generation = 0;
 
+  private listeners = new Set<() => void>();
+  epoch = () => this.generation;
+  subscribe = (notify: () => void) => {
+    this.listeners.add(notify);
+    return () => {
+      this.listeners.delete(notify);
+    };
+  };
+  attach(handle: UnlockedVault) {
+    this.current?.lock();
+    this.current = handle;
+  }
   lock() {
     this.generation++;
     const prior = this.current;
     this.current = undefined;
-    prior?.lock();
+    try {
+      prior?.lock();
+    } finally {
+      for (const notify of this.listeners) notify();
+    }
   }
 
   // Session authorization alone never unlocks the vault. The supplied
@@ -33,3 +49,17 @@ export class VaultGate {
   }
 }
 export const personalVault = new VaultGate();
+
+// A lease deliberately contains no keys. The UI is remounted for each generation.
+export function lease() {
+  const generation = personalVault.epoch();
+  return () => {
+    if (
+      generation !== personalVault.epoch() ||
+      document.hidden ||
+      localStorage.getItem("capital-pending-logout") ||
+      localStorage.getItem("capital-denied")
+    )
+      throw Error("Доступ закрыт");
+  };
+}
