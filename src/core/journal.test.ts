@@ -148,3 +148,75 @@ it("isolates category limits and scheduled dates from posted amounts", () => {
   j.ops[1].amount = 900000;
   expect(() => project(j, month)).toThrow();
 });
+it("purchases exchange cash for value; partial sales change wealth by realized difference", () => {
+  const j = sample();
+  const s = project(j, month);
+  const buy: Operation = {
+    ...defaults,
+    kind: "buy",
+    from: "a",
+    to: "v",
+    amount: 800,
+    date,
+    id: "buy",
+  };
+  j.ops.push(buy);
+  expect(project(j, month)).toMatchObject({
+    wealth: s.wealth,
+    free: s.free,
+    flow: s.flow - 800,
+    liquid: s.liquid - 800,
+  });
+  j.ops.push({ ...buy, id: "sell", kind: "sell", bookValue: 350, amount: 400 });
+  expect(project(j, month)).toMatchObject({
+    wealth: s.wealth + 50,
+    expenses: s.expenses,
+    income: s.income,
+    flow: s.flow - 400,
+    investments: -400,
+  });
+  j.ops.push({ ...buy, id: "over", kind: "sell", bookValue: 951 });
+  expect(() => project(j, month)).toThrow();
+});
+it("liquidity reflects withdrawal restrictions, archival never erases balances", () => {
+  const j = sample();
+  Object.assign(j.items[0], { type: "Вклад", available: 2500 });
+  Object.assign(j.items[1], { archived: true, available: 0 });
+  expect(project(j, month)).toMatchObject({ liquid: 2500, wealth: 120000 });
+  j.items[0].available = 9999999;
+  expect(project(j, month).liquid).toBe(154500);
+});
+it("card draw and principal-only early repayment preserve wealth across months", () => {
+  const j = sample();
+  j.ops = [];
+  j.items[2].type = "Кредитная карта";
+  const initial = project(j, month).wealth;
+  const draw: Operation = {
+    ...defaults,
+    kind: "borrow",
+    from: "a",
+    to: "d",
+    amount: 10001,
+    date: "2026-03-31",
+    id: "draw",
+  };
+  j.ops.push(draw);
+  expect(project(j, month)).toMatchObject({
+    income: 0,
+    flow: 10001,
+    wealth: initial,
+  });
+  j.ops.push({
+    ...draw,
+    id: "repay",
+    date: "2026-04-01",
+    kind: "payment",
+    early: true,
+  });
+  expect(project(j, "2026-04")).toMatchObject({
+    debt: 0,
+    expenses: 0,
+    flow: -10001,
+    wealth: initial,
+  });
+});

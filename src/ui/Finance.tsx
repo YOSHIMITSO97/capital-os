@@ -38,6 +38,8 @@ const entryFields: Record<Movement, string> = {
   subtract: "Уменьшение",
   transfer: "Сумма перевода",
   value: "Новая оценка",
+  buy: "Потрачено на актив",
+  sell: "Получено от продажи",
 };
 const pct = (n: number, d: number) =>
   d > 0
@@ -168,6 +170,9 @@ export function Finance({
           name: get("name"),
           type: get("type"),
           opening: val("opening"),
+          ...(category === "account" && get("available") !== ""
+            ? { available: val("available") }
+            : {}),
           date,
           archived: !!pos?.archived,
           rate: val("rate"),
@@ -194,6 +199,7 @@ export function Finance({
           to: get("to"),
           date,
           amount: val("amount"),
+          ...(type === "sell" ? { bookValue: val("bookValue") } : {}),
           category: get("category") || "Прочее",
           note: get("note"),
           interest: val("interest"),
@@ -371,6 +377,20 @@ export function Finance({
                 "opening",
                 pos?.opening,
               )}
+              {category === "account" && (
+                <>
+                  {cash(
+                    "Лимит немедленного снятия, ₽",
+                    "available",
+                    pos?.available,
+                  )}
+                  <small>
+                    0 — средства заблокированы. Пусто — доступен весь остаток,
+                    для вклада по умолчанию 0. Для доступного вклада укажите
+                    сумму.
+                  </small>
+                </>
+              )}
               {category === "debt" && (
                 <>
                   {cash("Годовая ставка, %", "rate", pos?.rate)}
@@ -412,6 +432,14 @@ export function Finance({
                   : type === "accrue"
                     ? options("Обязательство", "from", debts, op?.from)
                     : options("Счёт", "from", accounts, op?.from)}
+                {(type === "buy" || type === "sell") &&
+                  options("Актив", "to", assets, op?.to)}
+                {type === "sell" &&
+                  cash(
+                    "Оценка выбывающей части до продажи, ₽",
+                    "bookValue",
+                    op?.bookValue,
+                  )}
                 {type === "transfer" &&
                   options("На счёт", "to", accounts, op?.to)}
                 {(type === "payment" || type === "borrow") &&
@@ -528,6 +556,7 @@ export function Finance({
           {o.regular && "· ежемесячно"} {o.plan && "· План"}{" "}
           {o.void && "· Отменено"}
         </small>
+        {o.kind === "sell" && <p>Списано с оценки {money(o.bookValue!)}</p>}
         {o.kind === "payment" && (
           <p>
             Тело {money(o.amount)} · проценты {money(o.interest)} · комиссия{" "}
@@ -883,12 +912,17 @@ export function Finance({
           <article>
             <h2>Денежный поток</h2>
             {metric("Чистый", report.flow)}
-            {metric("Свободный", report.free)}
+            {metric("Свободный после погашения тела", report.free)}
+            {metric("Покупки и продажи активов, нетто", report.investments)}
+            {metric("Выдача кредитов", report.borrowed)}
             {metric(
               "Норма сбережений",
               pct(report.income - report.expenses, report.income),
             )}
-            {metric("Долговая нагрузка", pct(report.monthly, report.income))}
+            {metric(
+              "Текущие платежи / доход периода",
+              pct(report.monthly, report.income),
+            )}
           </article>
           {!j.items.length && (
             <button className="primary" onClick={() => navigate("Счета")}>

@@ -8,6 +8,8 @@ export const types = {
   subtract: "Корректировка −",
   accrue: "Начисление процентов",
   value: "Переоценка",
+  buy: "Покупка актива",
+  sell: "Продажа актива",
 } as const;
 export const classes = {
   account: [
@@ -25,6 +27,7 @@ export type Position = Item & {
   type: string;
   date: string;
   archived: boolean;
+  available?: number;
   rate: number;
   due: string;
   payment: number;
@@ -40,6 +43,7 @@ export type Operation = {
   interest: number;
   fee: number;
   fine: number;
+  bookValue?: number;
   category: string;
   note: string;
   plan: boolean;
@@ -150,6 +154,8 @@ export function project(
         label(p.name) &&
         validDate(p.date) &&
         amount(p.opening) &&
+        (p.available === undefined ||
+          (p.kind === "account" && amount(p.available))) &&
         amount(p.rate) &&
         p.rate <= 100000 &&
         amount(p.payment) &&
@@ -190,6 +196,7 @@ export function project(
     borrowed = 0,
     plannedIncome = 0,
     plannedExpense = 0,
+    investments = 0,
     adjustments = 0;
   for (const op of [...j.ops].sort((a, b) => a.date.localeCompare(b.date))) {
     unique(op.id);
@@ -224,7 +231,18 @@ export function project(
         a.date <= date,
       "Проверьте источник и дату открытия",
     );
-    if (kind === "transfer" || kind === "payment" || kind === "borrow")
+    if (kind === "sell")
+      assert(
+        op.bookValue !== undefined && amount(op.bookValue) && op.bookValue > 0,
+        "Укажите стоимость выбывающей части до продажи",
+      );
+    else assert(op.bookValue === undefined);
+    if (kind === "buy" || kind === "sell")
+      assert(
+        b?.kind === "asset" && b.date <= date,
+        "Выберите актив и проверьте дату",
+      );
+    else if (kind === "transfer" || kind === "payment" || kind === "borrow")
       assert(
         b &&
           a !== b &&
@@ -250,12 +268,20 @@ export function project(
       a.accrued = safe(a.accrued + total);
       continue;
     }
-    const sign = ["income", "borrow", "refund", "add"].includes(kind) ? 1 : -1;
+    const sign = ["income", "borrow", "refund", "add", "sell"].includes(kind)
+      ? 1
+      : -1;
     a.balance = safe(a.balance + sign * total);
     assert(
       a.balance >= 0,
       "Недостаточно средств на " + date.split("-").reverse().join("."),
     );
+    if (kind === "buy" || kind === "sell") {
+      b!.balance = safe(b!.balance + (kind === "buy" ? total : -op.bookValue!));
+      assert(b!.balance >= 0, "Списание превышает оценку актива");
+      if (date.startsWith(month))
+        investments = safe(investments + sign * total);
+    }
     if (kind === "transfer" || kind === "borrow")
       b!.balance = safe(b!.balance + total);
     if (kind === "payment") {
@@ -286,8 +312,13 @@ export function project(
   const debt = sum(debts.map((p) => safe(p.balance + p.accrued)));
   const liquid = sum(
     list
-      .filter((p) => p.kind === "account" && p.type !== "Вклад")
-      .map((p) => p.balance),
+      .filter((p) => p.kind === "account")
+      .map((p) =>
+        Math.min(
+          p.balance,
+          p.available ?? (p.type === "Вклад" ? 0 : p.balance),
+        ),
+      ),
   );
   const monthly = sum(
     debts.filter((p) => p.balance || p.accrued).map((p) => p.payment),
@@ -311,7 +342,8 @@ export function project(
     plannedIncome,
     plannedExpense,
     free,
-    flow: safe(free + borrowed),
+    investments,
+    flow: sum([free, borrowed, investments]),
   };
 }
 export function goalProgress(
