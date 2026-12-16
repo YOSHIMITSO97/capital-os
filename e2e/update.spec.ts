@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 
-test("Workbox replaces cached HTML and retains IndexedDB on the same origin", async ({
+test("Workbox preserves IndexedDB through update and rollback on one origin", async ({
   page,
   context,
   baseURL,
@@ -55,26 +55,30 @@ test("Workbox replaces cached HTML and retains IndexedDB on the same origin", as
     const action = page.getByText("Оценить размер резерва");
     await action.click();
     await expect(action).toBeEnabled();
-    revision = "second";
-    await page.evaluate(async () => {
-      const registration = await navigator.serviceWorker.ready;
-      await registration.update();
-    });
-    await page.waitForFunction(
-      async () => !!(await navigator.serviceWorker.ready).waiting,
-    );
-    // Release the old controlled document before testing the new worker.
-    await page.close();
-    const reopened = await context.newPage();
-    await reopened.goto(origin);
-    await expect(reopened).toHaveTitle("second CAPITAL OS");
-    await context.setOffline(true);
-    await reopened.reload();
-    await expect(reopened).toHaveTitle("second CAPITAL OS");
-    await expect(reopened.getByText("Оценить размер резерва")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    let current = page;
+    for (const next of ["second", "first"]) {
+      revision = next;
+      await current.evaluate(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        await registration.update();
+      });
+      await current.waitForFunction(
+        async () => !!(await navigator.serviceWorker.ready).waiting,
+      );
+      await current.close();
+      current = await context.newPage();
+      await current.goto(origin);
+      await expect(current).toHaveTitle(next + " CAPITAL OS");
+      await context.setOffline(true);
+      await current.reload();
+      await expect(current).toHaveTitle(next + " CAPITAL OS");
+      await expect(current.getByText("Оценить размер резерва")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(current.locator("strong")).toHaveText("1 250 000 ₽");
+      await context.setOffline(false);
+    }
   } finally {
     server.close();
     server.closeAllConnections();

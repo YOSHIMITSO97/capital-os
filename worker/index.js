@@ -23,7 +23,11 @@ async function sessionKey(secret, token) {
 export class OwnerSessions extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.policy = new SessionPolicy(ctx.storage.sql);
+    this.policy = new SessionPolicy(ctx.storage, env.WORKER_VERSION?.id);
+  }
+  // An anonymous session probe also exercises the transactional constructor.
+  ready() {
+    return true;
   }
   async login(password, ip) {
     const secret = this.env.OWNER_PASSWORD;
@@ -40,12 +44,12 @@ export class OwnerSessions extends DurableObject {
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join("");
-    const key = await sessionKey(secret, token);
+    const key = await sessionKey(secret, "v2:" + token);
     this.policy.issue(slot, key, Date.now());
     return { token };
   }
   async check(token, action = "read") {
-    const key = await sessionKey(this.env.OWNER_PASSWORD, token);
+    const key = await sessionKey(this.env.OWNER_PASSWORD, "v2:" + token);
     return this.policy.check(key, action, Date.now());
   }
 }
@@ -165,6 +169,10 @@ async function handle(request, env) {
   )
     return reply(405);
   const token = getToken(request);
+  if (!token && url.pathname === "/auth/session") {
+    if (!(await owner.ready())) return reply(503);
+    return reply(401, null, { "X-Capital-Session-Schema": "2" });
+  }
   const expires = token ? await owner.check(token) : 0;
   if (!expires)
     return request.method === "GET" && url.pathname === "/"

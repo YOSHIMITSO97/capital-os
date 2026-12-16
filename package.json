@@ -9,7 +9,7 @@
     "test": "vitest run src",
     "e2e": "playwright test",
     "cf:dry-run": "wrangler deploy --dry-run",
-    "test:auth": "node --test scripts/policy.test.mjs scripts/auth.test.mjs"
+    "test:auth": "node --test scripts/policy.test.mjs scripts/auth.test.mjs scripts/rollback.test.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",
