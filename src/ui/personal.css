@@ -275,3 +275,24 @@
     background: white;
   }
 }
+.pf article {
+  padding: 14px;
+  margin-block: 10px;
+}
+.pf .metric {
+  gap: 6px;
+  padding-block: 6px;
+}
+.pf summary,
+.pf button {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pf article p {
+  margin-block: 8px;
+}
+.pf .sync-chip {
+  max-width: 100%;
+  flex-wrap: wrap;
+}

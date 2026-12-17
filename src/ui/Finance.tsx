@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { ChevronRight, Plus, ArrowUpRight, ArrowDownLeft } from "lucide-react";
 import {
   types,
@@ -122,7 +122,45 @@ export function Finance({
   const [extra, setExtra] = useState(0);
   const [range, zoom] = useState(6);
   const [past, history] = useState(false);
-  const report = project(j, month);
+  const [limit, more] = useState(40);
+  const report = useMemo(() => project(j, month), [j, month]);
+  const filtered = useMemo(
+    () =>
+      section === "Операции"
+        ? j.ops
+            .slice()
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .filter(
+              (o) =>
+                (past || !o.void) &&
+                (!account || [o.from, o.to].includes(account)) &&
+                [
+                  types[o.kind],
+                  o.category,
+                  o.note,
+                  dateLabel(o.date),
+                  report.items.get(o.from)?.name,
+                ]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(text.toLowerCase()),
+            )
+        : [],
+    [j, report, section, text, past, account],
+  );
+  const showTrends =
+    !hidden && !edit && (section === "Обзор" || section === "Аналитика");
+  const data = useMemo(
+    () =>
+      !showTrends
+        ? []
+        : Array.from({ length: range }, (_, i) => {
+            const m = monthAt(month, i - range + 1);
+            const s = project(j, m, m + "-31");
+            return { m, ...s };
+          }),
+    [showTrends, j, range, month],
+  );
   const { items, list, debts } = report;
   const accounts = list.filter((x) => x.kind === "account");
   const assets = list.filter((x) => x.kind === "asset");
@@ -515,7 +553,7 @@ export function Finance({
       </article>
     );
   const goals = j.goals.map((g) => {
-    const { saved, pace, status } = goalProgress(g, items);
+    const { saved, pace, status, months, first } = goalProgress(g, items);
     return (
       <article key={g.id}>
         <div className="row">
@@ -527,8 +565,27 @@ export function Finance({
         </p>
         <progress max={g.target} value={Math.min(g.target, saved)} />
         <small>
-          {status} · до {dateLabel(g.due)} · {money(pace)}/мес.
+          {status} · до {dateLabel(g.due)}
+          {first && (
+            <>
+              {" "}
+              · {months} пополнений с {dateLabel(first)}, включая текущий месяц
+              · {money(pace)}/мес.
+            </>
+          )}
         </small>
+        {first && (
+          <details>
+            <summary>График накоплений</summary>
+            {Array.from({ length: Math.min(months, 120) }, (_, i) =>
+              metric(
+                period(monthAt(first.slice(0, 7), i)),
+                money(Math.min(pace, Math.max(0, g.target - saved - i * pace))),
+              ),
+            )}
+            {months > 120 && <small>Показаны первые 120 месяцев</small>}
+          </details>
+        )}
       </article>
     );
   });
@@ -583,7 +640,15 @@ export function Finance({
     }
     return (
       <article>
-        <h2>Прогноз погашения</h2>
+        <h2>Калькулятор погашения долгов</h2>
+        <p>
+          Лавина — сначала самый высокий процент. Снежный ком — сначала самый
+          маленький остаток.
+        </p>
+        <small>
+          Приблизительный прогноз. Без даты первый платёж принят за первое число
+          следующего месяца.
+        </small>
         <p>
           Номинальная ставка, равные месяцы, высвобождаемые платежи идут на
           другие долги. Без будущих комиссий. Это оценка, точный график уточните
@@ -611,12 +676,34 @@ export function Finance({
             return (
               <details key={method}>
                 <summary>
-                  {method === "rate" ? "Высокая ставка" : "Малый остаток"} ·{" "}
+                  {method === "rate" ? "Лавина" : "Снежный ком"} ·{" "}
                   {f.finished
                     ? period(f.schedule.at(-1)?.month ?? month)
-                    : "Более 50 лет"}
+                    : "Не погашено за 600 месяцев"}
                 </summary>
-                {metric("Будущие проценты", f.cost)}
+                {f.finished && f.months > 0 && (
+                  <>
+                    {metric("Первый платёж", dateLabel(f.firstDate))}
+                    {metric("Последний платёж", dateLabel(f.lastDate))}
+                    {metric("Месяцев", String(f.months))}
+                    {metric("Всего выплат", f.total)}
+                    {base.finished &&
+                      metric(
+                        "Сокращение срока, мес.",
+                        String(base.months - f.months),
+                      )}
+                    <p>Порядок погашения</p>
+                    {f.closed.map((x, i) => (
+                      <p key={i}>
+                        {dateLabel(x.slice(0, 10))} · {x.slice(11)}
+                      </p>
+                    ))}
+                  </>
+                )}
+                {metric(
+                  f.finished ? "Будущие проценты" : "Проценты за 600 месяцев",
+                  f.cost,
+                )}
                 {base.finished &&
                   f.finished &&
                   metric("Экономия к базовой стратегии", base.cost - f.cost)}
@@ -638,6 +725,9 @@ export function Finance({
             {metric("Всего долгов", report.debt)}
             {metric("Платёж в месяц", report.monthly)}
             <h2>Календарь</h2>
+            {!debts.some((d) => d.due && (d.balance || d.accrued)) && (
+              <p>Нет запланированных платежей</p>
+            )}
             {debts
               .filter((x) => x.due && (x.balance || x.accrued))
               .sort((a, b) => a.due.localeCompare(b.due))
@@ -746,61 +836,49 @@ export function Finance({
             Показать отменённые записи
           </label>
         </article>
-        {j.ops
-          .slice()
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .filter(
-            (o) =>
-              (past || !o.void) &&
-              (!account || [o.from, o.to].includes(account)) &&
-              [
-                types[o.kind],
-                o.category,
-                o.note,
-                dateLabel(o.date),
-                items.get(o.from)?.name,
-              ]
-                .join(" ")
-                .toLowerCase()
-                .includes(text.toLowerCase()),
-          )
-          .map((o) => (
-            <article key={o.id}>
-              {row(o)}
-              {!o.void && (
-                <div className="row">
-                  <button onClick={() => start(o.id, o.kind)}>Изменить</button>
-                  <button
-                    onClick={() => {
-                      if (confirm("Отменить проведение и пересчитать остатки?"))
-                        save(
-                          {
-                            ...j,
-                            history: [...j.history, o],
-                            ops: j.ops.map((x) =>
-                              x === o ? { ...x, void: true } : x,
-                            ),
-                          },
-                          () => {},
-                        );
-                    }}
-                  >
-                    Сторнировать
-                  </button>
-                </div>
-              )}
-              {j.history.some((h) => h.id === o.id) && (
-                <details>
-                  <summary>История изменений</summary>
-                  {j.history
-                    .filter((h) => h.id === o.id)
-                    .map((h, i) => (
-                      <div key={i}>{row(h)}</div>
-                    ))}
-                </details>
-              )}
-            </article>
-          ))}
+        {filtered.slice(0, limit).map((o) => (
+          <article key={o.id}>
+            {row(o)}
+            {!o.void && (
+              <div className="row">
+                <button onClick={() => start(o.id, o.kind)}>Изменить</button>
+                <button
+                  onClick={() => {
+                    if (confirm("Отменить проведение и пересчитать остатки?"))
+                      save(
+                        {
+                          ...j,
+                          history: [...j.history, o],
+                          ops: j.ops.map((x) =>
+                            x === o ? { ...x, void: true } : x,
+                          ),
+                        },
+                        () => {},
+                      );
+                  }}
+                >
+                  Отменить операцию
+                </button>
+              </div>
+            )}
+            {j.history.some((h) => h.id === o.id) && (
+              <details>
+                <summary>История изменений</summary>
+                {j.history
+                  .filter((h) => h.id === o.id)
+                  .map((h, i) => (
+                    <div key={i}>{row(h)}</div>
+                  ))}
+              </details>
+            )}
+          </article>
+        ))}
+        {!filtered.length && <p>Нет операций</p>}
+        {limit < filtered.length && (
+          <button className="primary" onClick={() => more(limit + 40)}>
+            Показать ещё
+          </button>
+        )}
       </>
     );
   if (section === "Бюджет") {
@@ -842,11 +920,6 @@ export function Finance({
       </>
     );
   }
-  const data = Array.from({ length: range }, (_, i) => {
-    const m = monthAt(month, i - range + 1);
-    const s = project(j, m, m + "-31");
-    return { m, ...s };
-  });
   const max = Math.max(1, ...data.map((s) => Math.abs(s.wealth)));
   return (
     <>
@@ -887,9 +960,27 @@ export function Finance({
                 </button>
               ))}
             </div>
-            {metric("Активы", report.assets)}
-            {metric("Обязательства", report.debt)}
-            {metric("Ликвидный капитал", report.liquid)}
+            <details>
+              <summary>Совокупные активы · {money(report.assets)}</summary>
+              {[...accounts, ...assets].map((p) => metric(p.name, p.balance))}
+              <button onClick={() => navigate("Активы")}>Открыть активы</button>
+            </details>
+            <button className="link" onClick={() => navigate("Долги")}>
+              Обязательства · {money(report.debt)} ›
+            </button>
+            <details>
+              <summary>Ликвидный капитал · {money(report.liquid)}</summary>
+              <small>Средства, доступные для немедленного снятия</small>
+              {accounts.map((p) =>
+                metric(
+                  p.name,
+                  Math.min(
+                    p.balance,
+                    p.available ?? (p.type === "Вклад" ? 0 : p.balance),
+                  ),
+                ),
+              )}
+            </details>
           </article>
           <div className="pair flow">
             <article>
@@ -911,10 +1002,17 @@ export function Finance({
         <div>
           <article>
             <h2>Денежный поток</h2>
+            <small>
+              Свободный поток равен доходам за вычетом расходов и погашенного
+              тела. Чистый учитывает также кредиты и сделки с активами.
+            </small>
             {metric("Чистый", report.flow)}
-            {metric("Свободный после погашения тела", report.free)}
+            {metric(
+              "Свободный денежный поток после погашения основного долга",
+              report.free,
+            )}
             {metric("Покупки и продажи активов, нетто", report.investments)}
-            {metric("Выдача кредитов", report.borrowed)}
+            {metric("Полученные кредиты", report.borrowed)}
             {metric(
               "Норма сбережений",
               pct(report.income - report.expenses, report.income),

@@ -362,7 +362,12 @@ export function goalProgress(
   );
   return {
     saved,
-    pace: Number((BigInt(left) + BigInt(months - 1)) / BigInt(months)),
+    months: left && g.due >= now ? months : 0,
+    first: left && g.due >= now ? now : null,
+    pace:
+      g.due < now
+        ? 0
+        : Number((BigInt(left) + BigInt(months - 1)) / BigInt(months)),
     status: !left ? "Достигнута" : g.due < now ? "Срок прошёл" : "В работе",
   };
 }
@@ -377,7 +382,19 @@ export function forecast(
   const debts = input
     .filter((x) => x.balance || x.accrued)
     .map((x) => ({ ...x }));
-  const budget = sum([extra, ...debts.map((x) => x.payment)]);
+  const opening = sum(debts.map((d) => safe(d.balance + d.accrued)));
+  const closed: string[] = [];
+  const now = today();
+  const first = (d: Balance) =>
+    d.due && d.due.slice(0, 7) >= start
+      ? start === now.slice(0, 7) && d.due < now
+        ? now
+        : d.due
+      : monthAt(start, 1) + "-01";
+  const firstDate = debts.map(first).sort()[0];
+  let total = 0,
+    lastDate = "",
+    firstPaid = "";
   let cost = 0,
     months = 0;
   const schedule: { month: string; debt: number; interest: number }[] = [];
@@ -389,29 +406,59 @@ export function forecast(
     return paid;
   }
   while (debts.some((d) => d.balance || d.accrued) && months < 600) {
+    const month = monthAt(firstDate.slice(0, 7), months);
+    const active = debts.filter((d) => first(d).slice(0, 7) <= month);
+    const budget = sum([extra, ...active.map((d) => d.payment)]);
+    const paidOn: string[] = [];
+    const transfer = (d: Balance, cash: number) => {
+      const paid = pay(d, cash);
+      if (paid) {
+        const maxDay = new Date(
+          Date.parse(monthAt(month, 1) + "-01") - 86400000,
+        ).getUTCDate();
+        const date =
+          month +
+          "-" +
+          String(Math.min(maxDay, +first(d).slice(-2))).padStart(2, "0");
+        paidOn.push(date);
+        if (!d.balance && !d.accrued) closed.push(date + " " + d.name);
+      }
+      return paid;
+    };
     let remaining = budget,
       interest = 0;
-    for (const d of debts) {
+    for (const d of active) {
       const charge = safe(
         Number((BigInt(d.balance) * BigInt(d.rate) + 60000n) / 120000n),
       );
       interest = safe(interest + charge);
       d.accrued = safe(d.accrued + charge);
-      remaining -= pay(d, d.payment);
+      remaining -= transfer(d, d.payment);
     }
     cost = safe(cost + interest);
-    debts.sort((a, b) =>
+    active.sort((a, b) =>
       order === "rate" ? b.rate - a.rate : a.balance - b.balance,
     );
-    for (const d of debts) remaining -= pay(d, remaining);
+    for (const d of active) remaining -= transfer(d, remaining);
+    total = safe(total + budget - remaining);
+    if (paidOn.length) {
+      lastDate = paidOn.sort().at(-1)!;
+      firstPaid ||= paidOn[0];
+    }
+    months++;
     schedule.push({
-      month: monthAt(start, ++months),
+      month,
       debt: sum(debts.map((d) => safe(d.balance + d.accrued))),
       interest,
     });
   }
   return {
     months,
+    firstDate: firstPaid,
+    lastDate,
+    total,
+    closed: closed.sort(),
+    opening,
     cost,
     schedule,
     finished: !debts.some((d) => d.balance || d.accrued),
