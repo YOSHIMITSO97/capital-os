@@ -1,47 +1,68 @@
-export const delays = [0, 1, 5, 15, 30];
-export function minutes() {
-  const value = localStorage.getItem("capital-idle");
-  return delays.find((n) => String(n) === value) ?? 5;
+export const options = {
+  idle: [30, 45, 60, 120, 300, 900, 1800],
+  background: [0, 15, 30, 45, 60, 120, 300],
+};
+export type Policy = keyof typeof options;
+export function seconds(kind: Policy) {
+  const value = localStorage.getItem("capital-seconds-" + kind);
+  const old = localStorage.getItem("capital-idle");
+  const legacy = [0, 1, 5, 15, 30].find((n) => String(n) === old);
+  const fallback =
+    kind === "idle"
+      ? legacy === undefined
+        ? 45
+        : (legacy || 5) * 60
+      : legacy === undefined
+        ? 30
+        : Math.min(300, legacy * 60);
+  return options[kind].find((n) => String(n) === value) ?? fallback;
 }
-// Zero means immediate background lock. Still enforce foreground inactivity.
+const stamp = () => ({ wall: Date.now(), tick: performance.now() });
 export function idleGuard(lock: () => void) {
-  let since = Date.now(),
-    tick = performance.now(),
-    away = false,
-    timer = 0;
+  let last = stamp(),
+    away: ReturnType<typeof stamp> | undefined,
+    timer = 0,
+    expired = false;
   function check() {
-    const elapsed = Math.max(Date.now() - since, performance.now() - tick);
-    const left = (minutes() || 5) * 60000 - elapsed;
-    if (Date.now() < since || left <= 0 || (away && !minutes())) {
-      clearTimeout(timer);
-      lock();
-      since = Date.now();
-      tick = performance.now();
+    clearTimeout(timer);
+    const now = stamp();
+    function left(start: typeof last, kind: Policy) {
+      if (now.wall < start.wall) return 0;
+      return (
+        seconds(kind) * 1000 -
+        Math.max(now.wall - start.wall, now.tick - start.tick)
+      );
+    }
+    const remaining = Math.min(
+      left(last, "idle"),
+      away ? left(away, "background") : Infinity,
+    );
+    if (remaining <= 0) {
+      if (!expired) lock();
+      expired = true;
       return false;
     }
-    clearTimeout(timer);
-    timer = window.setTimeout(check, left);
+    timer = window.setTimeout(check, remaining);
     return true;
   }
   function activity(e?: Event) {
     if (away || document.hidden || (e && !e.isTrusted)) return;
-    if (check()) {
-      since = Date.now();
-      tick = performance.now();
-      check();
-    }
+    check();
+    last = stamp();
+    expired = false;
+    check();
   }
   check();
   return {
     check,
     activity,
     leave() {
-      away = true;
+      away ??= stamp();
       check();
     },
     resume() {
       check();
-      away = false;
+      away = undefined;
       check();
     },
     dispose() {

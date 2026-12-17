@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { ChevronRight, Plus, ArrowUpRight, ArrowDownLeft } from "lucide-react";
 import {
+  sum,
   types,
   classes,
   project,
@@ -119,7 +120,9 @@ export function Finance({
   const [text, search] = useState("");
   const [account, filter] = useState("");
   const [error, warn] = useState("");
-  const [extra, setExtra] = useState(0);
+  const [extra, setExtra] = useState("");
+  const [once, setOnce] = useState("");
+  const [calculator, toggleCalculator] = useState(false);
   const [range, zoom] = useState(6);
   const [past, history] = useState(false);
   const [limit, more] = useState(40);
@@ -637,61 +640,45 @@ export function Finance({
     );
   }
   function projection() {
-    let base;
-    try {
-      base = forecast(debts, 0, "rate");
-      forecast(debts, extra, "rate");
-      forecast(debts, extra, "small");
-    } catch {
+    if (!debts.some((d) => d.balance || d.accrued))
       return (
-        <article>
-          Прогноз превышает лимит.{" "}
-          <button onClick={() => setExtra(0)}>Сбросить доплату</button>
-        </article>
+        <article>Добавьте долг с непогашенным остатком для сравнения.</article>
       );
-    }
-    return (
-      <article>
-        <h2>Калькулятор погашения долгов</h2>
-        <p>
-          Лавина — сначала самый высокий процент. Снежный ком — сначала самый
-          маленький остаток.
-        </p>
-        <small>
-          Приблизительный прогноз. Без даты первый платёж принят за первое число
-          следующего месяца.
-        </small>
-        <p>
-          Номинальная ставка, равные месяцы, высвобождаемые платежи идут на
-          другие долги. Без будущих комиссий. Это оценка, точный график уточните
-          в банке.
-        </p>
-        <label>
-          Дополнительно в месяц, ₽
-          <input
-            inputMode="decimal"
-            onChange={(e) => {
-              try {
-                setExtra(parseMoney(e.target.value || "0"));
-                warn("");
-              } catch {
-                warn("Проверьте сумму");
-              }
-            }}
-          />
-        </label>
-        {error ? (
-          <p role="alert">{error}</p>
-        ) : (
-          (["rate", "small"] as const).map((method) => {
-            const f = forecast(debts, extra, method);
-            return (
-              <details key={method}>
+    function compare() {
+      try {
+        const monthly = parseMoney(extra || "0"),
+          single = parseMoney(once || "0");
+        const base = forecast(debts, 0, "rate", undefined, 0, "original");
+        const rows = [
+          { name: "Исходный график", f: base },
+          ...(["rate", "small"] as const).flatMap((method) =>
+            (["term", "payment"] as const).map((mode) => ({
+              name:
+                (method === "rate" ? "Лавина" : "Снежный ком") +
+                " · " +
+                (mode === "term" ? "сократить срок" : "снизить платёж"),
+              f: forecast(debts, monthly, method, undefined, single, mode),
+            })),
+          ),
+        ];
+        const max = Math.max(1, ...rows.map(({ f }) => f.cost));
+        return (
+          <>
+            <h3>Переплата по процентам</h3>
+            {rows.map(({ name, f }) => (
+              <details key={name}>
                 <summary>
-                  {method === "rate" ? "Лавина" : "Снежный ком"} ·{" "}
+                  {name}
+                  <br />
                   {f.finished
-                    ? period(f.schedule.at(-1)?.month ?? month)
+                    ? money(f.cost) + " · " + f.months + " мес."
                     : "Не погашено за 600 месяцев"}
+                  <progress
+                    aria-label={name}
+                    style={{ width: "100%" }}
+                    value={f.cost}
+                    max={max}
+                  />
                 </summary>
                 {f.finished && f.months > 0 && (
                   <>
@@ -719,11 +706,55 @@ export function Finance({
                 {base.finished &&
                   f.finished &&
                   metric("Экономия к базовой стратегии", base.cost - f.cost)}
-                {f.schedule.map((s) => metric(period(s.month), s.debt))}
+                <details>
+                  <summary>Платежи и остатки</summary>
+                  {f.schedule.map((s) =>
+                    metric(
+                      period(s.month),
+                      money(s.paid) + " / " + money(s.debt),
+                    ),
+                  )}
+                </details>
               </details>
-            );
-          })
-        )}
+            ))}
+          </>
+        );
+      } catch {
+        return (
+          <p role="alert">Проверьте суммы и допустимый размер прогноза.</p>
+        );
+      }
+    }
+    return (
+      <article>
+        <label>
+          Разово в первый платёж, ₽
+          <input
+            inputMode="decimal"
+            value={once}
+            onChange={(e) => setOnce(e.target.value)}
+          />
+        </label>
+        <label>
+          Дополнительно в месяц, ₽
+          <input
+            inputMode="decimal"
+            value={extra}
+            onChange={(e) => setExtra(e.target.value)}
+          />
+        </label>
+        {compare()}
+        <p>
+          Лавина — сначала высокая ставка. Снежный ком — меньший остаток. Для
+          отдельного сценария оставьте второе поле пустым.
+        </p>
+        <small>
+          Оценка, без будущих комиссий. Проценты за месяц — годовая ставка / 12
+          с первого платежа. Без даты начинаем с первого числа следующего
+          месяца. Исходный график без перераспределения. Для сокращения срока
+          сохраняем общий бюджет, для снижения платежа уменьшаем взнос
+          пропорционально остатку после доплаты. Условия банка могут отличаться.
+        </small>
       </article>
     );
   }
@@ -734,6 +765,17 @@ export function Finance({
         {add("Добавить " + kinds[category].toLowerCase())}
         {category === "debt" && (
           <article>
+            <button
+              className="primary"
+              aria-expanded={calculator}
+              onClick={() => toggleCalculator(!calculator)}
+            >
+              Калькулятор досрочного погашения
+            </button>
+            {calculator && projection()}
+            <small>
+              Обязательства — основной долг и начисленные непогашенные проценты.
+            </small>
             {metric("Всего долгов", report.debt)}
             {metric("Платёж в месяц", report.monthly)}
             <h2>Календарь</h2>
@@ -798,7 +840,6 @@ export function Finance({
               </article>
             ))}
         </div>
-        {category === "debt" && debts.length > 0 && projection()}
       </>
     );
   if (section === "Цели")
@@ -974,7 +1015,14 @@ export function Finance({
             </div>
             <details>
               <summary>Совокупные активы · {money(report.assets)}</summary>
-              {[...accounts, ...assets].map((p) => metric(p.name, p.balance))}
+              <small>
+                Денежные средства плюс текущая оценка прочих активов. Чистый
+                капитал — совокупные активы минус обязательства.
+              </small>
+              {metric("Денежные средства", sum(accounts.map((x) => x.balance)))}
+              {accounts.map((p) => metric(p.name, p.balance))}
+              {metric("Прочие активы", sum(assets.map((x) => x.balance)))}
+              {assets.map((p) => metric(p.name, p.balance))}
               <button onClick={() => navigate("Активы")}>Открыть активы</button>
             </details>
             <button className="link" onClick={() => navigate("Долги")}>
@@ -1018,7 +1066,8 @@ export function Finance({
               Свободный поток равен доходам за вычетом расходов и погашенного
               тела. Чистый учитывает также кредиты и сделки с активами.
             </small>
-            {metric("Чистый", report.flow)}
+            {metric("Чистый денежный поток", report.flow)}
+            {metric("Погашение основного долга", report.principal)}
             {metric(
               "Свободный денежный поток после погашения основного долга",
               report.free,

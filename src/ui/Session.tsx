@@ -96,7 +96,8 @@ export function useSession() {
   const suspended = useRef(false);
   // Only uncover after React commits the new (possibly restricted) tree.
   useLayoutEffect(() => {
-    if (suspended.current || document.hidden) return;
+    if (suspended.current || document.hidden || view.status === "checking")
+      return;
     document.getElementById("root")!.inert = false;
     document.getElementById("privacy")!.hidden = true;
   }, [view]);
@@ -158,6 +159,7 @@ export function useSession() {
         clearTimeout(toast);
         toast = window.setTimeout(() => notify(false), 3000);
       }
+      if (status !== "checking") idle.check();
       setView({ status, pending });
     }
     let restricted = false;
@@ -260,7 +262,8 @@ export function useSession() {
     }
     function foreground() {
       if (document.hidden) return conceal();
-      idle.resume();
+      if (suspended.current) idle.resume();
+      else idle.check();
       suspended.current = false;
       resume();
     }
@@ -288,7 +291,11 @@ export function useSession() {
     }
     window.addEventListener("idle-change", idle.check);
     function storage(event: StorageEvent) {
-      if (event.key === "capital-idle") idle.check();
+      if (
+        event.key === "capital-idle" ||
+        event.key?.startsWith("capital-seconds-")
+      )
+        idle.check();
       if (event.key === "capital-denied" && event.newValue) {
         lock();
         show("login");
@@ -301,7 +308,14 @@ export function useSession() {
     }
     if (document.hidden) conceal();
     else resume();
-    const events = ["pointerdown", "keydown", "wheel", "touchmove"];
+    const events = [
+      "pointerdown",
+      "keydown",
+      "wheel",
+      "touchmove",
+      "click",
+      "input",
+    ];
     for (const name of events)
       window.addEventListener(name, activity, { passive: true });
     document.addEventListener("visibilitychange", foreground);

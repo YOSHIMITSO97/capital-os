@@ -1,5 +1,5 @@
 import { registration, register, quick, forget } from "../storage/passkey";
-import { minutes, delays } from "../storage/idle";
+import { seconds, options, type Policy } from "../storage/idle";
 import {
   useEffect,
   useRef,
@@ -780,26 +780,27 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
     <>
       <article>
         <h2>Безопасность</h2>
-        <label>
-          Автоблокировка
-          <select
-            defaultValue={minutes()}
-            onChange={(e) => {
-              localStorage.setItem("capital-idle", e.target.value);
-              window.dispatchEvent(new Event("idle-change"));
-            }}
-          >
-            {delays.map((n) => (
-              <option key={n} value={n}>
-                {n ? n + " мин" : "Немедленно"}
-              </option>
-            ))}
-          </select>
-        </label>
+        {(Object.keys(options) as Policy[]).map((kind) => (
+          <label key={kind}>
+            {kind === "idle" ? "Бездействие" : "После сворачивания"}
+            <select
+              defaultValue={seconds(kind)}
+              onChange={(e) => {
+                localStorage.setItem("capital-seconds-" + kind, e.target.value);
+                window.dispatchEvent(new Event("idle-change"));
+              }}
+            >
+              {options[kind].map((n) => (
+                <option key={n} value={n}>
+                  {!n ? "Немедленно" : n < 60 ? n + " с" : n / 60 + " мин"}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
         <p>
-          Отсчёт от последнего действия. «Немедленно» блокирует при уходе в фон
-          и после 5 минут бездействия на экране. Перед сворачиванием скройте
-          суммы. iOS может сохранить предыдущий кадр.
+          Сработает первый срок. Время в фоне входит в бездействие. Перед
+          сворачиванием скройте суммы. iOS может сохранить предыдущий кадр.
         </p>
         <p>
           Старые ключи открывают старые копии. После смены защиты войдите

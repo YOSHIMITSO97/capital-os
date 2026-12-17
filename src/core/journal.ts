@@ -377,8 +377,10 @@ export function forecast(
   extra: number,
   order: "rate" | "small",
   start = today().slice(0, 7),
+  once = 0,
+  mode: "term" | "payment" | "original" = "term",
 ) {
-  assert(amount(extra));
+  assert(amount(extra) && amount(once));
   const debts = input
     .filter((x) => x.balance || x.accrued)
     .map((x) => ({ ...x }));
@@ -397,7 +399,12 @@ export function forecast(
     firstPaid = "";
   let cost = 0,
     months = 0;
-  const schedule: { month: string; debt: number; interest: number }[] = [];
+  const schedule: {
+    month: string;
+    debt: number;
+    interest: number;
+    paid: number;
+  }[] = [];
   function pay(d: Balance, cash: number) {
     const paid = Math.min(cash, safe(d.balance + d.accrued));
     const i = Math.min(paid, d.accrued);
@@ -408,7 +415,12 @@ export function forecast(
   while (debts.some((d) => d.balance || d.accrued) && months < 600) {
     const month = monthAt(firstDate.slice(0, 7), months);
     const active = debts.filter((d) => first(d).slice(0, 7) <= month);
-    const budget = sum([extra, ...active.map((d) => d.payment)]);
+    const required = sum(
+      active.map((d) =>
+        mode === "term" || d.balance || d.accrued ? d.payment : 0,
+      ),
+    );
+    const budget = sum([required, extra, months === 0 ? once : 0]);
     const paidOn: string[] = [];
     const transfer = (d: Balance, cash: number) => {
       const paid = pay(d, cash);
@@ -439,7 +451,20 @@ export function forecast(
     active.sort((a, b) =>
       order === "rate" ? b.rate - a.rate : a.balance - b.balance,
     );
-    for (const d of active) remaining -= transfer(d, remaining);
+    if (mode !== "original")
+      for (const d of active) {
+        const before = d.balance;
+        remaining -= transfer(d, remaining);
+        // Scale the next instalment by remaining principal, rounding up to a kopeck.
+        if (mode === "payment" && before > d.balance) {
+          d.payment = safe(
+            Number(
+              (BigInt(d.payment) * BigInt(d.balance) + BigInt(before - 1)) /
+                BigInt(before),
+            ),
+          );
+        }
+      }
     total = safe(total + budget - remaining);
     if (paidOn.length) {
       lastDate = paidOn.sort().at(-1)!;
@@ -448,6 +473,7 @@ export function forecast(
     months++;
     schedule.push({
       month,
+      paid: budget - remaining,
       debt: sum(debts.map((d) => safe(d.balance + d.accrued))),
       interest,
     });

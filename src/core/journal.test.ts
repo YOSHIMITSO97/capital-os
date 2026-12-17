@@ -293,3 +293,31 @@ it("rolls unused minimum payments into either priority and clamps dates", () => 
   expect(a.cost).toBeLessThan(b.cost);
   expect(forecast([], 0, "rate").months).toBe(0);
 });
+it("compares baseline, reduced term and reduced payment to the kopeck without mutating debts", () => {
+  const ds = [
+    {
+      ...project(sample()).debts[0],
+      balance: 100000,
+      accrued: 0,
+      rate: 0,
+      payment: 20000,
+    },
+  ];
+  const base = forecast(ds, 0, "rate", undefined, 0, "original");
+  const short = forecast(ds, 0, "small", undefined, 40000);
+  const reduced = forecast(ds, 0, "rate", undefined, 40000, "payment");
+  expect([base.months, short.months, reduced.months]).toEqual([5, 3, 5]);
+  expect(reduced.schedule.map((x) => x.paid)).toEqual([
+    60000, 10000, 10000, 10000, 10000,
+  ]);
+  expect(ds[0].balance).toBe(100000);
+  ds[0].rate = 1200;
+  const early = forecast(ds, 5000, "rate", undefined, 40000);
+  expect(early.schedule[0]).toMatchObject({
+    interest: 1000,
+    paid: 65000,
+    debt: 36000,
+  });
+  expect(early.total).toBe(100000 + early.cost);
+  expect(early.cost).toBeLessThan(forecast(ds, 0, "rate").cost);
+});

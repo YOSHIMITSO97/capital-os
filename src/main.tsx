@@ -226,7 +226,10 @@ function App() {
       <>
         {indicator}
         {!active && banner}
-        <div hidden={checking} inert={checking}>
+        <div
+          style={checking ? { visibility: "hidden" } : undefined}
+          inert={checking}
+        >
           <Personal
             key={epoch}
             online={active}
@@ -253,7 +256,7 @@ function App() {
             Личное хранилище
           </button>
         )}
-        <About />
+        {!checking && <About />}
         {canExit && <Logout logout={logout} />}
       </>
     );

@@ -257,13 +257,14 @@ test("short background retains keys behind cover and elapsed absence locks", asy
     page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
   await event("blur");
   await expect(page.locator("strong")).toBeHidden();
-  await page.clock.fastForward(30000);
+  await page.clock.fastForward(29000);
   await event("focus");
   await expect(page.locator("strong")).toBeVisible();
   await button(page, "Ещё").click();
   await button(page, "Безопасность").click();
-  const select = page.getByLabel("Автоблокировка");
-  for (const value of ["15", "5", "30", "1"]) await select.selectOption(value);
+  const select = page.getByLabel("Бездействие");
+  for (const value of ["900", "300", "1800", "60"])
+    await select.selectOption(value);
   await event("pagehide");
   await page.clock.fastForward(61000);
   await event("pageshow");
@@ -273,7 +274,7 @@ test("immediate policy drops local access on blur", async ({ page }) => {
   await create(page);
   await button(page, "Ещё").click();
   await button(page, "Безопасность").click();
-  await page.getByLabel("Автоблокировка").selectOption("0");
+  await page.getByLabel("После сворачивания").selectOption("0");
   await page.evaluate(() => {
     window.dispatchEvent(new Event("blur"));
     window.dispatchEvent(new Event("focus"));
@@ -329,9 +330,9 @@ for (const hint of [false, true])
         await button(page, "Ещё").click();
         await button(page, "Безопасность").click();
         await page.clock.install();
-        const select = page.getByLabel("Автоблокировка");
+        const select = page.getByLabel("Бездействие");
         await select.selectOption("30");
-        await select.selectOption("1");
+        await select.selectOption("60");
         await page.clock.fastForward(61000);
         await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
         await page.getByLabel("Мастер-фраза").fill(phrase);
@@ -349,6 +350,13 @@ for (const hint of [false, true])
         }, hint);
         await expect(page.locator("strong")).toBeHidden();
         await seen;
+        await expect(page.locator("#privacy")).toBeVisible();
+        await expect(page.getByText(/v0\.3\.1 candidate/).first()).toBeHidden();
+        expect(
+          await page
+            .locator("#root")
+            .evaluate((el) => el.hasAttribute("inert")),
+        ).toBe(true);
         await expect(page.getByText("Хранилище заблокировано")).toBeVisible({
           timeout: 8000,
         });
@@ -365,3 +373,54 @@ for (const hint of [false, true])
       }
     },
   );
+test("warm return keeps period, search, draft and scroll behind a neutral cover", async ({
+  page,
+}) => {
+  await create(page);
+  const resume = async () => {
+    const y = await page.evaluate(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+      return scrollY;
+    });
+    await expect(page.locator("#privacy")).toBeHidden();
+    await expect(page.locator(".connection")).toContainText("В сети");
+    expect(await page.evaluate(() => scrollY)).toBe(y);
+  };
+  await button(page, "Операции").click();
+  await page.getByLabel("Поиск").fill("Тест");
+  await resume();
+  await expect(page.getByLabel("Поиск")).toHaveValue("Тест");
+  await button(page, "Обзор").click();
+  await page.getByLabel("Предыдущий месяц").first().click();
+  const month = page.getByLabel("Вернуться к текущему месяцу").first();
+  const before = await month.innerText();
+  await page
+    .locator("summary")
+    .filter({ hasText: "Совокупные активы" })
+    .first()
+    .click();
+  await expect(
+    page.getByText("Прочие активы", { exact: true }).first(),
+  ).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 200));
+  await resume();
+  expect(await month.innerText()).toBe(before);
+  await button(page, "Долги").click();
+  await page
+    .getByRole("button", { name: /^Добавить / })
+    .first()
+    .click();
+  await page.getByLabel("Кредитор").fill("Тест");
+  await page.getByLabel("Начальный долг").fill("1000");
+  await page.getByLabel("Обязательный платёж").fill("200");
+  await resume();
+  await expect(page.getByLabel("Кредитор")).toHaveValue("Тест");
+  await button(page, "Сохранить").click();
+  await button(page, "Калькулятор досрочного погашения").click();
+  await page.getByLabel("Разово").fill("400");
+  await expect(page.locator("progress")).toHaveCount(5);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator("progress")).toHaveCount(0);
+  await expect(page.getByText("Тест", { exact: true })).toHaveCount(0);
+});
