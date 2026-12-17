@@ -160,8 +160,16 @@ export function useSession() {
       }
       setView({ status, pending });
     }
-    function restrict(allowRetry: boolean, pending = false) {
-      if (navigator.onLine) personalVault.lock();
+    let restricted = false;
+    function restrict(
+      allowRetry: boolean,
+      pending = false,
+      transportFailure = false,
+    ) {
+      // Only a previously restricted, locally unlocked session may survive
+      // another immediate transport failure. A pending response is ambiguous.
+      if (!restricted || !transportFailure || pending) personalVault.lock();
+      restricted = true;
       show(navigator.onLine ? "limited" : "offline", pending);
       // One probe for silent VPN recovery. Further attempts need an event or user action.
       if (allowRetry && navigator.onLine)
@@ -235,6 +243,7 @@ export function useSession() {
           restrict(allowRetry);
           return;
         }
+        restricted = false;
         authenticated = true;
         show("online");
         clearTimeout(expiry);
@@ -242,7 +251,7 @@ export function useSession() {
           void check();
         }, until - Date.now());
       } catch {
-        if (ticket === generation && !late) restrict(allowRetry);
+        if (ticket === generation && !late) restrict(allowRetry, false, true);
       } finally {
         clearTimeout(soft);
         clearTimeout(hard);

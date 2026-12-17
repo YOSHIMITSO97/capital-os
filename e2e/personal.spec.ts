@@ -278,39 +278,45 @@ test("immediate policy drops local access on blur", async ({ page }) => {
   });
   await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
 });
-test("shorter timeout applies without further interactions, delayed denial never reveals the journal", async ({
-  page,
-}) => {
-  await create(page);
-  await button(page, "Ещё").click();
-  await button(page, "Безопасность").click();
-  await page.clock.install();
-  const select = page.getByLabel("Автоблокировка");
-  await select.selectOption("30");
-  await select.selectOption("1");
-  await page.clock.fastForward(61000);
-  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
-  await page.getByLabel("Мастер-фраза").fill(phrase);
-  await button(page, "Разблокировать").click();
-  await expect(page.locator("strong")).toBeVisible();
-  let release!: () => void;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
-  await page.route("**/auth/session", async (route) => {
-    await gate;
-    await route.fulfill({ status: 401 });
-  });
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event("blur"));
-    window.dispatchEvent(new Event("focus"));
-  });
-  await expect(page.locator("strong")).toBeHidden();
-  await page.clock.fastForward(4100);
-  await expect(page.locator("strong")).toHaveCount(0);
-  release();
-  await expect(
-    page.getByText("Требуется вход", { exact: false }).first(),
-  ).toBeVisible();
-  await expect(page.locator("strong")).toHaveCount(0);
-});
+for (const hint of [false, true])
+  test(
+    "shorter timeout and delayed denial with navigator.onLine=" + hint,
+    async ({ page }) => {
+      await create(page);
+      await button(page, "Ещё").click();
+      await button(page, "Безопасность").click();
+      await page.clock.install();
+      const select = page.getByLabel("Автоблокировка");
+      await select.selectOption("30");
+      await select.selectOption("1");
+      await page.clock.fastForward(61000);
+      await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+      await page.getByLabel("Мастер-фраза").fill(phrase);
+      await button(page, "Разблокировать").click();
+      await expect(page.locator("strong")).toBeVisible();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      await page.route("**/auth/session", async (route) => {
+        await gate;
+        await route.fulfill({ status: 401 });
+      });
+      await page.evaluate((value) => {
+        Object.defineProperty(navigator, "onLine", {
+          configurable: true,
+          value,
+        });
+        window.dispatchEvent(new Event("blur"));
+        window.dispatchEvent(new Event("focus"));
+      }, hint);
+      await expect(page.locator("strong")).toBeHidden();
+      await page.clock.fastForward(4100);
+      await expect(page.locator("strong")).toHaveCount(0);
+      release();
+      await expect(
+        page.getByText("Требуется вход", { exact: false }).first(),
+      ).toBeVisible();
+      await expect(page.locator("strong")).toHaveCount(0);
+    },
+  );

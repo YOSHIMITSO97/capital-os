@@ -340,7 +340,7 @@ export function Finance({
         </p>
       </article>
     );
-  const suggestions = (
+  const suggestions = edit && (
     <datalist id="categories">
       {[
         ...new Set([
@@ -358,6 +358,7 @@ export function Finance({
         ]),
       ]
         .filter(Boolean)
+        .slice(0, 200)
         .map((c) => (
           <option key={c}>{c}</option>
         ))}
@@ -595,8 +596,19 @@ export function Finance({
       {name}
     </button>
   );
-  const historyRows = (key: string) =>
-    j.ops.filter((o) => !o.void && (o.from === key || o.to === key)).map(row);
+  function historyRows(key: string) {
+    const rows = j.ops.filter(
+      (o) => !o.void && (o.from === key || o.to === key),
+    );
+    return (
+      <>
+        {rows.slice(-limit).reverse().map(row)}
+        {rows.length > limit && (
+          <button onClick={() => more(limit + 40)}>Ранее</button>
+        )}
+      </>
+    );
+  }
   function row(o: Operation) {
     const costs = o.interest + o.fee + o.fine;
     return (
