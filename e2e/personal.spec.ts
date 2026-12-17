@@ -89,7 +89,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await button(page, "Разблокировать").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(page.locator("strong")).toHaveCount(0);
+  await expect(page.locator("strong")).toBeHidden();
   await context.setOffline(false);
   const next = await browser.newContext({ baseURL });
   const clean = await next.newPage();
@@ -128,7 +128,16 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
                     key: "a",
                     kind: "account",
                     name: "LegacySynthetic",
-                    opening: 12345,
+                    opening: 12344,
+                  },
+                  {
+                    id: "b",
+                    date: "2026-01-02",
+                    kind: "income",
+                    from: "a",
+                    to: "",
+                    amount: key === "current" ? 1 : 2,
+                    interest: 0,
                   },
                 ],
               },
@@ -145,6 +154,16 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
   await create(page, true);
   await expect(page.locator("strong")).toHaveText("123,45 ₽");
   expect((await inspect(page)).includes("LegacySynthetic")).toBeFalsy();
+  await page.reload();
+  await button(page, "Личное хранилище").click();
+  await page.getByText("Аварийные снимки").click();
+  const download = page.waitForEvent("download");
+  await page.locator("details button").first().click();
+  const path = await (await download).path();
+  const snapshot = JSON.parse(
+    (await import("node:fs")).readFileSync(path, "utf8"),
+  ).snapshot;
+  expect(snapshot.chunks[0].data.length).toBeGreaterThan(24);
   expect(
     await page.evaluate(
       () =>
@@ -226,4 +245,72 @@ test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
   await page.clock.fastForward(301000);
   await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
   await expect(page.locator(".record")).toHaveCount(0);
+});
+test("short background retains keys behind cover and elapsed absence locks", async ({
+  page,
+}) => {
+  await create(page);
+  await page.clock.install();
+  const event = async (name: string) =>
+    page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+  await event("blur");
+  await expect(page.locator("strong")).toBeHidden();
+  await page.clock.fastForward(30000);
+  await event("focus");
+  await expect(page.locator("strong")).toBeVisible();
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  const select = page.getByLabel("Автоблокировка");
+  for (const value of ["15", "5", "30", "1"]) await select.selectOption(value);
+  await event("pagehide");
+  await page.clock.fastForward(61000);
+  await event("pageshow");
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+});
+test("immediate policy drops local access on blur", async ({ page }) => {
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  await page.getByLabel("Автоблокировка").selectOption("0");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+});
+test("shorter timeout applies without further interactions, delayed denial never reveals the journal", async ({
+  page,
+}) => {
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  await page.clock.install();
+  const select = page.getByLabel("Автоблокировка");
+  await select.selectOption("30");
+  await select.selectOption("1");
+  await page.clock.fastForward(61000);
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Разблокировать").click();
+  await expect(page.locator("strong")).toBeVisible();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  await page.route("**/auth/session", async (route) => {
+    await gate;
+    await route.fulfill({ status: 401 });
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("strong")).toBeHidden();
+  await page.clock.fastForward(4100);
+  await expect(page.locator("strong")).toHaveCount(0);
+  release();
+  await expect(
+    page.getByText("Требуется вход", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(page.locator("strong")).toHaveCount(0);
 });

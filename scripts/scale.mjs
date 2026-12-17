@@ -1,62 +1,75 @@
-// Run separately from CI. In-memory instrumentation never writes the application
-// bundle or changes its cap. No remote requests or persistent browser profile.
 import { chromium } from "@playwright/test";
 import { build } from "esbuild";
-import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { once } from "node:events";
+import { unstable_dev } from "wrangler";
+async function start(t, vars) {
+  const server = await unstable_dev("scripts/local-worker.js", {
+    config: "scripts/wrangler.local.jsonc",
+    local: true,
+    localProtocol: "https",
+    ip: "127.0.0.1",
+    port: 0,
+    persist: false,
+    envFiles: [],
+    vars,
+    logLevel: "error",
+    experimental: {
+      disableDevRegistry: true,
+      disableExperimentalWarning: true,
+      forceLocal: true,
+      watch: false,
+    },
+  });
+  t.after(() => server.stop());
+  const browser = await chromium.launch({
+    args: ["--ignore-certificate-errors"],
+    executablePath: process.env.CHROMIUM_PATH,
+  });
+  t.after(() => browser.close());
+  const baseURL = "https://127.0.0.1:" + server.port;
+  const context = await browser.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 390, height: 844 },
+  });
+  return { context, api: context.request, baseURL };
+}
 
-const server = createServer((_, res) =>
-  res.end("isolated synthetic benchmark"),
+const cleanup = [],
+  password = crypto.randomUUID();
+const { context, api, baseURL } = await start(
+  { after: (f) => cleanup.unshift(f) },
+  { OWNER_PASSWORD: password },
 );
-server.listen(0, "127.0.0.1");
-await once(server, "listening");
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH,
-});
 try {
-  const bundle = async (lab) =>
-    (
-      await build({
-        stdin: {
-          contents:
-            'export * from "./src/storage/cipher";export * from "./src/storage/local";export * from "./src/core/journal"',
-          resolveDir: process.cwd(),
-        },
-        bundle: true,
-        format: "iife",
-        write: false,
-        globalName: lab ? "lab" : "app",
-        plugins: lab
-          ? [
-              {
-                name: "measure-oversize-only",
-                setup(ctx) {
-                  ctx.onLoad({ filter: /cipher\.ts$/ }, ({ path }) => {
-                    const contents = readFileSync(path, "utf8").replace(
-                      /envelopeSize\(box\)\s*>\s*maxBytes/,
-                      "envelopeSize(box) > Number.MAX_SAFE_INTEGER",
-                    );
-                    return { contents, loader: "ts" };
-                  });
-                },
-              },
-            ]
-          : [],
-      })
-    ).outputFiles[0].text;
-  const page = await browser.newPage();
-  await page.goto("http://127.0.0.1:" + server.address().port);
-  for (const lab of [false, true])
-    await page.addScriptTag({ content: await bundle(lab) });
-  console.log("Chromium", browser.version());
+  const login = await api.post("/auth/login", {
+    headers: { Origin: baseURL },
+    form: { password },
+    maxRedirects: 0,
+  });
+  if (login.status() !== 303) throw Error("login");
+  const page = await context.newPage();
+  await page.goto(baseURL + "/index.html");
+  const js = (
+    await build({
+      stdin: {
+        contents:
+          'export * from "./src/storage/cipher";export * from "./src/storage/local";export * from "./src/storage/sync";export * from "./src/core/journal"',
+        resolveDir: process.cwd(),
+      },
+      bundle: true,
+      format: "iife",
+      write: false,
+      globalName: "app",
+    })
+  ).outputFiles[0].text;
+  await page.evaluate(js + ";window.app=app;void 0");
   await page.evaluate(async () => {
     const { id, blank, defaults } = app;
     const device = id(),
       password = id(),
       code = app.recoveryCode();
     const k = await app.Keys.create(password, code);
-    const l = await lab.Keys.create(password, code);
+
     const j = blank();
     const start = "2008-01-01";
     for (const [name, type] of [
@@ -72,7 +85,7 @@ try {
         date: start,
         name,
         kind: debt ? "debt" : "account",
-        opening: debt ? 240000000 : 10000000,
+        opening: debt ? 500000000 : 10000000,
         type,
         term: debt ? 240 : 0,
         due: debt ? "2026-01-05" : "",
@@ -117,12 +130,12 @@ try {
       "Билеты в кино",
       "Частичное погашение",
     ];
-    for (let i = 0; i < 50000; i++) {
+    for (let i = 0; i < 100001; i++) {
       const n = i % 10;
       const op = {
         ...defaults,
         id: id(),
-        date: new Date(Date.parse(start) + Math.floor(i / 8) * 86400000)
+        date: new Date(Date.parse(start) + Math.floor(i / 16) * 86400000)
           .toISOString()
           .slice(0, 10),
         kind:
@@ -148,76 +161,69 @@ try {
       ops: j.ops.slice(0, n),
       history: j.history.slice(0, Math.floor(n / 10)),
     });
-    const cap = async (n) => {
-      try {
-        return await k.save(fixture(n), 1, device);
-      } catch (e) {
-        if (!(e instanceof app.EnvelopeLimit)) throw e;
-      }
-    };
-    let low = 1,
-      high = 50000;
-    while (high - low > 1) {
-      const mid = (low + high) >> 1;
-      if (await cap(mid)) low = mid;
-      else high = mid;
-    }
-    const last = await cap(low);
-    await app.commit(undefined, app.edited(undefined, last), device, () => {});
-    if (await cap(high)) throw Error();
-    const persisted = (await app.local()).current.box;
-    if (last.tag !== persisted.tag) throw Error();
-    await k.checkBackup(JSON.parse(await k.backup(persisted)));
-    window.limit = { low, high, size: app.envelopeSize(last) };
+
+    let previous;
     window.measure = async (n) => {
-      const journal = fixture(n);
-      const bytes = new TextEncoder().encode(JSON.stringify(journal)).length;
-      const supported = n <= low;
-      const adapter = supported ? app : lab,
-        keys = supported ? k : l;
-      const clk = () => performance.now();
-      const dur = (t) => Number((clk() - t).toFixed(1));
-      const state = app.project(journal);
-      const runs = [];
-      for (let run = 0; run < 3; run++) {
-        const prior = (await adapter.local()).current;
-        let t = clk();
-        const box = await keys.save(journal, prior.box.revision + 1, device);
-        const encrypt = dur(t);
-        const size = app.envelopeSize(box);
-        const slot = adapter.edited(undefined, box);
-        t = clk();
-        await adapter.commit(prior, slot, device, () => {});
-        const save = dur(t);
-        t = clk();
-        const restored = await adapter.local();
-        const load = dur(t);
-        t = clk();
-        const decoded = await keys.open(restored.current.box);
-        const decrypt = dur(t);
-        if (
-          decoded.ops.length !== n ||
-          app.project(decoded).wealth !== state.wealth
-        )
-          throw Error();
-        runs.push({
-          encrypt,
-          decrypt,
-          save,
-          load,
-          prior: restored.prior.reduce((s, x) => s + app.envelopeSize(x), 0),
-          size,
-        });
-      }
-      return { n, bytes, supported, runs };
+      const j = fixture(n),
+        guard = () => {},
+        t = () => performance.now();
+      let at = t();
+      const mark = () => {
+        const now = t(),
+          d = Math.round(now - at);
+        at = now;
+        return d;
+      };
+      const wealth = app.project(j).wealth,
+        project = mark();
+      const box = await k.save(j, (previous?.box.revision ?? 0) + 1, device),
+        encrypt = mark();
+      const slot = app.edited(previous, box);
+      await app.commit(previous, slot, device, guard);
+      const write = mark();
+      const disk = (await app.local()).current,
+        load = mark();
+      const result = await app.synchronize(disk, k, guard),
+        upload = mark();
+      if (!result.next) throw Error("conflict");
+      const other = await app.remote(guard),
+        download = mark();
+      const peer = await app.Keys.unlock(other, password);
+      if (app.project(await app.unseal(peer, other)).wealth !== wealth)
+        throw Error("peer");
+      const open = mark();
+      const file = await k.backup(box),
+        backup = mark();
+      const restored = await app.readBackup(new Blob([file]), code, true);
+      const data = await app.unseal(restored.keys, restored.box);
+      if (data.ops.length !== n || app.project(data).wealth !== wealth)
+        throw Error("restore");
+      const restore = mark();
+      await app.commit(slot, result.next, device, guard);
+      previous = result.next;
+      const touched = box.refs.filter(
+        (r) => !slot.base || !window.last?.includes(r),
+      ).length;
+      window.last = box.refs;
+      return {
+        n,
+        bytes: file.length,
+        parts: box.refs.length,
+        touched,
+        project,
+        encrypt,
+        write,
+        load,
+        upload,
+        download,
+        open,
+        backup,
+        restore,
+      };
     };
   });
-  console.log(JSON.stringify(await page.evaluate(() => window.limit)));
-  for (const n of [100, 1000, 5000, 10000, 25000, 50000])
-    console.log(
-      JSON.stringify(await page.evaluate((n) => window.measure(n), n)),
-    );
+  for (const n of [1000, 10000, 50000, 100000, 100001])
+    console.log(await page.evaluate((n) => window.measure(n), n));
 } finally {
-  await browser.close();
-  server.close();
+  for (const f of cleanup) await f();
 }

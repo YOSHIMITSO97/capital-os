@@ -1,3 +1,4 @@
+import { idleGuard } from "../storage/idle";
 import { useLayoutEffect, useState, useRef } from "react";
 import { personalVault } from "../storage/vault";
 
@@ -114,19 +115,21 @@ export function useSession() {
     const root = document.getElementById("root")!;
     const cover = document.getElementById("privacy")!;
     const back = cover.querySelector("button")!;
-    function lock() {
+    const idle = idleGuard(() => personalVault.lock());
+    function lock(destroy = true) {
       generation++;
       request?.abort();
       clearTimeout(expiry);
       clearTimeout(retryTimer);
       authenticated = false;
-      personalVault.lock();
+      if (destroy) personalVault.lock();
     }
     function conceal() {
       suspended.current = true;
       cover.hidden = false;
       root.inert = true;
-      lock();
+      idle.leave();
+      lock(false);
     }
     function finish() {
       closing = true;
@@ -145,7 +148,8 @@ export function useSession() {
       if (status === "online") localStorage.removeItem("capital-denied");
       if (status !== "online") {
         authenticated = false;
-        personalVault.lock();
+        if (pending || status === "login" || status === "forbidden")
+          personalVault.lock();
         notify(false);
         if (status !== "checking") recovering = true;
       } else if (recovering) {
@@ -157,6 +161,7 @@ export function useSession() {
       setView({ status, pending });
     }
     function restrict(allowRetry: boolean, pending = false) {
+      if (navigator.onLine) personalVault.lock();
       show(navigator.onLine ? "limited" : "offline", pending);
       // One probe for silent VPN recovery. Further attempts need an event or user action.
       if (allowRetry && navigator.onLine)
@@ -164,7 +169,7 @@ export function useSession() {
     }
     async function check(touch = false, allowRetry = true) {
       if (disposed || closing || suspended.current || document.hidden) return;
-      if (!touch) lock();
+      if (!touch) lock(false);
       const ticket = ++generation;
       const pending = localStorage.getItem(pendingKey);
       if (!touch || pending) show("checking", !!pending);
@@ -195,6 +200,14 @@ export function useSession() {
             signal: controller.signal,
           },
         );
+        if (
+          !disposed &&
+          [401, 403].includes(response.status) &&
+          (document.hidden || suspended.current)
+        ) {
+          localStorage.setItem("capital-denied", "1");
+          personalVault.lock();
+        }
         if (
           ticket !== generation ||
           document.hidden ||
@@ -238,6 +251,7 @@ export function useSession() {
     }
     function foreground() {
       if (document.hidden) return conceal();
+      idle.resume();
       suspended.current = false;
       resume();
     }
@@ -251,6 +265,7 @@ export function useSession() {
       resume();
     };
     function activity(event: Event) {
+      idle.activity(event);
       if (
         !authenticated ||
         request ||
@@ -262,7 +277,9 @@ export function useSession() {
       lastSent = performance.now();
       void check(true);
     }
+    window.addEventListener("idle-change", idle.check);
     function storage(event: StorageEvent) {
+      if (event.key === "capital-idle") idle.check();
       if (event.key === "capital-denied" && event.newValue) {
         lock();
         show("login");
@@ -289,8 +306,12 @@ export function useSession() {
     }
     navigator.serviceWorker?.addEventListener("message", message);
     window.addEventListener("capital-denied", rejected);
-    window.addEventListener("online", resume);
-    window.addEventListener("offline", resume);
+    function network() {
+      personalVault.lock();
+      resume();
+    }
+    window.addEventListener("online", network);
+    window.addEventListener("offline", network);
     window.addEventListener("pagehide", conceal);
     window.addEventListener("blur", conceal);
     window.addEventListener("focus", foreground);
@@ -300,6 +321,8 @@ export function useSession() {
     navigator.serviceWorker?.addEventListener("controllerchange", resume);
     return () => {
       disposed = true;
+      idle.dispose();
+      window.removeEventListener("idle-change", idle.check);
       lock();
       clearTimeout(toast);
       channel?.close();
@@ -307,8 +330,8 @@ export function useSession() {
       document.removeEventListener("visibilitychange", foreground);
       navigator.serviceWorker?.removeEventListener("message", message);
       window.removeEventListener("capital-denied", rejected);
-      window.removeEventListener("online", resume);
-      window.removeEventListener("offline", resume);
+      window.removeEventListener("online", network);
+      window.removeEventListener("offline", network);
       window.removeEventListener("pagehide", conceal);
       window.removeEventListener("blur", conceal);
       window.removeEventListener("focus", foreground);
@@ -370,6 +393,7 @@ export function useSession() {
     </article>
   );
   return {
+    checking: status === "checking" && !pending,
     active,
     offline:
       !pending &&

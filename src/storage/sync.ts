@@ -1,11 +1,19 @@
-import { id, inspect, type Box, type Keys } from "./cipher";
+import {
+  id,
+  inspect,
+  manifest,
+  chunkId,
+  fileLimit,
+  type Box,
+  type Keys,
+} from "./cipher";
 import { fingerprint, type Slot } from "./local";
 import { personalVault, type lease } from "./vault";
 import { project, type Journal } from "../core/journal";
 export type Guard = ReturnType<typeof lease>;
-async function request(guard: Guard, body?: string) {
+async function request(guard: Guard, body?: string, ref?: string) {
   guard();
-  const response = await fetch("/api/vault", {
+  const response = await fetch(ref ? "/api/vault/v1/" + ref : "/api/vault", {
     method: body ? "PUT" : "GET",
     cache: "no-store",
     redirect: "error",
@@ -21,7 +29,25 @@ async function request(guard: Guard, body?: string) {
   if (!response.ok && response.status !== 409) throw Error("Сервер недоступен");
   return response;
 }
-export async function remote(guard: Guard): Promise<Box | null> {
+async function pool(
+  ids: string[],
+  fn: (id: string, i: number) => Promise<void>,
+) {
+  let cursor = 0;
+  const jobs = Array.from({ length: Math.min(ids.length, 4) }, async () => {
+    try {
+      while (cursor < ids.length) {
+        const i = cursor++;
+        await fn(ids[i], i);
+      }
+    } catch (e) {
+      cursor = ids.length;
+      throw e;
+    }
+  });
+  await Promise.all(jobs);
+}
+export async function remote(guard: Guard, cache?: Box): Promise<Box | null> {
   const res = await request(guard);
   if (res.status === 204) return null;
   if (
@@ -34,6 +60,30 @@ export async function remote(guard: Guard): Promise<Box | null> {
   if (text.length > 800000) throw Error();
   const box = JSON.parse(text);
   inspect(box);
+  if (box.chunks) throw Error();
+  if (box.refs) {
+    const chunks: NonNullable<Box["chunks"]> = [];
+    let size = 0;
+    await pool(box.refs, async (ref, i) => {
+      guard();
+      const idx = cache?.refs?.indexOf(ref) ?? -1;
+      let part = cache?.chunks?.[idx];
+      if (!part) {
+        const res = await request(guard, undefined, ref);
+        if (res.status !== 200) throw Error();
+        part = await res.json();
+      }
+      if (
+        !part ||
+        (size += JSON.stringify(part).length) > fileLimit ||
+        (await chunkId(part)) !== ref
+      )
+        throw Error();
+      guard();
+      chunks[i] = part;
+    });
+    box.chunks = chunks;
+  }
   return box;
 }
 export const synced = (box: Box, backup = 0): Slot => ({
@@ -51,7 +101,7 @@ export async function unseal(keys: Keys, box: Box) {
   return journal;
 }
 export async function synchronize(slot: Slot, keys: Keys, guard: Guard) {
-  const other = await remote(guard);
+  const other = await remote(guard, slot.box);
   guard();
   if (other) {
     if (other.vault !== slot.box.vault) return { conflict: other };
@@ -81,9 +131,20 @@ export async function synchronize(slot: Slot, keys: Keys, guard: Guard) {
     }
   } else if (slot.base) throw Error("Пропал серверный снимок");
   if (!slot.dirty) throw Error();
+  await pool(slot.box.refs ?? [], async (ref, i) => {
+    if (other?.refs?.includes(ref)) return;
+    const part = slot.box.chunks?.[i];
+    if (!part || (await chunkId(part)) !== ref) throw Error();
+    if ((await request(guard, JSON.stringify(part), ref)).status !== 204)
+      throw Error();
+  });
   const result = await request(
     guard,
-    JSON.stringify({ base: slot.base, baseTag: slot.baseTag, box: slot.box }),
+    JSON.stringify({
+      base: slot.base,
+      baseTag: slot.baseTag,
+      box: manifest(slot.box),
+    }),
   );
   if (result.status === 409) {
     const conflict = await remote(guard);

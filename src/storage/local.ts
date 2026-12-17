@@ -1,6 +1,6 @@
 import { today } from "../core/time";
 import { openDB } from "idb";
-import { Keys, id, inspect, maxBytes, type Box } from "./cipher";
+import { Keys, id, inspect, manifest, fileLimit, type Box } from "./cipher";
 import { summarize, type Book } from "../core/ledger";
 import { lease } from "./vault";
 
@@ -15,9 +15,9 @@ export type Slot = {
   stamp: string;
 };
 export type Legacy = { revision: number; book: Book };
-const stores = ["books", "recovery", "sealed"];
+const stores = ["books", "recovery", "sealed", "chunks"];
 async function connect() {
-  const db = await openDB("capital-personal", 3, {
+  const db = await openDB("capital-personal", 4, {
     upgrade(db) {
       for (const name of stores)
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
@@ -35,6 +35,19 @@ export async function local() {
     const secure = tx.objectStore("sealed");
     const current: Slot | undefined = await secure.get("current");
     const prior: Box[] = (await secure.get("prior")) ?? [];
+    const objects = tx.objectStore("chunks");
+    const cache = new Map<string, Promise<any>>();
+    await Promise.all(
+      [current?.box, ...prior].map(async (b) => {
+        if (b?.refs)
+          b.chunks = await Promise.all(
+            b.refs.map((ref) => {
+              if (!cache.has(ref)) cache.set(ref, objects.get(ref));
+              return cache.get(ref)!;
+            }),
+          );
+      }),
+    );
     const device: string = (await secure.get("device")) ?? id();
     const legacy =
       (await tx.objectStore("books").count()) +
@@ -87,7 +100,7 @@ export function edited(old: Slot | undefined, box: Box): Slot {
 export async function fingerprint(box: Box) {
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(JSON.stringify(box)),
+    new TextEncoder().encode(JSON.stringify(manifest(box))),
   );
   return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
@@ -143,8 +156,29 @@ export async function commit(
     if (live && live.box.change !== next.box.change) prior.unshift(live.box);
     guard();
     await secure.put(device, "device");
-    await secure.put(prior.slice(0, 5), "prior");
-    await secure.put(next, "current");
+    const chunks = tx.objectStore("chunks");
+    const kept = prior.slice(0, 5).map(manifest);
+    const used = new Set([...kept, next.box].flatMap((b) => b.refs ?? []));
+    const known = new Set(await chunks.getAllKeys());
+    await Promise.all(
+      [...known]
+        .filter((k) => !used.has(String(k)))
+        .map((k) => chunks.delete(k)),
+    );
+    const missing = new Set([...used].filter((ref) => !known.has(ref)));
+    for (const source of [migration?.previous, next.box]) {
+      if (!source) continue;
+      await Promise.all(
+        (source.refs ?? []).map((ref, i) => {
+          const w = source.chunks?.[i];
+          if (!w) throw Error();
+          if (missing.delete(ref)) return chunks.put(w, ref);
+        }),
+      );
+    }
+    if (missing.size) throw Error("Отсутствуют сегменты");
+    await secure.put(kept, "prior");
+    await secure.put({ ...next, box: manifest(next.box) }, "current");
     guard();
     await tx.done;
     if (previous?.box.change !== next.box.change) {
@@ -165,7 +199,7 @@ export async function commit(
   }
 }
 export async function readBackup(file: Blob, input: string, recovery: boolean) {
-  if (file.size > maxBytes + 256) throw Error("Слишком большой файл");
+  if (file.size > fileLimit) throw Error("Слишком большой файл");
   const data = JSON.parse(await file.text());
   if (Object.keys(data).join() === "snapshot") {
     const box: Box = data.snapshot;

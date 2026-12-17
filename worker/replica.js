@@ -7,6 +7,25 @@ export class FinanceReplica extends DurableObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS head (slot INTEGER PRIMARY KEY CHECK(slot=1), body TEXT NOT NULL)",
     );
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS chunks_v1 (id TEXT PRIMARY KEY, body TEXT NOT NULL, staged INTEGER NOT NULL)",
+    );
+  }
+  chunk(id) {
+    return (
+      this.sql.exec("SELECT body FROM chunks_v1 WHERE id=?", id).toArray()[0]
+        ?.body ?? null
+    );
+  }
+  stage(id, text) {
+    if (this.chunk(id) === text) return 204;
+    this.sql.exec(
+      "INSERT OR REPLACE INTO chunks_v1 VALUES(?,?,?)",
+      id,
+      text,
+      Date.now(),
+    );
+    return 204;
   }
   latest() {
     return (
@@ -29,6 +48,23 @@ export class FinanceReplica extends DurableObject {
             incoming.change === live.change))
       )
         return 409;
+      if (live?.refs && !incoming.refs) return 409;
+      if (incoming.refs) {
+        const ids = JSON.stringify(incoming.refs);
+        const row = this.sql
+          .exec(
+            "SELECT COUNT(*) AS n FROM json_each(?) j JOIN chunks_v1 c ON c.id=j.value",
+            ids,
+          )
+          .one();
+        if (row.n !== incoming.refs.length) return 412;
+        // Never collect a chunk of the new head. Racing stale writers fail CAS.
+        this.sql.exec(
+          "DELETE FROM chunks_v1 WHERE id NOT IN (SELECT value FROM json_each(?)) AND staged < ?",
+          ids,
+          Date.now() - 86400000,
+        );
+      }
       this.sql.exec("INSERT OR REPLACE INTO head VALUES (1,?)", text);
       return 204;
     });
@@ -37,7 +73,7 @@ export class FinanceReplica extends DurableObject {
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const binary = (x, n) =>
   typeof x === "string" && x.length === n && !/[^A-Za-z0-9+/=]/.test(x);
-function wrap(w, n) {
+export function wrap(w, n) {
   return (
     w &&
     Object.keys(w).sort().join() === "data,iv,salt" &&
@@ -50,7 +86,17 @@ export function validPacket(p) {
   return (
     p &&
     Object.keys(p).sort().join() ===
-      "change,date,device,format,master,payload,rescue,revision,sealed,tag,vault" &&
+      "change,date,device,format,master,payload," +
+        (p.refs ? "refs," : "") +
+        "rescue,revision,sealed,tag,vault" &&
+    (p.refs === undefined ||
+      (Array.isArray(p.refs) &&
+        p.refs.length > 0 &&
+        p.refs.length <= 1024 &&
+        new Set(p.refs).size === p.refs.length &&
+        p.refs.every(
+          (x) => typeof x === "string" && /^[a-f0-9]{64}$/.test(x),
+        ))) &&
     p.format === 1 &&
     [p.vault, p.change, p.device].every(
       (x) => typeof x === "string" && uuid.test(x),

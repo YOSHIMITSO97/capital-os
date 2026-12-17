@@ -22,6 +22,14 @@ assert.equal(
   }).trim(),
   "979959a47286e2309d4c08832d63308b23ebf1a9",
 );
+const v3 = resolve(process.argv[3]) + "/";
+assert.equal(
+  execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: v3,
+    encoding: "utf8",
+  }).trim(),
+  "35a49a7b45b07e78fbe221bc1bbdf752939c6397",
+);
 process.chdir(mkdtempSync("/tmp/finance-rehearsal-"));
 mkdirSync("worker");
 mkdirSync("scripts");
@@ -45,6 +53,10 @@ let origin;
 const btn = (p, name) => p.getByRole("button", { name, exact: true });
 async function switchTo(dir) {
   if (server) await server.stop();
+  copyFileSync(
+    (dir === v3 ? v3 : base) + "worker/replica.js",
+    "worker/replica.js",
+  );
   config.assets.directory = dir + "dist";
   write("scripts/config.jsonc", JSON.stringify(config));
   let code = read(dir + "worker/index.js", "utf8");
@@ -107,12 +119,10 @@ async function localData(p) {
   });
 }
 try {
-  let p = await switchTo(v2);
+  let p = await switchTo(v3);
   await p.getByText("Оценить размер резерва").click();
   await p.locator(".task[aria-pressed=true]:enabled").waitFor();
-  await p.close();
-  console.log("v0.2 demo mark written");
-  p = await switchTo(base);
+
   await p.locator(".task[aria-pressed=true]:enabled").waitFor();
   await btn(p, "Личное хранилище").click();
   await btn(p, "Создать").click();
@@ -131,7 +141,39 @@ try {
     .locator(".sync-chip")
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
+  async function expense() {
+    await btn(p, "Операции").click();
+    await btn(p, "Добавить операцию").click();
+    await p.locator("[name=amount]").fill("1,01");
+    await btn(p, "Сохранить").click();
+    await btn(p, "Добавить операцию").waitFor();
+    await p
+      .locator(".sync-chip")
+      .filter({ hasText: "Синхронизировано" })
+      .waitFor();
+  }
+  await expense();
+  const original = await localData(p);
+  assert.ok(!JSON.parse(original).refs);
+  await btn(p, "Ещё").click();
+  await btn(p, "Копии").click();
+  const dl = p.waitForEvent("download");
+  await btn(p, "Скачать копию").click();
+  const file = await (await dl).path();
+  await p.close();
+  p = await switchTo(base);
+  await btn(p, "Личное хранилище").click();
+  await p.getByLabel("Мастер-фраза").fill(phrase);
+  await btn(p, "Разблокировать").click();
+  await p.getByText("492,06 ₽", { exact: true }).first().waitFor();
+  await btn(p, "Ещё").click();
+  await btn(p, "Копии").click();
+  await p.getByLabel("Проверить сохранённый файл").setInputFiles(file);
+  await p.getByText("Целостность копии подтверждена").waitFor();
+  await expense();
   const box = await localData(p);
+  assert.equal(JSON.parse(box).refs.length, 1);
+  console.log("PASS v0.3 journal and file, segmented first edit");
   assert.equal(
     box,
     await (await ctx.request.get(origin + "/api/vault")).text(),
@@ -157,9 +199,9 @@ try {
   await btn(p, "Личное хранилище").click();
   await p.getByLabel("Мастер-фраза").fill(phrase);
   await btn(p, "Разблокировать").click();
-  await p.getByText("493,07 ₽", { exact: true }).first().waitFor();
+  await p.getByText("491,05 ₽", { exact: true }).first().waitFor();
   console.log(
-    "PASS v0.3 new version, demo mark, both encrypted copies and balance 493.07 verified",
+    "PASS v0.3 new version, demo mark, both encrypted copies and balance 491.05 verified",
   );
 } finally {
   await browser.close();

@@ -637,3 +637,73 @@ test(
     await laptop.close();
   },
 );
+
+test("immutable segments and atomic publication survive interrupted staging", async (t) => {
+  const password = random();
+  const { api, baseURL } = await start(t, { OWNER_PASSWORD: password });
+  const headers = { Origin: baseURL };
+  const wrap = () => ({
+    iv: randomBytes(12).toString("base64"),
+    salt: randomBytes(16).toString("base64"),
+    data: randomBytes(48).toString("base64"),
+  });
+  const chunk = wrap();
+  const hash = Buffer.from(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify(chunk)),
+    ),
+  ).toString("hex");
+  const url = "/api/vault",
+    part = url + "/v1/" + hash;
+  const box = {
+    format: 1,
+    master: wrap(),
+    rescue: wrap(),
+    sealed: wrap(),
+    payload: 1,
+    revision: 1,
+    device: crypto.randomUUID(),
+    vault: crypto.randomUUID(),
+    change: crypto.randomUUID(),
+    date: new Date().toISOString(),
+    tag: randomBytes(32).toString("base64"),
+    refs: [hash],
+  };
+  const commit = async () =>
+    (
+      await api.put(url, { headers, data: { box, base: null, baseTag: null } })
+    ).status();
+  assert.equal((await api.get(part)).status(), 401);
+  assert.equal((await api.put(part, { headers, data: chunk })).status(), 401);
+  await api.post("/auth/login", {
+    headers,
+    form: { password },
+    maxRedirects: 0,
+  });
+  assert.equal(await commit(), 412);
+  assert.equal((await api.put(part, { data: chunk })).status(), 403);
+  assert.equal((await api.put(part, { headers, data: wrap() })).status(), 400);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await api.put(part, { headers, data: chunk })).status(), 204);
+  assert.equal((await api.get(url)).status(), 204);
+  assert.equal(await commit(), 204);
+  assert.equal(await commit(), 204);
+  assert.deepEqual(await (await api.get(part)).json(), chunk);
+  const next = {
+    ...box,
+    change: crypto.randomUUID(),
+    revision: 2,
+    refs: ["f".repeat(64)],
+  };
+  assert.equal(
+    (
+      await api.put(url, {
+        headers,
+        data: { box: next, base: box.change, baseTag: box.tag },
+      })
+    ).status(),
+    412,
+  );
+  assert.deepEqual(await (await api.get(url)).json(), box);
+});

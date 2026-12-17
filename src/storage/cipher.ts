@@ -20,7 +20,20 @@ export const recoveryCode = () => encode(bytes(32));
 export const id = () => crypto.randomUUID();
 export const maxBytes = 800000;
 export class EnvelopeLimit extends Error {}
-export const envelopeSize = (box: Box) => JSON.stringify(box).length;
+export const fileLimit = 128 * 1024 * 1024;
+export function manifest({ chunks, ...head }: Box): Box {
+  return head;
+}
+export const envelopeSize = (box: Box) => JSON.stringify(manifest(box)).length;
+export async function hash(bytes: Uint8Array<ArrayBuffer>) {
+  return Array.from(new Uint8Array(await web.digest("SHA-256", bytes)), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export async function chunkId(w: Wrap) {
+  return hash(utf.encode(JSON.stringify(w)));
+}
+
 type Wrap = { salt: string; iv: string; data: string };
 type Header = { format: 1; vault: string; master: Wrap; rescue: Wrap };
 export type Box = Header & {
@@ -31,6 +44,8 @@ export type Box = Header & {
   payload: number;
   sealed: Wrap;
   tag: string;
+  refs?: string[];
+  chunks?: Wrap[];
 };
 const aad = (...parts: unknown[]) =>
   utf.encode(JSON.stringify(["CAPITAL-OS", 1, ...parts]));
@@ -116,8 +131,20 @@ export function inspect(box: Box) {
   if (
     !box ||
     box.format !== 1 ||
-    Object.keys(box).sort().join() !==
-      "change,date,device,format,master,payload,rescue,revision,sealed,tag,vault" ||
+    Object.keys(manifest(box)).sort().join() !==
+      "change,date,device,format,master,payload," +
+        (box.refs ? "refs," : "") +
+        "rescue,revision,sealed,tag,vault" ||
+    (box.refs !== undefined &&
+      (!Array.isArray(box.refs) ||
+        !box.refs.length ||
+        box.refs.length > 1024 ||
+        box.refs.some(
+          (x) => typeof x !== "string" || !/^[a-f0-9]{64}$/.test(x),
+        ) ||
+        new Set(box.refs).size !== box.refs.length)) ||
+    (box.chunks !== undefined &&
+      (!Array.isArray(box.chunks) || box.chunks.length !== box.refs?.length)) ||
     ![box.vault, box.change, box.device].every(
       (x) => typeof x === "string" && uuid.test(x),
     ) ||
@@ -137,6 +164,10 @@ export function inspect(box: Box) {
   decode(box.tag, 32);
 }
 export class Keys {
+  private cache = new Map<
+    number,
+    { plainHash: string; ciphertext: Wrap; ref: string }
+  >();
   private raw?: Uint8Array<ArrayBuffer>;
   private constructor(
     raw: Uint8Array<ArrayBuffer>,
@@ -145,6 +176,7 @@ export class Keys {
     this.raw = raw;
   }
   lock() {
+    this.cache.clear();
     this.raw?.fill(0);
     this.raw = undefined;
   }
@@ -189,12 +221,60 @@ export class Keys {
       throw e;
     }
   }
+  async wrapDevice(key: CryptoKey) {
+    const iv = bytes(12);
+    const data = await web.encrypt(
+      {
+        name: "AES-GCM",
+        iv,
+        additionalData: aad(
+          "device-prf",
+          this.header.vault,
+          this.header.master.salt,
+        ),
+      },
+      key,
+      this.key(),
+    );
+    this.key();
+    return { iv: encode(iv), data };
+  }
+  static async fromDevice(
+    box: Box,
+    key: CryptoKey,
+    wrapped: { iv: string; data: ArrayBuffer },
+  ) {
+    inspect(box);
+    const { format, vault, master, rescue } = box;
+    const raw = await web.decrypt(
+      {
+        name: "AES-GCM",
+        iv: decode(wrapped.iv, 12),
+        additionalData: aad("device-prf", vault, master.salt),
+      },
+      key,
+      wrapped.data,
+    );
+    const keys = new Keys(new Uint8Array(raw), {
+      format,
+      vault,
+      master,
+      rescue,
+    });
+    try {
+      await keys.verify(box);
+      return keys;
+    } catch (e) {
+      keys.lock();
+      throw e;
+    }
+  }
   private mac(box: Box) {
     return derive(this.key(), box.sealed.salt, "header");
   }
   async verify(box: Box) {
     inspect(box);
-    const { tag, ...fields } = box;
+    const { tag, ...fields } = manifest(box);
     if (
       box.vault !== this.header.vault ||
       !(await web.verify("HMAC", await this.mac(box), decode(tag), aad(fields)))
@@ -211,7 +291,50 @@ export class Keys {
     );
     try {
       this.key();
-      return JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(plain));
+      const decoder = new TextDecoder("utf8", { fatal: true });
+      const result = JSON.parse(decoder.decode(plain));
+      if (!box.refs) return result;
+      if (result.segments !== 1 || !box.chunks) throw Error();
+      const journal = result.meta;
+      journal.ops = [];
+      journal.history = [];
+      const next = new Map<
+        number,
+        { plainHash: string; ciphertext: Wrap; ref: string }
+      >();
+      let size = 0;
+      for (const [i, ref] of box.refs.entries()) {
+        const ciphertext = box.chunks[i];
+        if (
+          !ciphertext ||
+          JSON.stringify(ciphertext).length > 250000 ||
+          (size += JSON.stringify(ciphertext).length) > fileLimit ||
+          (await chunkId(ciphertext)) !== ref
+        )
+          throw Error();
+        const raw = await read(
+          ciphertext,
+          (s) => derive(this.key(), s, "segment-v1"),
+          aad(box.vault, "segment-v1", i),
+        );
+        try {
+          const [field, rows] = JSON.parse(decoder.decode(raw));
+          if (
+            !["ops", "history", "legacy"].includes(field) ||
+            !Array.isArray(rows) ||
+            rows.length > 512
+          )
+            throw Error();
+          if (field === "legacy") journal.legacy.entries.push(...rows);
+          else journal[field].push(...rows);
+          next.set(i, { plainHash: await hash(raw), ciphertext, ref });
+        } finally {
+          raw.fill(0);
+        }
+      }
+      this.key();
+      this.cache = next;
+      return journal;
     } finally {
       plain.fill(0);
     }
@@ -222,6 +345,8 @@ export class Keys {
     revision: number,
     device: string,
     header = this.header,
+    refs?: string[],
+    chunks?: Wrap[],
   ) {
     const fields = {
       ...header,
@@ -231,6 +356,7 @@ export class Keys {
       date: new Date().toISOString(),
       payload,
       sealed,
+      ...(refs ? { refs } : {}),
     };
     const tag = encode(
       new Uint8Array(
@@ -242,11 +368,75 @@ export class Keys {
       ),
     );
     this.key();
-    const box = { ...fields, tag };
+    const box = { ...fields, tag, ...(chunks ? { chunks } : {}) };
     inspect(box);
     return box;
   }
   async save(journal: unknown, revision: number, device: string) {
+    const refs: string[] = [],
+      chunks: Wrap[] = [];
+    const next = new Map<
+      number,
+      { plainHash: string; ciphertext: Wrap; ref: string }
+    >();
+    let total = 0;
+    const append = async (field: string, rows: unknown[]): Promise<void> => {
+      const raw = utf.encode(JSON.stringify([field, rows]));
+      try {
+        if (raw.length > 180000) {
+          if (rows.length < 2) throw new EnvelopeLimit();
+          const mid = rows.length >> 1;
+          await append(field, rows.slice(0, mid));
+          return append(field, rows.slice(mid));
+        }
+        const i = refs.length,
+          plainHash = await hash(raw);
+        let hit = this.cache.get(i);
+        if (hit?.plainHash !== plainHash) {
+          const ciphertext = await seal(
+            raw,
+            (s) => derive(this.key(), s, "segment-v1"),
+            aad(this.header.vault, "segment-v1", i),
+          );
+          hit = { plainHash, ciphertext, ref: await chunkId(ciphertext) };
+        }
+        this.key();
+        next.set(i, hit);
+        refs.push(hit.ref);
+        chunks.push(hit.ciphertext);
+        total += hit.ciphertext.data.length;
+        if (total > fileLimit - 2000000 || i >= 1024) throw new EnvelopeLimit();
+      } finally {
+        raw.fill(0);
+      }
+    };
+    if (
+      journal &&
+      typeof journal === "object" &&
+      "ops" in journal &&
+      "history" in journal &&
+      Array.isArray(journal.ops) &&
+      Array.isArray(journal.history) &&
+      journal.ops.length + journal.history.length
+    ) {
+      const { ops, history, ...meta } = journal;
+      for (const [field, rows] of Object.entries({ ops, history }))
+        for (let i = 0; i < rows.length; i += 512)
+          await append(field, rows.slice(i, i + 512));
+      if (
+        "legacy" in meta &&
+        meta.legacy &&
+        typeof meta.legacy === "object" &&
+        "entries" in meta.legacy &&
+        Array.isArray(meta.legacy.entries)
+      ) {
+        const entries = meta.legacy.entries;
+        for (let i = 0; i < entries.length; i += 512)
+          await append("legacy", entries.slice(i, i + 512));
+        meta.legacy = { ...meta.legacy, entries: [] };
+      }
+      journal = { segments: 1, meta };
+    }
     const data = utf.encode(JSON.stringify(journal));
     try {
       const sealed = await seal(
@@ -254,7 +444,18 @@ export class Keys {
         (s) => derive(this.key(), s, "journal"),
         aad(this.header.vault, revision),
       );
-      return await this.sign(sealed, revision, revision, device);
+      const box = await this.sign(
+        sealed,
+        revision,
+        revision,
+        device,
+        this.header,
+        refs.length ? refs : undefined,
+        refs.length ? chunks : undefined,
+      );
+      this.key();
+      this.cache = next;
+      return box;
     } finally {
       data.fill(0);
     }
@@ -266,10 +467,18 @@ export class Keys {
       (s) => kek(password, s, false),
       aad(box.vault, "master"),
     );
-    return this.sign(box.sealed, box.payload, box.revision + 1, device, {
-      ...this.header,
-      master,
-    });
+    return this.sign(
+      box.sealed,
+      box.payload,
+      box.revision + 1,
+      device,
+      {
+        ...this.header,
+        master,
+      },
+      box.refs,
+      box.chunks,
+    );
   }
   async backup(box: Box) {
     await this.verify(box);
@@ -288,6 +497,7 @@ export class Keys {
   }
   async checkBackup(file: { date: string; box: Box; proof: string }) {
     await this.verify(file.box);
+    if (file.box.refs) await this.open(file.box);
     if (
       new Date(file.date).toISOString() !== file.date ||
       !(await web.verify(
