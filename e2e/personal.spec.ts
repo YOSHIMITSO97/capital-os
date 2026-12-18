@@ -1,14 +1,16 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { test, expect, type Page } from "@playwright/test";
 const phrase = "Synthetic vault phrase 123";
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-async function enter(p: Page) {
-  await p.goto("/");
+async function enter(p: Page, origin = "/") {
+  await p.goto(origin);
   await p.waitForFunction(() => !!navigator.serviceWorker.controller);
   await button(p, "Личное хранилище").click();
 }
-async function create(p: Page, legacy = false) {
-  await enter(p);
+async function create(p: Page, legacy = false, origin = "/") {
+  await enter(p, origin);
   await button(p, legacy ? "Перенести" : "Создать").click();
   await p.getByLabel("Мастер-фраза").fill(phrase);
   await p.getByLabel("Повторите фразу").fill(phrase);
@@ -89,7 +91,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await button(page, "Разблокировать").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(page.locator("strong")).toHaveCount(0);
+  await expect(page.locator("strong")).toBeHidden();
   await context.setOffline(false);
   const next = await browser.newContext({ baseURL });
   const clean = await next.newPage();
@@ -128,7 +130,16 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
                     key: "a",
                     kind: "account",
                     name: "LegacySynthetic",
-                    opening: 12345,
+                    opening: 12344,
+                  },
+                  {
+                    id: "b",
+                    date: "2026-01-02",
+                    kind: "income",
+                    from: "a",
+                    to: "",
+                    amount: key === "current" ? 1 : 2,
+                    interest: 0,
                   },
                 ],
               },
@@ -145,6 +156,16 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
   await create(page, true);
   await expect(page.locator("strong")).toHaveText("123,45 ₽");
   expect((await inspect(page)).includes("LegacySynthetic")).toBeFalsy();
+  await page.reload();
+  await button(page, "Личное хранилище").click();
+  await page.getByText("Аварийные снимки").click();
+  const download = page.waitForEvent("download");
+  await page.locator("details button").first().click();
+  const path = await (await download).path();
+  const snapshot = JSON.parse(
+    (await import("node:fs")).readFileSync(path, "utf8"),
+  ).snapshot;
+  expect(snapshot.chunks[0].data.length).toBeGreaterThan(24);
   expect(
     await page.evaluate(
       () =>
@@ -226,4 +247,180 @@ test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
   await page.clock.fastForward(301000);
   await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
   await expect(page.locator(".record")).toHaveCount(0);
+});
+test("short background retains keys behind cover and elapsed absence locks", async ({
+  page,
+}) => {
+  await create(page);
+  await page.clock.install();
+  const event = async (name: string) =>
+    page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+  await event("blur");
+  await expect(page.locator("strong")).toBeHidden();
+  await page.clock.fastForward(29000);
+  await event("focus");
+  await expect(page.locator("strong")).toBeVisible();
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  const select = page.getByLabel("Бездействие");
+  for (const value of ["900", "300", "1800", "60"])
+    await select.selectOption(value);
+  await event("pagehide");
+  await page.clock.fastForward(61000);
+  await event("pageshow");
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+});
+test("immediate policy drops local access on blur", async ({ page }) => {
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Безопасность").click();
+  await page.getByLabel("После сворачивания").selectOption("0");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+});
+for (const hint of [false, true])
+  test(
+    "shorter timeout and delayed denial with navigator.onLine=" + hint,
+    async ({ page, baseURL }) => {
+      // Gate the real HTTP response at the origin. WebKit may bypass page.route
+      // when a PWA is controlled by its installed service worker.
+      let denied = false,
+        release!: () => void,
+        requested!: () => void;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const seen = new Promise<void>((r) => {
+        requested = r;
+      });
+      const server = createServer(async (req, res) => {
+        if (req.url === "/auth/session" && denied) {
+          requested();
+          await gate;
+          res.writeHead(401).end();
+          return;
+        }
+        if (req.url === "/auth/session" || req.url === "/auth/activity") {
+          res
+            .writeHead(204, { "X-Capital-Until": String(Date.now() + 1800000) })
+            .end();
+          return;
+        }
+        if (req.url === "/api/vault") {
+          res.writeHead(req.method === "GET" ? 204 : 503).end();
+          return;
+        }
+        const r = await fetch(new URL(req.url!, baseURL));
+        res
+          .writeHead(r.status, {
+            "Content-Type": r.headers.get("content-type") ?? "text/plain",
+            "X-Capital-Until": String(Date.now() + 1800000),
+          })
+          .end(Buffer.from(await r.arrayBuffer()));
+      });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw Error();
+      try {
+        await create(page, false, "http://127.0.0.1:" + addr.port);
+        await button(page, "Ещё").click();
+        await button(page, "Безопасность").click();
+        await page.clock.install();
+        const select = page.getByLabel("Бездействие");
+        await select.selectOption("30");
+        await select.selectOption("60");
+        await page.clock.fastForward(61000);
+        await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+        await page.getByLabel("Мастер-фраза").fill(phrase);
+        await button(page, "Разблокировать").click();
+        await expect(page.locator("strong")).toBeVisible();
+
+        denied = true;
+        await page.evaluate((value) => {
+          Object.defineProperty(navigator, "onLine", {
+            configurable: true,
+            value,
+          });
+          window.dispatchEvent(new Event("blur"));
+          window.dispatchEvent(new Event("focus"));
+        }, hint);
+        await expect(page.locator("strong")).toBeHidden();
+        await seen;
+        await expect(page.locator("#privacy")).toBeVisible();
+        await expect(page.getByText(/v0\.3\.1 candidate/).first()).toBeHidden();
+        expect(
+          await page
+            .locator("#root")
+            .evaluate((el) => el.hasAttribute("inert")),
+        ).toBe(true);
+        await expect(page.getByText("Хранилище заблокировано")).toBeVisible({
+          timeout: 8000,
+        });
+        await expect(page.locator("strong")).toHaveCount(0);
+        release();
+        await expect(
+          page.getByText("Требуется вход", { exact: false }).first(),
+        ).toBeVisible();
+        await expect(page.locator("strong")).toHaveCount(0);
+      } finally {
+        release();
+        server.close();
+        server.closeAllConnections();
+      }
+    },
+  );
+test("warm return keeps period, search, draft and scroll behind a neutral cover", async ({
+  page,
+}) => {
+  await create(page);
+  const resume = async () => {
+    const y = await page.evaluate(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+      return scrollY;
+    });
+    await expect(page.locator("#privacy")).toBeHidden();
+    await expect(page.locator(".connection")).toContainText("В сети");
+    expect(await page.evaluate(() => scrollY)).toBe(y);
+  };
+  await button(page, "Операции").click();
+  await page.getByLabel("Поиск").fill("Тест");
+  await resume();
+  await expect(page.getByLabel("Поиск")).toHaveValue("Тест");
+  await button(page, "Обзор").click();
+  await page.getByLabel("Предыдущий месяц").first().click();
+  const month = page.getByLabel("Вернуться к текущему месяцу").first();
+  const before = await month.innerText();
+  await page
+    .locator("summary")
+    .filter({ hasText: "Совокупные активы" })
+    .first()
+    .click();
+  await expect(
+    page.getByText("Прочие активы", { exact: true }).first(),
+  ).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 200));
+  await resume();
+  expect(await month.innerText()).toBe(before);
+  await button(page, "Долги").click();
+  await page
+    .getByRole("button", { name: /^Добавить / })
+    .first()
+    .click();
+  await page.getByLabel("Кредитор").fill("Тест");
+  await page.getByLabel("Начальный долг").fill("1000");
+  await page.getByLabel("Обязательный платёж").fill("200");
+  await resume();
+  await expect(page.getByLabel("Кредитор")).toHaveValue("Тест");
+  await button(page, "Сохранить").click();
+  await button(page, "Калькулятор досрочного погашения").click();
+  await page.getByLabel("Разово").fill("400");
+  await expect(page.locator("progress")).toHaveCount(5);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator("progress")).toHaveCount(0);
+  await expect(page.getByText("Тест", { exact: true })).toHaveCount(0);
 });

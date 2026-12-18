@@ -1,4 +1,4 @@
-import { validPacket } from "./replica.js";
+import { validPacket, wrap } from "./replica.js";
 export { FinanceReplica } from "./replica.js";
 import { DurableObject } from "cloudflare:workers";
 import { isOwnerOrigin } from "./origin.js";
@@ -162,7 +162,8 @@ async function handle(request, env) {
       Location: "/",
     });
   }
-  if (url.pathname === "/api/vault") {
+  const chunk = /^\/api\/vault\/v1\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
+  if (url.pathname === "/api/vault" || chunk) {
     if (!["GET", "PUT"].includes(request.method)) return reply(405);
     if (
       request.method === "PUT" &&
@@ -173,7 +174,7 @@ async function handle(request, env) {
     if (!token || !(await owner.check(token))) return reply(401);
     const replica = env.FINANCE.getByName("owner");
     if (request.method === "GET") {
-      const data = await replica.latest();
+      const data = chunk ? await replica.chunk(chunk) : await replica.latest();
       return data
         ? reply(200, data, { "Content-Type": "application/json" })
         : reply(204);
@@ -184,6 +185,22 @@ async function handle(request, env) {
     if (request.headers.get("Content-Type") !== "application/json")
       return reply(415);
     const message = await request.json().catch(() => null);
+    if (chunk) {
+      if (size > 250000) return reply(413);
+      if (
+        !message?.data ||
+        message.data.length < 24 ||
+        !wrap(message, message.data.length)
+      )
+        return reply(400);
+      const text = JSON.stringify(message);
+      const hash = Array.from(new Uint8Array(await digest(text)), (x) =>
+        x.toString(16).padStart(2, "0"),
+      ).join("");
+      if (hash !== chunk) return reply(400);
+      if (!(await owner.check(token))) return reply(401);
+      return reply(await replica.stage(chunk, text));
+    }
     if (!message || !validPacket(message.box)) return reply(400);
     const serialized = JSON.stringify(message.box);
     if (serialized.length > 800000) return reply(413);

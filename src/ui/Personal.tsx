@@ -1,3 +1,5 @@
+import { registration, register, quick, forget } from "../storage/passkey";
+import { seconds, options, type Policy } from "../storage/idle";
 import {
   useEffect,
   useRef,
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   EnvelopeLimit,
+  fileLimit,
   envelopeSize,
   maxBytes,
   Keys,
@@ -77,6 +80,17 @@ function Secret({
 const lock = () => personalVault.lock();
 const stamp = (time: number) => (time ? moscow(time) : "Ещё не было");
 export function Personal({ online, hidden, hide, back, about, exit }: Props) {
+  const [reg, setReg] = useState<Awaited<ReturnType<typeof registration>>>();
+  const [prf, support] = useState(false);
+  useEffect(() => {
+    void registration()
+      .then(setReg)
+      .catch(() => {});
+    if (typeof window.PublicKeyCredential?.getClientCapabilities === "function")
+      void PublicKeyCredential.getClientCapabilities()
+        .then((c) => support(!!c["extension:prf"]))
+        .catch(() => {});
+  }, []);
   const [guard] = useState(() => lease());
   const [db, setDB] = useState<Awaited<ReturnType<typeof local>>>();
   const [live, setLive] = useState<Unlock>();
@@ -97,15 +111,15 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   const syncLabel = rejected
     ? "Изменение не сохранено"
     : busy === "Синхронизация"
-      ? busy
+      ? "Выполняется синхронизация"
       : conflict
-        ? "Конфликт"
+        ? "Конфликт данных"
         : !online
-          ? "Ожидает подключения"
+          ? "Офлайн"
           : syncError
             ? "Ошибка синхронизации"
             : slot?.dirty
-              ? "Есть изменения"
+              ? "Есть несинхронизированные изменения"
               : "Синхронизировано";
   useEffect(() => {
     let disposed = false;
@@ -120,20 +134,9 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       .catch(() =>
         warn("База недоступна. Закройте старые окна, не очищайте данные."),
       );
-    let timer: number;
-    function reset(e?: Event) {
-      if (e && !e.isTrusted) return;
-      clearTimeout(timer);
-      timer = window.setTimeout(lock, 300000);
-    }
-    reset();
-    const events = ["pointerdown", "keydown", "touchstart", "wheel"];
-    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
     return () => {
       disposed = true;
       window.removeEventListener("storage", changed);
-      clearTimeout(timer);
-      events.forEach((e) => window.removeEventListener(e, reset));
     };
   }, []);
   async function run(name: string, fn: () => Promise<void>) {
@@ -153,10 +156,27 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         if (name === "Сохранение") rejectSave(true);
         warn(
           (e instanceof EnvelopeLimit
-            ? "Превышен лимит снимка 800 000 символов."
+            ? "Превышен лимит манифеста или сегментов."
             : "Недостаточно места на устройстве.") +
             " Изменение не записано. Исходные данные сохранены. Выгрузите последнюю копию. Не очищайте данные сайта.",
         );
+        return;
+      }
+      if (
+        live &&
+        (e instanceof DOMException ||
+          (e instanceof Error &&
+            /поврежд|в другой вкладке|сегменты/i.test(e.message))) &&
+        name !== "Ключ устройства" &&
+        (name !== "Синхронизация" ||
+          (e instanceof Error &&
+            /поврежд|в другой вкладке|сегменты/i.test(e.message)))
+      ) {
+        lock();
+        return;
+      }
+      if (name === "Ключ устройства") {
+        warn("Не удалось использовать PRF. Используйте мастер-фразу.");
         return;
       }
       if (name === "Синхронизация") fail(true);
@@ -221,6 +241,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
             const previous = old[1]
               ? await keys.save(migrate(old[1].book), 1, db.device)
               : undefined;
+            if (previous) await unseal(keys, previous);
             const created = await keys.save(
               journal,
               previous ? 2 : 1,
@@ -392,6 +413,8 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       } finally {
         test.lock();
       }
+      await forget();
+      guard();
       await commit(slot, edited(slot, next), db!.device, guard);
       guard();
       lock();
@@ -528,6 +551,30 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
               {!online && !slot && (
                 <p>Для первичной настройки подключитесь к серверу.</p>
               )}
+              {mode === "local" &&
+                box &&
+                reg &&
+                reg.master === box.master.salt && (
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      void run("Ключ устройства", async () => {
+                        const keys = await quick(box, reg, guard);
+                        try {
+                          const journal = await unseal(keys, box);
+                          guard();
+                          personalVault.attach(keys);
+                          setLive({ keys, slot: slot!, journal });
+                        } catch (e) {
+                          keys.lock();
+                          throw e;
+                        }
+                      })
+                    }
+                  >
+                    Открыть ключом устройства
+                  </button>
+                )}
               {(mode !== "local" || !!slot) && (
                 <form
                   method="post"
@@ -603,7 +650,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
             const file = e.target.files?.[0];
             if (!file) return;
             void run("Проверка", async () => {
-              if (file.size > maxBytes + 256) throw Error();
+              if (file.size > fileLimit) throw Error();
               const data = JSON.parse(await file.text());
               await keys.checkBackup(data);
               if (data.box.tag !== box!.tag) throw Error();
@@ -659,7 +706,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       <p>
         Ревизия {box!.revision} · Изменений к отправке {slot!.dirty}
       </p>
-      <small>Последний обмен · {stamp(slot!.synced)}</small>
+      <small>Последняя успешная синхронизация · {stamp(slot!.synced)}</small>
       {conflict ? (
         <>
           <p>
@@ -733,14 +780,70 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
     <>
       <article>
         <h2>Безопасность</h2>
+        {(Object.keys(options) as Policy[]).map((kind) => (
+          <label key={kind}>
+            {kind === "idle" ? "Бездействие" : "После сворачивания"}
+            <select
+              defaultValue={seconds(kind)}
+              onChange={(e) => {
+                localStorage.setItem("capital-seconds-" + kind, e.target.value);
+                window.dispatchEvent(new Event("idle-change"));
+              }}
+            >
+              {options[kind].map((n) => (
+                <option key={n} value={n}>
+                  {!n ? "Немедленно" : n < 60 ? n + " с" : n / 60 + " мин"}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
         <p>
-          Автоблокировка через 5 минут и при уходе в фон. Перед сворачиванием
-          скройте суммы. iOS может сохранить предыдущий кадр.
+          Сработает первый срок. Время в фоне входит в бездействие. Перед
+          сворачиванием скройте суммы. iOS может сохранить предыдущий кадр.
         </p>
         <p>
           Старые ключи открывают старые копии. После смены защиты войдите
           заново, синхронизируйте и сделайте новую копию.
         </p>
+        {reg ? (
+          <button
+            onClick={() =>
+              void run("Отключение", async () => {
+                await forget();
+                lock();
+              })
+            }
+          >
+            Отключить ключ устройства
+          </button>
+        ) : prf ? (
+          <form
+            method="post"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const phrase = String(
+                new FormData(e.currentTarget).get("password"),
+              );
+              e.currentTarget.reset();
+              void run("Ключ устройства", async () => {
+                await register(box!, phrase, guard);
+                guard();
+                setReg(await registration());
+              });
+            }}
+          >
+            <h3>Быстрое открытие</h3>
+            <p>
+              Потребуется проверка устройства. Подходит только ключ с PRF.
+              Системный диалог может запросить PIN вместо биометрии.
+            </p>
+            <Secret title="Мастер-фраза для регистрации" />
+            <button className="primary">Подключить ключ устройства</button>
+          </form>
+        ) : (
+          <p>Для быстрого открытия нужен браузер с поддержкой WebAuthn PRF.</p>
+        )}
         <form method="post" onSubmit={password}>
           <Secret title="Текущая фраза или ключ" />
           <label>
@@ -770,7 +873,8 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
     <div className="pf">
       {title}
       <button className="sync-chip" onClick={() => navigate("Синхронизация")}>
-        <RefreshCw size={14} /> {syncLabel} · {slot!.dirty}
+        <RefreshCw size={14} /> {syncLabel}
+        {slot!.dirty > 0 && " · ожидает " + slot!.dirty}
       </button>
       {(!slot!.backup || Date.now() - slot!.backup >= 86400000) && (
         <button className="reminder" onClick={() => navigate("Копии")}>

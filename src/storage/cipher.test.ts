@@ -132,3 +132,29 @@ it("pins the base across rekey, refuses corruption, preserves a pending update o
     globalThis.fetch = original;
   }
 }, 20000);
+it("authenticates segment order, reuses unchanged chunks and restores after rewrap", async () => {
+  const k = await Keys.create(phrase, code);
+  const j = {
+    ops: Array.from({ length: 1040 }, (_, i) => ({ id: i, note: "Synthetic" })),
+    history: [],
+  };
+  const a = await k.save(j, 1, device);
+  j.ops[1026].note = "NewSynthetic";
+  const b = await k.save(j, 2, device);
+  expect(b.refs!.length).toBe(3);
+  expect(b.refs!.slice(0, 2)).toEqual(a.refs!.slice(0, 2));
+  expect(b.refs![2]).not.toBe(a.refs![2]);
+  expect(JSON.stringify(b)).not.toContain("Synthetic");
+  await expect(
+    k.open({ ...b, chunks: [...b.chunks!].reverse() }),
+  ).rejects.toThrow();
+  await expect(k.open({ ...b, refs: a.refs })).rejects.toThrow();
+  const f = await k.changePassword(b, phrase + "2", device);
+  const newKey = await Keys.unlock(f, phrase + "2");
+  expect(await newKey.open(f)).toEqual(j);
+  const file = JSON.parse(await newKey.backup(f));
+  const rescue = await Keys.unlock(file.box, code, true);
+  await rescue.checkBackup(file);
+  file.box.chunks[2] = a.chunks![2];
+  await expect(rescue.checkBackup(file)).rejects.toThrow();
+}, 15000);

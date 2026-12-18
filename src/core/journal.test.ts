@@ -220,3 +220,104 @@ it("card draw and principal-only early repayment preserve wealth across months",
     wealth: initial,
   });
 });
+it("reconciles iPhone scenario including opening debt and sale", () => {
+  const j = sample();
+  j.items[2].opening = 40000;
+  j.ops.push({
+    ...defaults,
+    id: "sale",
+    kind: "sell",
+    from: "a",
+    to: "v",
+    amount: 5000,
+    bookValue: 500,
+    date,
+  });
+  expect(project(j, month)).toMatchObject({
+    wealth: 84500,
+    debt: 80000,
+    assets: 164500,
+    income: 30000,
+    expenses: 10530,
+    free: 9470,
+    flow: 64470,
+    borrowed: 50000,
+    investments: 5000,
+  });
+});
+it("counts the current Moscow month, completed and overdue goals", () => {
+  const g = {
+    id: "g",
+    name: "g",
+    due: "2027-12-17",
+    saved: 100000,
+    target: 1000000,
+    linked: "",
+  };
+  const result = (day: string) => goalProgress(g, new Map(), day);
+  expect(result("2026-12-17")).toMatchObject({
+    months: 13,
+    first: "2026-12-17",
+    pace: 69231,
+  });
+  expect(result("2027-01-17").pace).toBe(75000);
+  expect(result("2027-12-18").months).toBe(0);
+  g.saved = g.target;
+  expect(result("2027-02-01").pace).toBe(0);
+});
+it("rolls unused minimum payments into either priority and clamps dates", () => {
+  const d = project(sample(), month).debts[0];
+  const ds = [
+    {
+      ...d,
+      balance: 10000,
+      rate: 0,
+      payment: 2000,
+      name: "small",
+      due: "2027-01-31",
+    },
+    {
+      ...d,
+      balance: 20000,
+      rate: 1200,
+      payment: 2000,
+      name: "large",
+      due: "2027-01-31",
+    },
+  ];
+  const a = forecast(ds, 8500, "rate", "2027-01"),
+    b = forecast(ds, 8500, "small", "2027-01");
+  expect(a.closed[0]).toContain("2027-02-28 large");
+  expect(b.closed[0]).toContain("small");
+  expect(a.total).toBe(30000 + a.cost);
+  expect(a.cost).toBeLessThan(b.cost);
+  expect(forecast([], 0, "rate").months).toBe(0);
+});
+it("compares baseline, reduced term and reduced payment to the kopeck without mutating debts", () => {
+  const ds = [
+    {
+      ...project(sample()).debts[0],
+      balance: 100000,
+      accrued: 0,
+      rate: 0,
+      payment: 20000,
+    },
+  ];
+  const base = forecast(ds, 0, "rate", undefined, 0, "original");
+  const short = forecast(ds, 0, "small", undefined, 40000);
+  const reduced = forecast(ds, 0, "rate", undefined, 40000, "payment");
+  expect([base.months, short.months, reduced.months]).toEqual([5, 3, 5]);
+  expect(reduced.schedule.map((x) => x.paid)).toEqual([
+    60000, 10000, 10000, 10000, 10000,
+  ]);
+  expect(ds[0].balance).toBe(100000);
+  ds[0].rate = 1200;
+  const early = forecast(ds, 5000, "rate", undefined, 40000);
+  expect(early.schedule[0]).toMatchObject({
+    interest: 1000,
+    paid: 65000,
+    debt: 36000,
+  });
+  expect(early.total).toBe(100000 + early.cost);
+  expect(early.cost).toBeLessThan(forecast(ds, 0, "rate").cost);
+});

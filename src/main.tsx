@@ -187,7 +187,8 @@ function About() {
   );
 }
 function App() {
-  const { active, offline, indicator, banner, logout, canExit } = useSession();
+  const { checking, active, offline, indicator, banner, logout, canExit } =
+    useSession();
   const [page, go] = useState("Главная");
   const [range, set] = useState(12);
   const [personal, choose] = useState(false);
@@ -220,23 +221,28 @@ function App() {
     go(name);
     window.scrollTo(0, 0);
   }
-  if (personal && (active || offline))
+  if (personal && (active || offline || checking))
     return (
       <>
         {indicator}
         {!active && banner}
-        <Personal
-          key={epoch}
-          online={active}
-          hidden={hidden}
-          hide={hide}
-          back={() => {
-            personalVault.lock();
-            choose(false);
-          }}
-          about={<About />}
-          exit={<Logout logout={logout} />}
-        />
+        <div
+          style={checking ? { visibility: "hidden" } : undefined}
+          inert={checking}
+        >
+          <Personal
+            key={epoch}
+            online={active}
+            hidden={hidden}
+            hide={hide}
+            back={() => {
+              personalVault.lock();
+              choose(false);
+            }}
+            about={<About />}
+            exit={<Logout logout={logout} />}
+          />
+        </div>
       </>
     );
   if (!active)
@@ -250,7 +256,7 @@ function App() {
             Личное хранилище
           </button>
         )}
-        <About />
+        {!checking && <About />}
         {canExit && <Logout logout={logout} />}
       </>
     );
@@ -291,7 +297,7 @@ function App() {
               {!hidden && <Chart hidden={hidden} range={range} set={set} />}
               <div className="pair">
                 <div>
-                  <small>Активы</small>
+                  <small>Совокупные активы</small>
                   <b>{money(d.assets)}</b>
                 </div>
                 <div>
