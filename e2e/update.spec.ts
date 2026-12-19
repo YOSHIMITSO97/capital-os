@@ -46,7 +46,7 @@ test("Workbox preserves IndexedDB through update and rollback on one origin", as
     const addr = server.address();
     if (!addr || typeof addr === "string") throw new Error("Missing test port");
     const origin = "http://127.0.0.1:" + addr.port;
-    await page.goto(origin);
+    await page.goto(origin+"/#demo");
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
@@ -67,7 +67,7 @@ test("Workbox preserves IndexedDB through update and rollback on one origin", as
       );
       await current.close();
       current = await context.newPage();
-      await current.goto(origin);
+      await current.goto(origin+"/#demo");
       await expect(current).toHaveTitle(next + " CAPITAL OS");
       await context.setOffline(true);
       await current.reload();

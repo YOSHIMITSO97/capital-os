@@ -97,7 +97,7 @@ test(
     await page.goto("/");
     await page.getByLabel("Пароль владельца").fill(password);
     await page.getByText("Войти", { exact: true }).click();
-    await page.locator("strong").waitFor();
+    await page.getByText("Настройка защиты").waitFor();
     const cookie = (await context.cookies()).find(
       (c) => c.name === "__Host-capital",
     );
@@ -124,6 +124,10 @@ test(
     );
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.reload();
+    // Exercise retained demo IDs only in the local fixture.
+    await page.goto("/#demo");
+    await page.reload();
+    await page.locator("strong").waitFor();
     const action = page.getByText("Оценить размер резерва");
     await action.click();
     await page.locator('.task[aria-pressed="true"]:enabled').waitFor();
@@ -211,7 +215,7 @@ test(
     );
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.reload();
-    await page.locator("strong").waitFor();
+    await page.getByText("Настройка защиты").waitFor();
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await context.clearCookies();
     const response = await page.reload();
@@ -403,7 +407,7 @@ test(
 );
 
 test(
-  "owner can revoke other browsers from the demo UI",
+  "owner can revoke other browsers from the setup screen",
   { timeout: 30000 },
   async (t) => {
     const password = random();
@@ -420,14 +424,11 @@ test(
     page.setDefaultTimeout(9000);
     await page.goto("/");
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await page
-      .getByText("Ещё", { exact: true })
-      .evaluate((button) => button.click());
     await page.getByText("Выйти на всех устройствах").waitFor();
     const touched = page.waitForResponse(
       (r) => r.url().endsWith("/auth/activity") && r.status() === 204,
     );
-    await page.getByRole("button", { name: "Ещё", exact: true }).click();
+    await page.getByRole("button", { name: "Создать", exact: true }).click();
     await touched;
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Выйти на всех устройствах").click();
@@ -555,7 +556,6 @@ test(
       p.on("dialog", (d) => d.accept());
       await p.goto("/");
       await p.waitForFunction(() => !!navigator.serviceWorker.controller);
-      await btn(p, "Личное хранилище").click();
       return p;
     };
     const unlock = async (p) => {
@@ -563,6 +563,7 @@ test(
       await btn(p, "Разблокировать").click();
     };
     const add = async (p, name) => {
+      await btn(p, "Финансы").click();
       await btn(p, "Счета").click();
       await btn(p, "Добавить счёт").click();
       await p.getByLabel("Название").fill(name);
@@ -598,6 +599,7 @@ test(
     await unlock(a);
     await wait(a, "Конфликт");
     assert.equal(await (await api.get("/api/vault")).text(), before);
+    await btn(a, "Финансы").click();
     await btn(a, "Счета").click();
     await a.getByText("DeviceA").waitFor();
     await btn(a, "Ещё").click();
@@ -612,6 +614,7 @@ test(
     await a.getByLabel("Фраза серверной версии").fill(phrase);
     await btn(a, "Принять серверную версию").click();
     await wait(a, "Синхронизировано");
+    await btn(a, "Финансы").click();
     await btn(a, "Счета").click();
     await a.getByText("DeviceB").waitFor();
     await context.setOffline(true);
@@ -625,6 +628,7 @@ test(
     await b.locator(".sync-chip").click();
     await btn(b, "Синхронизировать").click();
     await wait(b, "Синхронизировано");
+    await btn(b, "Финансы").click();
     await btn(b, "Счета").click();
     await b.getByText("DeviceA2").waitFor();
     await laptop.request.post("/auth/logout-all", {

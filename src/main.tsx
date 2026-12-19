@@ -192,26 +192,22 @@ function App() {
     useSession();
   const [page, go] = useState("Главная");
   const [range, set] = useState(12);
-  const [personal, choose] = useState(
-    () => localStorage.getItem("personal-initialized") === "1",
+  // Legacy fixture for local offline and update tests only.
+  const [fixture] = useState(
+    () => location.hostname === "127.0.0.1" && location.hash === "#demo",
   );
   const epoch = useSyncExternalStore(
     personalVault.subscribe,
     personalVault.epoch,
   );
-  const [hidden, mask] = useState(
-    () => localStorage.getItem("privacy") === "on",
+  const [hidden, mask] = useState(() =>
+    fixture
+      ? localStorage.getItem("privacy") === "on"
+      : localStorage.getItem("privacy") !== "off",
   );
   function hide(value: boolean) {
     localStorage.setItem("privacy", value ? "on" : "off");
     mask(value);
-  }
-  function enter() {
-    if (!localStorage.getItem("personal-initialized")) {
-      hide(true);
-      localStorage.setItem("personal-initialized", "1");
-    }
-    choose(true);
   }
   useEffect(() => {
     function changed(e: StorageEvent) {
@@ -224,7 +220,7 @@ function App() {
     go(name);
     window.scrollTo(0, 0);
   }
-  if (personal && (active || offline || checking))
+  if (!fixture && (active || offline || checking))
     return (
       <>
         {indicator}
@@ -238,10 +234,6 @@ function App() {
             online={active}
             hidden={hidden}
             hide={hide}
-            back={() => {
-              personalVault.lock();
-              choose(false);
-            }}
             about={<About />}
             exit={<Logout logout={logout} />}
           />
@@ -254,11 +246,6 @@ function App() {
         {indicator}
         <h1>CAPITAL OS</h1>
         {banner}
-        {offline && (
-          <button className="primary" onClick={enter}>
-            Личное хранилище
-          </button>
-        )}
         {!checking && <About />}
         {canExit && <Logout logout={logout} />}
       </>
@@ -287,9 +274,6 @@ function App() {
           </button>
         </div>
       </header>
-      <button className="personal-entry" onClick={enter}>
-        Личное хранилище <ChevronRight size={17} />
-      </button>
       {!home && <h2>{page}</h2>}
       <main className={home ? "home" : ""}>
         {(home || finance) && (
