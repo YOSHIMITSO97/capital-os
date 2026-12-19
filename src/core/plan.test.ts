@@ -304,7 +304,7 @@ it("covers exact monthly expenses and debt before reporting first gap", () => {
     kind: "expense",
     regular: true,
     plan: true,
-    date: now,
+    date: "2027-01-19",
     amount: 14000,
   });
   expect(runway(j, 2, now)).toMatchObject({
@@ -526,4 +526,55 @@ it("carries a deficit and repeats a monthly bill only once per month", () => {
   const p = plan(j, 3, now, true);
   expect(p.opening.liquid).toBe(-1000);
   expect(p.rows[0].timeline.closing).toBe(-22000);
+});
+
+import { stress } from "./stress";
+it("includes today's outstanding bill in runway and budget for goals", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  j.ops.push({ ...bill, amount: 14000, regular: true });
+  expect(runway(j, 2, now)).toMatchObject({
+    covered: 0,
+    firstGap: "2027-01",
+    required: 52141,
+    missing: 32141,
+  });
+  expect(compareAllocation(j, 0, now, [], true)[0].reserveGap).toBe(
+    runway(j, 12, now).missing,
+  );
+});
+it("distinguishes exhaustion from a later shortfall, respects same-day order", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push(
+    { ...bill, kind: "income", amount: 10000 },
+    { ...bill, id: "out", amount: 5000, date: "2026-12-23" },
+  );
+  const p = plan(j, 3, now, true);
+  expect(stress(p, 50, 20, 20000)).toMatchObject({
+    exhausted: now,
+    gap: "2026-12-23",
+    shortfall: 1000,
+    cash: -1000,
+  });
+  expect(stress(p, 0, 0, 0).cash).toBe(p.rows.at(-1)!.liquid);
+  expect(() => stress(p, 101, 0, 0)).toThrow();
+  expect(() => stress(p, 0, 0, -1)).toThrow();
+});
+it("shocks only unpaid expenses and keeps future debt service fixed", () => {
+  const j = blank();
+  j.items.push(account, { ...debt, due: "2026-12-28" });
+  j.ops.push(bill, {
+    ...bill,
+    id: "partial",
+    plan: false,
+    amount: 2001,
+    planId: bill.id,
+  });
+  const before = structuredClone(j);
+  const p = plan(j, 3, now, true);
+  expect(stress(p, 100, 50, 10).cash).toBe(
+    20000 - 2001 - 4499 - 10 - 6000 - 4040,
+  );
+  expect(j).toEqual(before);
 });

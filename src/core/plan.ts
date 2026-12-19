@@ -11,7 +11,8 @@ export function plan(
   const month = asOf.slice(0, 7),
     first = monthAt(month, 1);
   const base = project(j, month, asOf);
-  const opening = carry ? reconcile(j, asOf).closing : base;
+  const current = carry ? reconcile(j, asOf) : undefined;
+  const opening = current?.closing ?? base;
   const debts = opening.debts.map((d) => ({
     ...d,
     due: d.due.slice(0, 7) > month ? d.due : first + "-01",
@@ -73,6 +74,8 @@ export function plan(
   return {
     base,
     opening,
+    current,
+    asOf,
     debts,
     first,
     rows,

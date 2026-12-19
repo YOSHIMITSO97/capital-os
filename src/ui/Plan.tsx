@@ -1,3 +1,4 @@
+import { stress } from "../core/stress";
 import { Month } from "./Month";
 import { useMemo, useState } from "react";
 import { type Journal } from "../core/journal";
@@ -176,6 +177,7 @@ export function Plan({ journal }: { journal: Journal }) {
             ))}
         </article>
       )}
+      <Stress p={result} />
       {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}
       {adjusted && (
         <article>
@@ -335,6 +337,100 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
       <button className="link" onClick={() => set(["", "", "", ""])}>
         Очистить сравнение
       </button>
+    </article>
+  );
+}
+
+function Stress({ p }: { p: ReturnType<typeof plan> }) {
+  const [loss, setLoss] = useState("100"),
+    [growth, setGrowth] = useState("0"),
+    [once, setOnce] = useState("");
+  let result;
+  try {
+    if (/^\d{1,3}$/.test(loss) && /^\d{1,4}$/.test(growth))
+      result = stress(p, +loss, +growth, parseMoney(once || "0"));
+  } catch {}
+  return (
+    <article>
+      <details>
+        <summary>Финансовый стресс-тест</summary>
+        <p>
+          С {dateLabel(p.asOf)} до конца {period(p.rows.at(-1)!.m)}. Меняем
+          только оставшиеся плановые доходы и расходы. Платежи по долгам
+          сохраняются. Дополнительные суммы из сценария выше не включены.
+        </p>
+        {p.current?.unknown.length || p.missing ? (
+          <p role="alert">
+            У части долгов нет даты или суммы. Резерв может быть занижен.
+          </p>
+        ) : null}
+        {!p.rows.some((r) => r.expenses) && (
+          <p>
+            На полные месяцы расходы не запланированы. Добавьте планы для оценки
+            резерва.
+          </p>
+        )}
+        <label>
+          Снижение доходов, %
+          <input
+            inputMode="numeric"
+            value={loss}
+            onChange={(e) => setLoss(e.target.value)}
+          />
+        </label>
+        <label>
+          Рост расходов, %
+          <input
+            inputMode="numeric"
+            value={growth}
+            onChange={(e) => setGrowth(e.target.value)}
+          />
+        </label>
+        <label>
+          Разовая трата сегодня, ₽
+          <input
+            inputMode="decimal"
+            value={once}
+            onChange={(e) => setOnce(e.target.value)}
+          />
+        </label>
+        {result ? (
+          <div aria-live="polite">
+            <p>Без стресса к концу срока · {rubles(p.rows.at(-1)!.liquid)}</p>
+            <p>После стресса · {rubles(result.cash)}</p>
+            <p>Минимальный остаток · {rubles(result.minimum)}</p>
+            <p>
+              Исчерпание резерва ·{" "}
+              {result.exhausted
+                ? dateLabel(result.exhausted)
+                : "не ожидается в этом периоде"}
+            </p>
+            <p>
+              Первая нехватка денег при стрессе ·{" "}
+              {result.gap ? dateLabel(result.gap) : "нет"}
+            </p>
+            <b>Дополнительно нужно · {rubles(result.shortfall)}</b>
+            <p>
+              В пределах дня списания идут раньше поступлений. Расчёт до
+              распределения денег на цели.
+            </p>
+          </div>
+        ) : (
+          <p role="alert">
+            Введите целые проценты снижения от 0 до 100 и роста от 0 до 1000.
+            Проверьте сумму траты.
+          </p>
+        )}
+        <button
+          onClick={() => {
+            setLoss("0");
+            setGrowth("0");
+            setOnce("");
+          }}
+        >
+          Убрать стресс
+        </button>
+      </details>
     </article>
   );
 }
