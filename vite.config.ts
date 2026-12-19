@@ -50,8 +50,8 @@ export default defineConfig({
         name: "CAPITAL OS",
         short_name: "CAPITAL OS",
         lang: "ru",
-        theme_color: "#101116",
-        background_color: "#101116",
+        theme_color: "#090f23",
+        background_color: "#090f23",
         display: "standalone",
         icons: [192, 512].map((size) => ({
           src: "/icon-" + size + ".png",
@@ -64,7 +64,7 @@ export default defineConfig({
       srcDir: "src",
       filename: "sw.js",
       injectManifest: {
-        globPatterns: ["**/*.{html,js,css,png}"],
+        globPatterns: ["**/*.{html,js,css,png,woff2}"],
       },
     }),
   ],

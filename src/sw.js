@@ -9,7 +9,7 @@ import {
 setCacheNameDetails({ prefix: "capital-staging" });
 // Install the shell, but do not register Workbox's cache-first fetch route.
 const shell = self.__WB_MANIFEST.filter((entry) =>
-  /^(index\.html|registerSW\.js|manifest\.webmanifest|icon-(192|512)\.png|assets\/[\w.-]+\.(js|css))$/.test(
+  /^(index\.html|registerSW\.js|manifest\.webmanifest|icon-(192|512)\.png|assets\/[\w.-]+\.(js|css|woff2))$/.test(
     entry.url,
   ),
 );

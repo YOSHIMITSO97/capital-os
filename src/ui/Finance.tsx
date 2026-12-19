@@ -1,5 +1,6 @@
+import { CapitalTrend } from "./CapitalTrend";
 import { useMemo, useState, type FormEvent } from "react";
-import { ChevronRight, Plus, ArrowUpRight, ArrowDownLeft } from "lucide-react";
+import { ChevronRight, Plus, Minus, History, Target } from "lucide-react";
 import {
   sum,
   types,
@@ -17,7 +18,8 @@ import { today, dateLabel, monthAt } from "../core/time";
 type Props = {
   journal: Journal;
   section: string;
-  navigate: (s: string) => void;
+  navigate: (s: string, movement?: "income" | "expense") => void;
+  quick?: "income" | "expense";
   hidden: boolean;
   save: (journal: Journal, done: () => void) => void;
 };
@@ -109,14 +111,15 @@ function options(
 
 export function Finance({
   journal: j,
+  quick,
   section,
   navigate,
   hidden,
   save,
 }: Props) {
   const [month, select] = useState(today().slice(0, 7));
-  const [edit, change] = useState("");
-  const [type, choose] = useState<Movement>("expense");
+  const [edit, change] = useState(quick ? "new" : "");
+  const [type, choose] = useState<Movement>(quick ?? "expense");
   const [text, search] = useState("");
   const [account, filter] = useState("");
   const [error, warn] = useState("");
@@ -151,8 +154,7 @@ export function Finance({
         : [],
     [j, report, section, text, past, account],
   );
-  const showTrends =
-    !hidden && !edit && (section === "Обзор" || section === "Аналитика");
+  const showTrends = !hidden && !edit && section === "Аналитика";
   const data = useMemo(
     () =>
       !showTrends
@@ -973,46 +975,35 @@ export function Finance({
       </>
     );
   }
-  const max = Math.max(1, ...data.map((s) => Math.abs(s.wealth)));
   return (
     <>
+      <CapitalTrend key={current} j={j} end={current} value={report.wealth} />
+      <div className="shortcuts">
+        {(["income", "expense"] as const).map((kind, i) => (
+          <button
+            key={kind}
+            onClick={() =>
+              accounts.length ? navigate("Операции", kind) : navigate("Счета")
+            }
+          >
+            {i ? <Minus /> : <Plus />}
+            {i ? "Расход" : "Доход"}
+          </button>
+        ))}
+        <button onClick={() => navigate("Цели")}>
+          <Target />
+          Мои цели
+        </button>
+        <button onClick={() => navigate("Операции")}>
+          <History />
+          История
+        </button>
+      </div>
+      {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
       {filterMonth}
       <div className="cards">
         <div>
           <article className="hero">
-            <small>Чистый капитал · сейчас</small>
-            <strong>{money(report.wealth)}</strong>
-            <div className="row">
-              <small>На конец месяца</small>
-              <div className="chips">
-                {[3, 6, 12].map((n) => (
-                  <button
-                    key={n}
-                    aria-pressed={range === n}
-                    onClick={() => zoom(n)}
-                  >
-                    {n}М
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="bars">
-              {data.map((s) => (
-                <button
-                  key={s.m}
-                  aria-label={period(s.m) + " " + money(s.wealth)}
-                  onClick={() => select(s.m)}
-                >
-                  <span
-                    className={s.wealth < 0 ? "negative" : ""}
-                    style={{
-                      height: Math.max(2, (Math.abs(s.wealth) / max) * 82),
-                    }}
-                  />
-                  {s.m.slice(5)}
-                </button>
-              ))}
-            </div>
             <details>
               <summary>Совокупные активы · {money(report.assets)}</summary>
               <small>
@@ -1045,14 +1036,14 @@ export function Finance({
           <div className="pair flow">
             <article>
               <small>
-                <ArrowDownLeft />
+                <Plus />
                 Доходы
               </small>
               <b>{money(report.income)}</b>
             </article>
             <article>
               <small>
-                <ArrowUpRight />
+                <Minus />
                 Расходы
               </small>
               <b>{money(report.expenses)}</b>
@@ -1095,6 +1086,17 @@ export function Finance({
         <>
           <article>
             <h2>Динамика</h2>
+            <div className="chips">
+              {[3, 6, 12].map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={range === n}
+                  onClick={() => zoom(n)}
+                >
+                  {n}М
+                </button>
+              ))}
+            </div>
             {data.map((s) => (
               <details key={s.m}>
                 <summary>

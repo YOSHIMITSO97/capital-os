@@ -82,7 +82,6 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await expect(page.getByText("Целостность копии подтверждена")).toBeVisible();
   await context.setOffline(true);
   await page.reload();
-  await button(page, "Личное хранилище").click();
   await page.getByLabel("Мастер-фраза").fill(phrase + "x");
   await button(page, "Разблокировать").click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -157,7 +156,6 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
   await expect(page.locator("strong")).toHaveText("123,45 ₽");
   expect((await inspect(page)).includes("LegacySynthetic")).toBeFalsy();
   await page.reload();
-  await button(page, "Личное хранилище").click();
   await page.getByText("Аварийные снимки").click();
   const download = page.waitForEvent("download");
   await page.locator("details button").first().click();
@@ -423,4 +421,35 @@ test("warm return keeps period, search, draft and scroll behind a neutral cover"
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator("progress")).toHaveCount(0);
   await expect(page.getByText("Тест", { exact: true })).toHaveCount(0);
+});
+
+test("dashboard shortcuts open the correct forms and privacy removes history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await create(page);
+  await button(page, "Счета").click();
+  await button(page, "Добавить счёт").click();
+  await page.getByLabel("Название").fill("Synthetic");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await button(page, "Сохранить").click();
+  await expect(page.getByText("Synthetic", { exact: true })).toBeVisible();
+  for (const [kind, label] of [
+    ["Доход", "Поступление"],
+    ["Расход", "Списание"],
+  ]) {
+    await button(page, "Обзор").click();
+    await button(page, kind).click();
+    await expect(
+      page.getByLabel(label, { exact: false }).first(),
+    ).toBeVisible();
+  }
+  await button(page, "Обзор").click();
+  await page.locator(".windows button").last().click();
+  await expect(page.locator(".windows button").last()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".capitalTrend")).toHaveCount(0);
 });

@@ -420,7 +420,14 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       lock();
     });
   }
-  function navigate(page: string) {
+  const [movementPreset, setQuick] = useState<
+    "income" | "expense" | undefined
+  >();
+  useEffect(() => {
+    if (movementPreset) setQuick(undefined);
+  }, [movementPreset]);
+  function navigate(page: string, movement?: "income" | "expense") {
+    setQuick(movement);
     setCode("");
     warn("");
     say("");
@@ -455,14 +462,14 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   );
   const title = (
     <header className="row">
-      <button onClick={back} aria-label="К оболочке">
+      <button onClick={back} aria-label="К демоверсии">
         <ArrowLeft />
       </button>
       <div>
         <h1>
           CAPITAL OS<span>.</span>
         </h1>
-        <small>Личные финансы · RUB</small>
+        <small>Личные финансы</small>
       </div>
       <div className="tools">{live && controls}</div>
     </header>
@@ -903,7 +910,14 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         ) : (
           <Finance
             key={section + box!.change}
-            {...{ journal, section, navigate, hidden, save }}
+            {...{
+              journal,
+              section,
+              navigate,
+              hidden,
+              save,
+              quick: movementPreset,
+            }}
           />
         )}
       </fieldset>
