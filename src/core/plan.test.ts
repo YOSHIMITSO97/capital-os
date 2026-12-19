@@ -473,3 +473,57 @@ it("separates prepayment from scheduled debt and replaces schedule with explicit
   expect(reconcile(j, now).rows.map((r) => r.remaining)).toEqual([0, 2000]);
   expect(reconcile(j, now).timeline.closing).toBe(14000);
 });
+it("continues from reconciled cash, without writing or repeating a one-off expense", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push(bill, {
+    ...bill,
+    id: "part",
+    plan: false,
+    amount: 2000,
+    planId: bill.id,
+  });
+  const before = structuredClone(j);
+  const p = plan(j, 3, now, true);
+  expect(p.base.liquid).toBe(18000);
+  expect(p.opening.liquid).toBe(15000);
+  expect(p.rows.map((r) => r.liquid)).toEqual([15000, 15000, 15000]);
+  expect(scenario(p.rows, 100, 0)[0].liquid).toBe(15100);
+  expect(j).toEqual(before);
+});
+it("carries the reduced principal into next month's interest", () => {
+  const j = blank();
+  j.items.push(account, { ...debt, due: "2026-12-24" });
+  const p = plan(j, 3, now, true);
+  expect(p.opening).toMatchObject({ debt: 4000, liquid: 14000, wealth: 10000 });
+  expect(p.rows[0]).toMatchObject({
+    interest: 40,
+    paid: 4040,
+    debt: 0,
+    liquid: 9960,
+    wealth: 9960,
+  });
+});
+it("caps remaining principal and keeps explicit costs outside principal", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  j.ops.push({
+    ...bill,
+    kind: "payment",
+    to: "d",
+    amount: 11000,
+    interest: 300,
+    fee: 100,
+  });
+  const p = plan(j, 3, now, true);
+  expect(p.opening).toMatchObject({ debt: 0, liquid: 9600, wealth: 9600 });
+  expect(p.rows[0].paid).toBe(0);
+});
+it("carries a deficit and repeats a monthly bill only once per month", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push({ ...bill, amount: 21000, regular: true });
+  const p = plan(j, 3, now, true);
+  expect(p.opening.liquid).toBe(-1000);
+  expect(p.rows[0].timeline.closing).toBe(-22000);
+});
