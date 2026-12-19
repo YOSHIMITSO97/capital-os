@@ -67,7 +67,7 @@ async function fixture(baseURL: string) {
 test("early blur and background hide amounts until foreground verification", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const amount = page.locator("strong");
   await expect(amount).toBeVisible();
@@ -113,7 +113,7 @@ test("cold navigation with stale online flag, stalled headers and body, recovery
         configurable: true,
       }),
     );
-    await page.goto(app.origin);
+    await page.goto(app.origin + "/#demo");
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.getByText("Оценить размер резерва").click();
     await expect(page.locator(".task[aria-pressed=true]:enabled")).toHaveCount(
@@ -122,7 +122,7 @@ test("cold navigation with stale online flag, stalled headers and body, recovery
     await page.close();
     const cold = await context.newPage();
     app.set("hang");
-    await cold.goto(app.origin, { timeout: 16000 });
+    await cold.goto(app.origin + "/#demo", { timeout: 16000 });
     await expect(cold.locator(".connection")).toContainText(
       "Ограниченный режим",
       { timeout: 9000 },
@@ -149,7 +149,7 @@ for (const code of [401, 403, 503] as const) {
     async ({ page, baseURL }) => {
       const app = await fixture(baseURL!);
       try {
-        await page.goto(app.origin);
+        await page.goto(app.origin + "/#demo");
         await page.waitForFunction(() => !!navigator.serviceWorker.controller);
         app.set(code);
         const r = await page.reload();
@@ -166,7 +166,7 @@ test("missing cache shows a retry screen instead of an empty document", async ({
   page,
   context,
 }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await page.evaluate(async () => {
     for (const name of await caches.keys())
@@ -180,14 +180,14 @@ test("missing cache shows a retry screen instead of an empty document", async ({
   await expect(page.locator("strong")).toHaveCount(0);
   await context.setOffline(false);
   await page.getByRole("link", { name: "Повторить загрузку" }).click();
-  await expect(page.locator("strong")).toBeVisible();
+  await expect(page.getByText("Настройка защиты")).toBeVisible();
 });
 
 test("HTML offers recovery even when the offline JS bundle is missing", async ({
   page,
   context,
 }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const removed = await page.evaluate(async () => {
     for (const name of await caches.keys()) {
@@ -222,7 +222,7 @@ for (const [code, label] of [
       test.setTimeout(50000);
       const app = await fixture(baseURL!);
       try {
-        await page.goto(app.origin);
+        await page.goto(app.origin + "/#demo");
         await page.waitForFunction(() => !!navigator.serviceWorker.controller);
         await expect(page.locator("strong")).toBeVisible();
         await page.addInitScript(() => {
@@ -269,7 +269,7 @@ test("late success stays restricted, manual recovery, revocation on reconnect an
   const app = await fixture(baseURL!);
   try {
     app.set("slow", 4800, true);
-    await page.goto(app.origin);
+    await page.goto(app.origin + "/#demo");
     await expect(page.locator(".connection")).toContainText("Подключение");
     await expect(page.locator(".notice")).toContainText("Ограниченный режим", {
       timeout: 7500,
@@ -305,7 +305,7 @@ test("pending logout survives restart and cannot be bypassed by focus or online"
   page,
   context,
 }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await expect(page.locator("strong")).toBeVisible();
   await context.setOffline(true);

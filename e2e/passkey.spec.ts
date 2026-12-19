@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 test("platform PRF can unlock locally offline and registration can be removed", async ({
   page,
   context,
+  baseURL,
 }) => {
   const client = await context.newCDPSession(page);
   await client.send("WebAuthn.enable");
@@ -20,9 +21,10 @@ test("platform PRF can unlock locally offline and registration can be removed", 
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   const phrase = "Synthetic vault proof 101";
-  await page.goto("http://localhost:4173/");
+  const origin = new URL(baseURL!);
+  origin.hostname = "localhost";
+  await page.goto(origin.href);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await click("Личное хранилище");
   await click("Создать");
   await page.getByLabel("Мастер-фраза").fill(phrase);
   await page.getByLabel("Повторите фразу").fill(phrase);
@@ -35,7 +37,7 @@ test("platform PRF can unlock locally offline and registration can be removed", 
   await expect(page.getByText("Отключить ключ устройства")).toBeVisible();
   await context.setOffline(true);
   await click("Открыть ключом устройства");
-  await expect(page.getByText("Обзор · Конфиденциальность")).toBeVisible();
+  await expect(page.getByText("Главная · Конфиденциальность")).toBeVisible();
   await click("Ещё");
   await click("Безопасность");
   await click("Отключить ключ устройства");

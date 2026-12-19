@@ -15,9 +15,9 @@ import {
   ArrowLeft,
   RefreshCw,
   LayoutDashboard,
-  ArrowLeftRight,
+  Target,
   WalletCards,
-  CalendarDays,
+  ChartCandlestick,
   Menu,
 } from "lucide-react";
 import {
@@ -49,7 +49,7 @@ type Props = {
   online: boolean;
   hidden: boolean;
   hide: (v: boolean) => void;
-  back: () => void;
+
   about: ReactNode;
   exit: ReactNode;
 };
@@ -79,7 +79,7 @@ function Secret({
 }
 const lock = () => personalVault.lock();
 const stamp = (time: number) => (time ? moscow(time) : "Ещё не было");
-export function Personal({ online, hidden, hide, back, about, exit }: Props) {
+export function Personal({ online, hidden, hide, about, exit }: Props) {
   const [reg, setReg] = useState<Awaited<ReturnType<typeof registration>>>();
   const [prf, support] = useState(false);
   useEffect(() => {
@@ -101,9 +101,9 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   const [rejected, rejectSave] = useState(false);
   const [syncError, fail] = useState(false);
   const [code, setCode] = useState("");
-  const tabs = ["Обзор", "Операции", "Счета", "Долги", "Ещё"];
-  const [parent, setParent] = useState("Обзор");
-  const [section, go] = useState("Обзор");
+  const tabs = ["Главная", "Финансы", "Цели", "Рынки", "Ещё"];
+  const [parent, setParent] = useState("Главная");
+  const [section, go] = useState("Главная");
   const [mode, setMode] = useState("local");
   const [recovery, useCode] = useState(false);
   const mutex = useRef(false);
@@ -430,7 +430,11 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   }, [movementPreset]);
   function navigate(page: string, movement?: "income" | "expense") {
     setParent(
-      tabs.includes(page) ? "Обзор" : tabs.includes(section) ? section : parent,
+      tabs.includes(page)
+        ? "Главная"
+        : tabs.includes(section)
+          ? section
+          : parent,
     );
     setQuick(movement);
     setCode("");
@@ -467,19 +471,13 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   );
   const title = (
     <header className="row">
-      {!live ? (
-        <button onClick={back} aria-label="К демоверсии">
+      {live && section !== "Главная" && (
+        <button
+          aria-label={"Назад · " + parent}
+          onClick={() => navigate(parent)}
+        >
           <ArrowLeft />
         </button>
-      ) : (
-        section !== "Обзор" && (
-          <button
-            aria-label={"Назад · " + parent}
-            onClick={() => navigate(parent)}
-          >
-            <ArrowLeft />
-          </button>
-        )
       )}
       <div>
         <h1>
@@ -510,7 +508,7 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
                 ? "Хранилище заблокировано"
                 : db.legacy
                   ? "Перенос журнала"
-                  : "Личное хранилище"}
+                  : "Настройка защиты"}
             </h2>
             <p>
               Локальная защита независима от входа на сервер. Используйте
@@ -939,11 +937,6 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       </fieldset>
       {section === "Ещё" && (
         <>
-          <article>
-            <button className="link" onClick={back}>
-              Заблокировать и открыть демо
-            </button>
-          </article>
           {exit}
           {about}
         </>
@@ -952,9 +945,9 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         {tabs.map((p, i) => {
           const Icon = [
             LayoutDashboard,
-            ArrowLeftRight,
             WalletCards,
-            CalendarDays,
+            Target,
+            ChartCandlestick,
             Menu,
           ][i];
           return (

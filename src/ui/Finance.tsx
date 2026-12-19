@@ -347,27 +347,46 @@ export function Finance({
       </div>
     </div>
   );
-  if (section === "Ещё") {
-    const groups = [
-      {
-        title: "Мои финансы",
-        rows: [
-          ["Цели", Target],
-          ["Бюджет", Wallet],
-          ["Активы", Landmark],
-          ["Аналитика", ChartPie],
-          ["Прогноз", CalendarDays],
-        ],
-      },
-      {
-        title: "Данные и доступ",
-        rows: [
-          ["Синхронизация", RefreshCw],
-          ["Копии", Files],
-          ["Безопасность", ShieldCheck],
-        ],
-      },
-    ] as const;
+  if (section === "Рынки" || section === "Бизнес")
+    return (
+      <article>
+        <h2>{section}</h2>
+        <p>Раздел в разработке</p>
+      </article>
+    );
+  if (section === "Ещё" || section === "Финансы") {
+    const groups =
+      section === "Финансы"
+        ? ([
+            {
+              title: "Мои финансы",
+              rows: [
+                ["Операции", History],
+                ["Счета", Wallet],
+                ["Долги", CalendarDays],
+                ["Активы", Landmark],
+                ["Бюджет", ChartPie],
+              ],
+            },
+          ] as const)
+        : ([
+            {
+              title: "Планирование",
+              rows: [
+                ["Бизнес", Landmark],
+                ["Аналитика", ChartPie],
+                ["Прогноз", CalendarDays],
+              ],
+            },
+            {
+              title: "Данные и доступ",
+              rows: [
+                ["Синхронизация", RefreshCw],
+                ["Копии", Files],
+                ["Безопасность", ShieldCheck],
+              ],
+            },
+          ] as const);
     return (
       <div className="personal-menu">
         {groups.map((group) => (

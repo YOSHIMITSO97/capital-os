@@ -7,7 +7,6 @@ const button = (page: Page, name: string) =>
 async function enter(p: Page, origin = "/") {
   await p.goto(origin);
   await p.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await button(p, "Личное хранилище").click();
 }
 async function create(p: Page, legacy = false, origin = "/") {
   await enter(p, origin);
@@ -17,7 +16,7 @@ async function create(p: Page, legacy = false, origin = "/") {
   const code = await p.locator(".recovery code").innerText();
   await p.getByLabel("Я сохранил").check();
   await button(p, "Создать хранилище").click();
-  await expect(p.getByText("Обзор · Конфиденциальность")).toBeVisible();
+  await expect(p.getByText("Главная · Конфиденциальность")).toBeVisible();
   await p.getByLabel("Показать суммы").click();
   return code;
 }
@@ -50,17 +49,19 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   test.setTimeout(80000);
   await page.setViewportSize({ width: 320, height: 780 });
   const code = await create(page);
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await button(page, "Добавить счёт").click();
   await page.getByLabel("Название").fill("SyntheticAlpha");
   await page.getByLabel("Начальный остаток").fill("1200,01");
   await button(page, "Сохранить").click();
   await expect(page.getByText("SyntheticAlpha")).toBeVisible();
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Операции").click();
   await button(page, "Добавить операцию").click();
   await page.getByLabel("Списание").fill("100,02");
   await button(page, "Сохранить").click();
-  await button(page, "Обзор").click();
+  await button(page, "Главная").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
@@ -70,6 +71,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
     expect(storage.includes(secret)).toBeFalsy();
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator("body")).not.toContainText("₽");
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await expect(page.locator("body")).not.toContainText("SyntheticAlpha");
   await page.getByLabel("Показать суммы").click();
@@ -108,7 +110,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
 test("PR4 atomic upgrade converts both generations and blocks downgrade", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/icon-192.png");
   await page.evaluate(async () => {
     await new Promise<void>((resolve) => {
       const r = indexedDB.open("capital-personal", 2);
@@ -211,7 +213,7 @@ test("rekey and recover a previous generation without replacing a newer local le
   await clean.locator("input[type=file]").setInputFiles(path);
   await clean.getByLabel("Мастер-фраза").fill(phrase);
   await button(clean, "Проверить копию").click();
-  await expect(clean.getByText("Обзор · Конфиденциальность")).toBeVisible();
+  await expect(clean.getByText("Главная · Конфиденциальность")).toBeVisible();
   await clean.close();
 });
 
@@ -219,6 +221,7 @@ test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
   page,
 }) => {
   await create(page);
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await button(page, "Добавить счёт").click();
   await page.getByLabel("Название").fill("NotCommitted");
@@ -241,6 +244,7 @@ test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
   await expect(page.locator("strong")).toHaveText("0 ₽");
   await expect(page.locator("body")).not.toContainText("NotCommitted");
   await page.clock.install();
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await page.clock.fastForward(301000);
   await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
@@ -385,11 +389,12 @@ test("warm return keeps period, search, draft and scroll behind a neutral cover"
     await expect(page.locator(".connection")).toContainText("В сети");
     expect(await page.evaluate(() => scrollY)).toBe(y);
   };
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Операции").click();
   await page.getByLabel("Поиск").fill("Тест");
   await resume();
   await expect(page.getByLabel("Поиск")).toHaveValue("Тест");
-  await button(page, "Обзор").click();
+  await button(page, "Главная").click();
   await page.getByLabel("Предыдущий месяц").first().click();
   const month = page.getByLabel("Вернуться к текущему месяцу").first();
   const before = await month.innerText();
@@ -404,6 +409,7 @@ test("warm return keeps period, search, draft and scroll behind a neutral cover"
   await page.evaluate(() => scrollTo(0, 200));
   await resume();
   expect(await month.innerText()).toBe(before);
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Долги").click();
   await page
     .getByRole("button", { name: /^Добавить / })
@@ -428,6 +434,7 @@ test("dashboard shortcuts open the correct forms and privacy removes history", a
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await create(page);
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await button(page, "Добавить счёт").click();
   await page.getByLabel("Название").fill("Synthetic");
@@ -438,13 +445,13 @@ test("dashboard shortcuts open the correct forms and privacy removes history", a
     ["Доход", "Поступление"],
     ["Расход", "Списание"],
   ]) {
-    await button(page, "Обзор").click();
+    await button(page, "Главная").click();
     await button(page, kind).click();
     await expect(
       page.getByLabel(label, { exact: false }).first(),
     ).toBeVisible();
   }
-  await button(page, "Обзор").click();
+  await button(page, "Главная").click();
   await page.locator(".windows button").last().click();
   await expect(page.locator(".windows button").last()).toHaveAttribute(
     "aria-pressed",
@@ -466,13 +473,13 @@ test("first expense continues after account creation and nested navigation stays
   await page.getByLabel("Списание").fill("20");
   await button(page, "Сохранить").click();
   await expect(page.locator("form")).toHaveCount(0);
-  await button(page, "Обзор").click();
+  await button(page, "Главная").click();
   await expect(page.locator(".plot strong")).toHaveText("80 ₽");
   await button(page, "Ещё").click();
   await button(page, "Аналитика").click();
   await button(page, "Назад · Ещё").click();
   await expect(button(page, "Безопасность")).toBeVisible();
-  await button(page, "Назад · Обзор").click();
+  await button(page, "Назад · Главная").click();
   await expect(page.locator(".plot strong")).toHaveText("80 ₽");
 });
 test("financial summaries reconcile with first expense and respect privacy", async ({
@@ -489,8 +496,10 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await click("Сохранить");
   await expect(page.locator("form")).toHaveCount(0);
   const total = page.locator(".finance-summary b");
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Счета");
   await expect(total).toHaveText("79,95 ₽");
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Долги");
   await expect(total).toHaveText("0 ₽");
   await click("Ещё");
@@ -565,6 +574,7 @@ test("debt calculator shows extra allocation, future cash gap and hides private 
   await page.setViewportSize({ width: 320, height: 780 });
   await create(page);
   const click = async (name: string) => button(page, name).click();
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Долги");
   await click("Добавить обязательство");
   await page.getByLabel("Кредитор").fill("Тестовый банк");
@@ -641,6 +651,7 @@ test("allocation protects reserve on mobile without writing", async ({
   await page.setViewportSize({ width: 320, height: 760 });
   await create(page);
   const click = async (name: string) => button(page, name).click();
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Счета");
   await click("Добавить счёт");
   await page.getByLabel("Название").fill("Кошелёк");
@@ -706,13 +717,13 @@ test("budget reconciles a partial expense without a second debit", async ({
   await page.getByLabel("Списание").fill("20");
   await click("Сохранить");
   await expect(page.locator("form")).toHaveCount(0);
-  await click("Обзор");
+  await click("Главная");
   await click("Расход");
   await page.getByLabel("Списание").fill("30");
   await page.locator('input[name="plan"]').check();
   await click("Сохранить");
   await expect(page.locator("form")).toHaveCount(0);
-  await click("Ещё");
+  await click("Финансы");
   await click("Бюджет");
   const remaining = page
     .getByText("Прогноз остатка")
@@ -737,4 +748,30 @@ test("stress shows shortfall, resets and hides money", async ({ page }) => {
   await expect(page.getByText("Дополнительно нужно · 0 ₽")).toBeVisible();
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator("body")).not.toContainText("₽");
+});
+
+test("one navigation and both forecast paths after unlock", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await create(page);
+  await expect(page.locator("nav")).toHaveCount(1);
+  await expect(page.locator("nav button")).toHaveText([
+    "Главная",
+    "Финансы",
+    "Цели",
+    "Рынки",
+    "Ещё",
+  ]);
+  await expect(page.getByText("Демо", { exact: true })).toHaveCount(0);
+  await expect(button(page, "Личное хранилище")).toHaveCount(0);
+  await page.getByText("Прогноз капитала →").click();
+  await expect(page.getByText("Финансовый стресс-тест")).toBeVisible();
+  await button(page, "Назад · Главная").click();
+  await button(page, "Ещё").click();
+  await button(page, "Прогноз").click();
+  await expect(page.getByText("Финансовый стресс-тест")).toBeVisible();
+  await button(page, "Заблокировать").click();
+  await expect(page.locator("nav")).toHaveCount(0);
+  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
 });

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 for (const width of [320, 390, 1280]) {
   test("dashboard " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/");
+    await page.goto("/#demo");
     await expect(page.locator("strong")).toHaveText("1 250 000 ₽");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -28,7 +28,7 @@ for (const width of [320, 390, 1280]) {
   });
 }
 test("offline reload", async ({ page, context }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });

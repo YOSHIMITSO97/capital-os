@@ -6,7 +6,7 @@ test("offline actions stay local to their origin and outside the app cache", asy
   page,
   context,
 }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const task = page.getByText("Оценить размер резерва");
   await task.click();
@@ -87,7 +87,7 @@ test("offline actions stay local to their origin and outside the app cache", asy
 test("hide immediately on pagehide, restore demo on pageshow", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await expect(page.locator("#root")).toBeHidden();
