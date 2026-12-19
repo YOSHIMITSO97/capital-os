@@ -379,6 +379,7 @@ export function forecast(
   start = today().slice(0, 7),
   once = 0,
   mode: "term" | "payment" | "original" = "term",
+  maxMonths = 600,
 ) {
   assert(amount(extra) && amount(once));
   const debts = input
@@ -412,7 +413,10 @@ export function forecast(
     d.balance -= paid - i;
     return paid;
   }
-  while (debts.some((d) => d.balance || d.accrued) && months < 600) {
+  while (
+    debts.some((d) => d.balance || d.accrued) &&
+    months < Math.min(maxMonths, 600)
+  ) {
     const month = monthAt(firstDate.slice(0, 7), months);
     const active = debts.filter((d) => first(d).slice(0, 7) <= month);
     const required = sum(

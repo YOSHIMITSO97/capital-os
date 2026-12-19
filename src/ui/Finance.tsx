@@ -1,7 +1,9 @@
+import { Plan } from "./Plan";
 import { CapitalTrend } from "./CapitalTrend";
 import { useMemo, useState, type FormEvent } from "react";
 import {
   ChartPie,
+  CalendarDays,
   Landmark,
   ShieldCheck,
   RefreshCw,
@@ -333,6 +335,7 @@ export function Finance({
           ["Бюджет", Wallet],
           ["Активы", Landmark],
           ["Аналитика", ChartPie],
+          ["Прогноз", CalendarDays],
         ],
       },
       {
@@ -376,6 +379,7 @@ export function Finance({
         </p>
       </article>
     );
+  if (section === "Прогноз") return <Plan journal={j} />;
   const suggestions = edit && (
     <datalist id="categories">
       {[
@@ -1304,6 +1308,9 @@ export function Finance({
       </div>
       <button className="link" onClick={() => navigate("Аналитика")}>
         Подробная аналитика →
+      </button>
+      <button className="link" onClick={() => navigate("Прогноз")}>
+        Прогноз капитала →
       </button>
     </>
   );

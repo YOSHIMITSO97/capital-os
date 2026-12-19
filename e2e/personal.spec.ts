@@ -511,3 +511,29 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await click("Скрыть суммы");
   await expect(page.locator("body")).not.toContainText("₽");
 });
+test("forecast compares monthly changes without writing journal and clears on hide", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  const before = await inspect(page);
+  await click("Ещё");
+  await click("Прогноз");
+  await click("3 мес.");
+  await page.getByLabel("Дополнительный доход, ₽").fill("100,05");
+  await page.getByLabel("Дополнительные расходы, ₽").fill("120");
+  await expect(page.locator(".finance-summary b")).toHaveText("-59,85 ₽");
+  await expect(page.getByText(/Первый дефицит/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Сбросить сценарий");
+  await expect(page.locator(".finance-summary b")).toHaveText("0 ₽");
+  await page.getByLabel("Дополнительный доход, ₽").fill("42");
+  await click("Скрыть суммы");
+  await expect(page.locator("body")).not.toContainText("₽");
+  await click("Показать суммы");
+  await expect(page.getByLabel("Дополнительный доход, ₽")).toHaveValue("");
+  expect(await inspect(page)).toBe(before);
+});
