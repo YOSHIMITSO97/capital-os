@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { unstable_dev } from "wrangler";
-import { chromium } from "@playwright/test";
+import { chromium, webkit } from "@playwright/test";
 
 const random = () => randomBytes(32).toString("hex");
 const paths = [
@@ -16,7 +16,7 @@ const paths = [
   "/registerSW.js",
   ...(await readdir("dist/assets")).map((n) => "/assets/" + n),
 ];
-async function start(t, vars) {
+async function start(t, vars, engine = chromium) {
   const server = await unstable_dev("scripts/local-worker.js", {
     config: "scripts/wrangler.local.jsonc",
     local: true,
@@ -35,7 +35,7 @@ async function start(t, vars) {
     },
   });
   t.after(() => server.stop());
-  const browser = await chromium.launch({
+  const browser = await engine.launch(engine === webkit ? {} : {
     args: ["--ignore-certificate-errors"],
     executablePath: process.env.CHROMIUM_PATH,
   });
@@ -712,10 +712,11 @@ test("immutable segments and atomic publication survive interrupted staging", as
   assert.deepEqual(await (await api.get(url)).json(), box);
 });
 
-test("trusted browser requires a fresh password and consumes the grant once", async (t) => {
+for (const engine of [chromium, webkit]) {
+  test(`${engine.name()} trusted browser requires a fresh password and consumes the grant once`, async (t) => {
   const password = random(),
     phrase = random();
-  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password });
+  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password }, engine);
   const p = await context.newPage();
   p.setDefaultTimeout(7000);
   p.on("dialog", (d) => d.accept());
@@ -778,3 +779,4 @@ test("trusted browser requires a fresh password and consumes the grant once", as
   await p.getByLabel("Мастер-фраза").waitFor();
   assert.equal(await p.locator(".plot strong").count(), 0);
 });
+}
