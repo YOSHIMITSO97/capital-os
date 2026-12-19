@@ -379,7 +379,7 @@ export function Finance({
               ],
             },
             {
-              title: "Данные и доступ",
+              title: "Настройки",
               rows: [
                 ["Синхронизация", RefreshCw],
                 ["Копии", Files],
