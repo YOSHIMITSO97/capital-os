@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { unstable_dev } from "wrangler";
-import { chromium } from "@playwright/test";
+import { chromium, webkit } from "@playwright/test";
 
 const random = () => randomBytes(32).toString("hex");
 const paths = [
@@ -16,7 +16,7 @@ const paths = [
   "/registerSW.js",
   ...(await readdir("dist/assets")).map((n) => "/assets/" + n),
 ];
-async function start(t, vars) {
+async function start(t, vars, engine = chromium) {
   const server = await unstable_dev("scripts/local-worker.js", {
     config: "scripts/wrangler.local.jsonc",
     local: true,
@@ -35,7 +35,7 @@ async function start(t, vars) {
     },
   });
   t.after(() => server.stop());
-  const browser = await chromium.launch({
+  const browser = await engine.launch(engine === webkit ? {} : {
     args: ["--ignore-certificate-errors"],
     executablePath: process.env.CHROMIUM_PATH,
   });
@@ -711,3 +711,72 @@ test("immutable segments and atomic publication survive interrupted staging", as
   );
   assert.deepEqual(await (await api.get(url)).json(), box);
 });
+
+for (const engine of [chromium, webkit]) {
+  test(`${engine.name()} trusted browser requires a fresh password and consumes the grant once`, async (t) => {
+  const password = random(),
+    phrase = random();
+  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password }, engine);
+  const p = await context.newPage();
+  p.setDefaultTimeout(7000);
+  p.on("dialog", (d) => d.accept());
+  const click = (name) => p.getByRole("button", { name, exact: true }).click();
+  const login = async () => {
+    await p.goto("/auth/login");
+    await p.getByLabel("Пароль владельца").fill(password);
+    await click("Войти");
+  };
+  await login();
+  await click("Создать");
+  await p.getByLabel("Мастер-фраза").fill(phrase);
+  await p.getByLabel("Повторите фразу").fill(phrase);
+  await p.getByLabel("Я сохранил").check();
+  await click("Создать хранилище");
+  await p.getByLabel("Показать суммы").click();
+  await click("Финансы");
+  await click("Счета");
+  await click("Добавить счёт");
+  await p.getByLabel("Название").fill("Synthetic");
+  await p.getByLabel("Начальный остаток").fill("845");
+  await click("Сохранить");
+  await p.getByText("Synthetic", { exact: true }).waitFor();
+  await p
+    .locator(".sync-chip")
+    .filter({ hasText: "Синхронизировано" })
+    .waitFor();
+  await click("Ещё");
+  await click("Безопасность");
+  await p.getByText("Вход одним паролем", { exact: true }).click();
+  await p.getByLabel("Пароль приложения").fill(password);
+  await click("Доверять этому устройству");
+  await p.getByText("Отключить вход одним паролем").waitFor();
+  await login();
+  await p.locator(".plot strong").first().waitFor();
+  assert.match(await p.locator(".plot strong").first().innerText(), /845/);
+  const id = (await context.cookies()).find(
+    (c) => c.name === "__Host-capital-device",
+  ).value;
+  assert.equal(
+    (
+      await context.request.post("/auth/device", {
+        headers: { Origin: baseURL, "X-Capital-Device": id },
+      })
+    ).status(),
+    204,
+  );
+  await click("Заблокировать");
+  await p.getByText("Войти по паролю приложения").waitFor();
+  await p.reload();
+  await p.getByLabel("Мастер-фраза").waitFor();
+  await p.getByLabel("Мастер-фраза").fill(phrase);
+  await click("Разблокировать");
+  await p.locator(".plot strong").first().waitFor();
+  await click("Ещё");
+  await click("Безопасность");
+  await click("Отключить вход одним паролем");
+  await p.getByText("Вход одним паролем", { exact: true }).waitFor();
+  await login();
+  await p.getByLabel("Мастер-фраза").waitFor();
+  assert.equal(await p.locator(".plot strong").count(), 0);
+});
+}
