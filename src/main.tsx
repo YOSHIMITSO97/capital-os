@@ -1,3 +1,4 @@
+import "./ui/style.css";
 import { Personal } from "./ui/Personal";
 import { personalVault } from "./storage/vault";
 import { moscow } from "./core/time";
@@ -14,8 +15,8 @@ import {
   Menu,
   Eye,
   EyeOff,
-  ArrowDownLeft,
-  ArrowUpRight,
+  Plus,
+  Minus,
   Brain,
   ChevronRight,
   Check,
@@ -23,7 +24,7 @@ import {
 import { cashFlow, netWorth } from "./core/finance";
 import { demo as d } from "./ui/demo";
 import { read, save } from "./storage/actions";
-import "./ui/style.css";
+import "./ui/identity.css";
 
 declare const __BUILD__: { version: string; sha: string; date: string };
 const build = __BUILD__;
@@ -191,7 +192,9 @@ function App() {
     useSession();
   const [page, go] = useState("Главная");
   const [range, set] = useState(12);
-  const [personal, choose] = useState(false);
+  const [personal, choose] = useState(
+    () => localStorage.getItem("personal-initialized") === "1",
+  );
   const epoch = useSyncExternalStore(
     personalVault.subscribe,
     personalVault.epoch,
@@ -310,7 +313,7 @@ function App() {
               {[d.income, d.expenses].map((n, i) => (
                 <article key={i}>
                   <small>
-                    {i ? <ArrowUpRight /> : <ArrowDownLeft />}
+                    {i ? <Minus /> : <Plus />}
                     {i ? "Расходы" : "Доходы"}
                   </small>
                   <b>{money(n)}</b>

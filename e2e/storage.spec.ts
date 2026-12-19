@@ -48,7 +48,7 @@ test("offline actions stay local to their origin and outside the app cache", asy
   expect(data.paths).toContain("/index.html");
   for (const path of data.paths)
     expect(path).toMatch(
-      /^\/(index\.html|registerSW\.js|manifest\.webmanifest|icon-\d+\.png|assets\/[\w.-]+\.(css|js))$/,
+      /^\/(index\.html|registerSW\.js|manifest\.webmanifest|icon-\d+\.png|assets\/[\w.-]+\.(css|js|woff2))$/,
     );
   expect(data.local).toBe(0);
   expect(data.session).toBe(0);

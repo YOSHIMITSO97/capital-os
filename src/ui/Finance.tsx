@@ -1,5 +1,24 @@
+import { Month } from "./Month";
+import { compareAllocation, runway } from "../core/allocation";
+import { savingPath } from "../core/targets";
+import { plan, debtImpact } from "../core/plan";
+import { Plan } from "./Plan";
+import { CapitalTrend } from "./CapitalTrend";
 import { useMemo, useState, type FormEvent } from "react";
-import { ChevronRight, Plus, ArrowUpRight, ArrowDownLeft } from "lucide-react";
+import {
+  ChartPie,
+  CalendarDays,
+  Landmark,
+  ShieldCheck,
+  RefreshCw,
+  Files,
+  Wallet,
+  ChevronRight,
+  Plus,
+  Minus,
+  History,
+  Target,
+} from "lucide-react";
 import {
   sum,
   types,
@@ -17,7 +36,8 @@ import { today, dateLabel, monthAt } from "../core/time";
 type Props = {
   journal: Journal;
   section: string;
-  navigate: (s: string) => void;
+  navigate: (s: string, movement?: "income" | "expense") => void;
+  quick?: "income" | "expense";
   hidden: boolean;
   save: (journal: Journal, done: () => void) => void;
 };
@@ -109,14 +129,16 @@ function options(
 
 export function Finance({
   journal: j,
+  quick,
   section,
   navigate,
   hidden,
   save,
 }: Props) {
   const [month, select] = useState(today().slice(0, 7));
-  const [edit, change] = useState("");
-  const [type, choose] = useState<Movement>("expense");
+  const [pending, resume] = useState(section === "Счета" ? quick : undefined);
+  const [edit, change] = useState(quick ? "new" : "");
+  const [type, choose] = useState<Movement>(quick ?? "expense");
   const [text, search] = useState("");
   const [account, filter] = useState("");
   const [error, warn] = useState("");
@@ -151,8 +173,16 @@ export function Finance({
         : [],
     [j, report, section, text, past, account],
   );
-  const showTrends =
-    !hidden && !edit && (section === "Обзор" || section === "Аналитика");
+  const asOf = today();
+  const outlook = useMemo(() => {
+    if (!calculator || hidden || section !== "Долги") return null;
+    try {
+      return plan(j, 12, asOf);
+    } catch {
+      return null;
+    }
+  }, [calculator, hidden, section, j, asOf]);
+  const showTrends = !hidden && !edit && section === "Аналитика";
   const data = useMemo(
     () =>
       !showTrends
@@ -252,6 +282,14 @@ export function Finance({
           void: false,
         };
         if (op) {
+          if (
+            op.planId &&
+            !event.plan &&
+            op.kind === event.kind &&
+            op.from === event.from &&
+            op.date.slice(0, 7) === event.date.slice(0, 7)
+          )
+            event.planId = op.planId;
           next.history.push(op);
           next.ops[next.ops.findIndex((x) => x.id === edit)] = event;
         } else next.ops.push(event);
@@ -271,7 +309,7 @@ export function Finance({
           .filter((x) => x.month !== month || x.category !== category)
           .concat({ month, category, amount: val("limit") });
       }
-      save(next, () => start(""));
+      save(next, () => (pending ? navigate("Операции", pending) : start("")));
     } catch (e) {
       warn(e instanceof Error ? e.message : "Не удалось сохранить");
     }
@@ -301,6 +339,7 @@ export function Finance({
         <button
           type="button"
           aria-label="Следующий месяц"
+          disabled={section === "Аналитика" && month >= current.slice(0, 7)}
           onClick={() => select(monthAt(month, 1))}
         >
           ›
@@ -308,30 +347,48 @@ export function Finance({
       </div>
     </div>
   );
-  const menu = [
-    "Бюджет",
-    "Активы",
-    "Цели",
-    "Аналитика",
-    "Синхронизация",
-    "Копии",
-    "Безопасность",
-  ];
-  if (section === "Ещё")
+  if (section === "Ещё") {
+    const groups = [
+      {
+        title: "Мои финансы",
+        rows: [
+          ["Цели", Target],
+          ["Бюджет", Wallet],
+          ["Активы", Landmark],
+          ["Аналитика", ChartPie],
+          ["Прогноз", CalendarDays],
+        ],
+      },
+      {
+        title: "Данные и доступ",
+        rows: [
+          ["Синхронизация", RefreshCw],
+          ["Копии", Files],
+          ["Безопасность", ShieldCheck],
+        ],
+      },
+    ] as const;
     return (
-      <article>
-        {menu.map((name) => (
-          <button
-            key={name}
-            className="row link"
-            onClick={() => navigate(name)}
-          >
-            {name}
-            <ChevronRight />
-          </button>
+      <div className="personal-menu">
+        {groups.map((group) => (
+          <article key={group.title}>
+            <h2>{group.title}</h2>
+            {group.rows.map(([name, Icon]) => (
+              <button
+                key={name}
+                className="row link"
+                onClick={() => navigate(name)}
+              >
+                <Icon size={20} />
+                {name}
+                <ChevronRight size={18} />
+              </button>
+            ))}
+          </article>
         ))}
-      </article>
+      </div>
     );
+  }
   if (hidden)
     return (
       <article className="hero">
@@ -343,6 +400,7 @@ export function Finance({
         </p>
       </article>
     );
+  if (section === "Прогноз") return <Plan journal={j} />;
   const suggestions = edit && (
     <datalist id="categories">
       {[
@@ -380,8 +438,21 @@ export function Finance({
                   ? "Лимит"
                   : "Операция"}
           </h2>
-          <button onClick={() => start("")}>Отмена</button>
+          <button
+            onClick={() => {
+              resume(undefined);
+              start("");
+            }}
+          >
+            Отмена
+          </button>
         </div>
+        {pending && (
+          <p>
+            Сначала добавьте счёт. После сохранения откроется форма{" "}
+            {pending === "income" ? "дохода" : "расхода"}.
+          </p>
+        )}
         <form
           method="post"
           onSubmit={submit}
@@ -556,8 +627,14 @@ export function Finance({
         </form>
       </article>
     );
+  const goalItems =
+    section === "Цели" ? project(j, asOf.slice(0, 7), asOf).items : items;
   const goals = j.goals.map((g) => {
-    const { saved, pace, status, months, first } = goalProgress(g, items);
+    const { saved, pace, status, months, first } = goalProgress(
+      g,
+      goalItems,
+      asOf,
+    );
     return (
       <article key={g.id}>
         <div className="row">
@@ -567,6 +644,7 @@ export function Finance({
         <p>
           {money(saved)} из {money(g.target)} · {pct(saved, g.target)}
         </p>
+        {metric("Осталось накопить", Math.max(0, g.target - saved))}
         <progress max={g.target} value={Math.min(g.target, saved)} />
         <small>
           {status} · до {dateLabel(g.due)}
@@ -578,6 +656,9 @@ export function Finance({
             </>
           )}
         </small>
+        {saved < g.target && (
+          <GoalCheck goal={g} items={goalItems} asOf={asOf} />
+        )}
         {first && (
           <details>
             <summary>График накоплений</summary>
@@ -648,75 +729,193 @@ export function Finance({
       try {
         const monthly = parseMoney(extra || "0"),
           single = parseMoney(once || "0");
-        const base = forecast(debts, 0, "rate", undefined, 0, "original");
+        if (!outlook) return <p role="alert">Проверьте суммы в плане.</p>;
+        const { debts, first } = outlook;
+        const base = forecast(debts, 0, "rate", first, 0, "original");
         const rows = [
-          { name: "Исходный график", f: base },
+          { name: "Исходный график", f: base, method: null },
           ...(["rate", "small"] as const).flatMap((method) =>
             (["term", "payment"] as const).map((mode) => ({
+              method,
               name:
                 (method === "rate" ? "Лавина" : "Снежный ком") +
                 " · " +
                 (mode === "term" ? "сократить срок" : "снизить платёж"),
-              f: forecast(debts, monthly, method, undefined, single, mode),
+              f: forecast(debts, monthly, method, first, single, mode),
             })),
           ),
         ];
+        const best = Math.min(
+          ...rows.filter((r) => r.f.finished).map((r) => r.f.cost),
+        );
         const max = Math.max(1, ...rows.map(({ f }) => f.cost));
         return (
           <>
-            <h3>Переплата по процентам</h3>
-            {rows.map(({ name, f }) => (
-              <details key={name}>
-                <summary>
-                  {name}
-                  <br />
-                  {f.finished
-                    ? money(f.cost) + " · " + f.months + " мес."
-                    : "Не погашено за 600 месяцев"}
-                  <progress
-                    aria-label={name}
-                    style={{ width: "100%" }}
-                    value={f.cost}
-                    max={max}
-                  />
-                </summary>
-                {f.finished && f.months > 0 && (
-                  <>
-                    {metric("Первый платёж", dateLabel(f.firstDate))}
-                    {metric("Последний платёж", dateLabel(f.lastDate))}
-                    {metric("Месяцев", String(f.months))}
-                    {metric("Всего выплат", f.total)}
-                    {base.finished &&
-                      metric(
-                        "Сокращение срока, мес.",
-                        String(base.months - f.months),
-                      )}
-                    <p>Порядок погашения</p>
-                    {f.closed.map((x, i) => (
-                      <p key={i}>
-                        {dateLabel(x.slice(0, 10))} · {x.slice(11)}
-                      </p>
-                    ))}
-                  </>
-                )}
-                {metric(
-                  f.finished ? "Будущие проценты" : "Проценты за 600 месяцев",
-                  f.cost,
-                )}
-                {base.finished &&
-                  f.finished &&
-                  metric("Экономия к базовой стратегии", base.cost - f.cost)}
-                <details>
-                  <summary>Платежи и остатки</summary>
-                  {f.schedule.map((s) =>
-                    metric(
-                      period(s.month),
-                      money(s.paid) + " / " + money(s.debt),
-                    ),
+            <h3>Сравнение стратегий</h3>
+            <small>
+              С {period(first)} · полные месяцы. Текущий месяц пропущен.
+              Ближайшие платежи без будущей даты перенесены на первое число
+              следующего месяца.
+            </small>
+            {outlook.missing && (
+              <p role="alert">
+                Есть долг без обязательного платежа. Проверьте график.
+              </p>
+            )}
+            {outlook.empty && (
+              <p>
+                Плановых доходов и расходов на год нет. Расчёт доступных денег
+                учитывает только платежи по долгам.
+              </p>
+            )}
+            {Number.isFinite(best) && (
+              <p>
+                Минимум процентов среди завершённых графиков · {money(best)}
+              </p>
+            )}
+            {rows.map(({ name, f, method }) => {
+              const impact = debtImpact(outlook, f.schedule);
+              const allocations = f.schedule.filter(
+                (s) => s.extraPayments.length,
+              );
+              return (
+                <details key={name}>
+                  <summary>
+                    {name}
+                    {f.finished && f.cost === best
+                      ? " · минимум процентов"
+                      : ""}
+                    <br />
+                    {f.finished
+                      ? money(f.cost) + " · до " + dateLabel(f.lastDate)
+                      : "Не погашено за 600 месяцев"}
+                    <progress
+                      aria-label={name}
+                      style={{ width: "100%" }}
+                      value={f.cost}
+                      max={max}
+                    />
+                  </summary>
+                  {base.finished &&
+                    f.finished &&
+                    metric("Экономия на процентах", base.cost - f.cost)}
+                  {method && (
+                    <details>
+                      <summary>Приоритеты по текущим остаткам</summary>
+                      <small>
+                        Ориентир на сегодня. После обязательных платежей порядок
+                        пересчитывается среди кредитов, по которым уже начались
+                        выплаты.
+                      </small>
+                      {debts
+                        .filter((d) => d.balance || d.accrued)
+                        .sort((a, b) =>
+                          method === "rate"
+                            ? b.rate - a.rate
+                            : a.balance - b.balance,
+                        )
+                        .map((d, i) =>
+                          metric(
+                            i + 1 + ". " + d.name,
+                            money(d.balance) + " · " + decimal(d.rate) + "%",
+                          ),
+                        )}
+                    </details>
                   )}
+                  {f !== base &&
+                    (allocations.length ? (
+                      <>
+                        <h3>Куда направить доплату</h3>
+                        <small>
+                          После обязательных платежей. Включено
+                          перераспределение свободного остатка.
+                        </small>
+                        {allocations[0].extraPayments.map((p, i) =>
+                          metric(
+                            i +
+                              1 +
+                              ". " +
+                              p.name +
+                              " · " +
+                              period(allocations[0].month),
+                            p.amount,
+                          ),
+                        )}
+                      </>
+                    ) : (
+                      <p>Доплаты не потребовались или не заданы.</p>
+                    ))}
+                  <h3>Прогноз на {period(impact.end.month)}</h3>
+                  {metric("Чистый капитал", impact.end.wealth)}
+                  {f !== base &&
+                    metric("Разница с базовым прогнозом", impact.end.gain)}
+                  {metric("Доступные деньги", impact.end.liquid)}
+                  {impact.gap && (
+                    <p role="alert">
+                      Первый дефицит на конец месяца ·{" "}
+                      {period(impact.gap.month)} · не хватает{" "}
+                      {money(-impact.gap.liquid)}. График предполагает полную
+                      оплату даже при дефиците.
+                    </p>
+                  )}
+                  {f !== base && (
+                    <details>
+                      <summary>
+                        Изменение свободного потока за 12 месяцев
+                      </summary>
+                      <small>
+                        Плюс означает меньший платёж относительно исходного
+                        графика, минус — дополнительные затраты.
+                      </small>
+                      {impact.months.map((m) =>
+                        metric(period(m.month), m.freed),
+                      )}
+                    </details>
+                  )}
+                  {f.finished && f.months > 0 && (
+                    <>
+                      {metric("Первый платёж", dateLabel(f.firstDate))}
+                      {metric("Последний платёж", dateLabel(f.lastDate))}
+                      {metric("Месяцев", String(f.months))}
+                      {metric("Всего выплат", f.total)}
+                      {base.finished &&
+                        metric(
+                          "Сокращение срока, мес.",
+                          String(base.months - f.months),
+                        )}
+                      <p>Порядок погашения</p>
+                      {f.closed.map((x, i) => (
+                        <p key={i}>
+                          {dateLabel(x.slice(0, 10))} · {x.slice(11)}
+                        </p>
+                      ))}
+                    </>
+                  )}
+                  {metric(
+                    f.finished ? "Будущие проценты" : "Проценты за 600 месяцев",
+                    f.cost,
+                  )}
+
+                  <details>
+                    <summary>Платежи и остатки долга</summary>
+                    {f.schedule.map((s) => (
+                      <div key={s.month}>
+                        {metric(
+                          period(s.month),
+                          money(s.paid) + " / " + money(s.debt),
+                        )}
+                        {s.extraPayments.map((p) => (
+                          <small key={p.key}>
+                            Доплата · {p.name} · {money(p.amount)}
+                            <br />
+                          </small>
+                        ))}
+                      </div>
+                    ))}
+                  </details>
                 </details>
-              </details>
-            ))}
+              );
+            })}
           </>
         );
       } catch {
@@ -758,10 +957,156 @@ export function Finance({
       </article>
     );
   }
+  function summary(label: string, value: string, detail: string) {
+    return (
+      <article className="finance-summary">
+        <span>{label}</span>
+        <b>{value}</b>
+        <span>{detail}</span>
+      </article>
+    );
+  }
+  if (section === "Аналитика") {
+    const selected = data[data.length - 1],
+      prev = data[data.length - 2];
+    const known = (m: string) => j.items.some((p) => p.date.slice(0, 7) <= m);
+    const change = (x: number, y: number) => {
+      const d = delta(x, y);
+      return typeof d === "number" ? (d > 0 ? "+" : "") + money(d) : d;
+    };
+    const categories = [...selected.breakdown].sort((a, b) => b[1] - a[1]);
+    return (
+      <>
+        {filterMonth}
+        {!known(month) ? (
+          <article>Нет данных за этот месяц</article>
+        ) : (
+          <>
+            {summary(
+              "Свободный денежный поток",
+              money(selected.free),
+              known(prev.m)
+                ? change(selected.free, prev.free) + " к " + period(prev.m)
+                : "Нет данных за предыдущий месяц",
+            )}
+            <article>
+              <h2>Сравнение месяцев</h2>
+              <div className="comparison">
+                <small>Показатель</small>
+                <small>{period(prev.m)}</small>
+                <small>{period(month)}</small>
+                {(
+                  [
+                    ["Доходы", "income"],
+                    ["Расходы", "expenses"],
+                    ["Погашено по основному долгу", "principal"],
+                    ["Свободный поток", "free"],
+                    ["Чистый поток", "flow"],
+                  ] as const
+                ).map(([label, key]) => (
+                  <div className="compare-row" key={key}>
+                    <span>{label}</span>
+                    <span>{known(prev.m) ? money(prev[key]) : "—"}</span>
+                    <b>{money(selected[key])}</b>
+                  </div>
+                ))}
+              </div>
+              <small>
+                Свободный поток равен доходам за вычетом расходов и погашенной
+                части основного долга. Текущий месяц может быть неполным.
+              </small>
+            </article>
+            <article>
+              <h2>Расходы по категориям</h2>
+              {categories.length ? (
+                categories.map(([name, total]) =>
+                  metric(name || "Без категории", total),
+                )
+              ) : (
+                <p>Расходов нет</p>
+              )}
+            </article>
+          </>
+        )}
+        <article>
+          <h2>Динамика</h2>
+          <div className="chips">
+            {[3, 6, 12].map((n) => (
+              <button
+                key={n}
+                aria-pressed={range === n}
+                onClick={() => zoom(n)}
+              >
+                {n}М
+              </button>
+            ))}
+          </div>
+          {data
+            .slice()
+            .reverse()
+            .map((s) =>
+              !known(s.m) ? (
+                <p key={s.m}>{period(s.m)} · Нет данных</p>
+              ) : (
+                <details key={s.m}>
+                  <summary>
+                    {period(s.m)} · {money(s.wealth)}
+                  </summary>
+                  {metric("Доходы", s.income)}
+                  {metric("Расходы", s.expenses)}
+                  {metric("Основной долг погашен", s.principal)}
+                  {metric("Свободный поток", s.free)}
+                  {metric("Долг", s.debt)}
+                </details>
+              ),
+            )}
+        </article>
+        <article>
+          <h2>Структура капитала · {period(month)}</h2>
+          {!selected.list.length && <p>Нет записей на эту дату</p>}
+          {selected.list.map((p) =>
+            metric(kinds[p.kind] + " · " + p.name, p.balance + p.accrued),
+          )}
+        </article>
+      </>
+    );
+  }
+  const outstanding = debts.filter((d) => d.balance || d.accrued);
+  const nearest = outstanding
+    .filter((d) => d.due)
+    .sort((a, b) => a.due.localeCompare(b.due))[0];
+  const progress = j.goals.map((g) => ({
+    ...goalProgress(g, goalItems, asOf),
+    due: g.due,
+    name: g.name,
+  }));
+  const active = progress
+    .filter((g) => g.first)
+    .sort((a, b) => a.due.localeCompare(b.due));
+  const overdue = progress.filter((g) => g.status === "Срок прошёл").length;
   if (category)
     return (
       <>
-        <h2>{section}</h2>
+        {category === "account"
+          ? summary(
+              "Всего на счетах",
+              money(sum(accounts.map((p) => p.balance))),
+              "Доступно сразу · " + money(report.liquid),
+            )
+          : category === "debt"
+            ? summary(
+                "Всего долгов",
+                money(report.debt),
+                "Платёж в месяц · " + money(report.monthly),
+              )
+            : summary(
+                "Прочие активы",
+                money(sum(assets.map((p) => p.balance))),
+                "По текущей оценке",
+              )}
+        {list.some((p) => p.kind === category && p.archived) && (
+          <small>Остатки архивных записей включены в итог.</small>
+        )}
         {add("Добавить " + kinds[category].toLowerCase())}
         {category === "debt" && (
           <article>
@@ -776,8 +1121,20 @@ export function Finance({
             <small>
               Обязательства — основной долг и начисленные непогашенные проценты.
             </small>
-            {metric("Всего долгов", report.debt)}
-            {metric("Платёж в месяц", report.monthly)}
+            {nearest &&
+              metric(
+                (nearest.due < current
+                  ? "Проверьте дату платежа"
+                  : "Ближайший платёж") +
+                  " · " +
+                  dateLabel(nearest.due),
+                nearest.name,
+              )}
+            {outstanding.some((d) => !d.due) && (
+              <p>
+                Без даты платежа · {outstanding.filter((d) => !d.due).length}
+              </p>
+            )}
             <h2>Календарь</h2>
             {!debts.some((d) => d.due && (d.balance || d.accrued)) && (
               <p>Нет запланированных платежей</p>
@@ -845,7 +1202,25 @@ export function Finance({
   if (section === "Цели")
     return (
       <>
+        {summary(
+          "Достигнуто целей",
+          progress.filter((g) => g.status === "Достигнута").length +
+            " из " +
+            progress.length,
+          "В работе · " + active.length + "   /   Срок прошёл · " + overdue,
+        )}
+        {active.length > 0 && (
+          <article>
+            {metric("Ближайший срок", dateLabel(active[0].due))}
+            {metric("Взнос по этой цели в месяц", active[0].pace)}
+            <small>{active[0].name}</small>
+          </article>
+        )}
+        {!goals.length && (
+          <p>Задайте сумму и срок, чтобы рассчитать ежемесячный взнос.</p>
+        )}
         {add("Добавить цель")}
+        <Allocation journal={j} asOf={asOf} />
         {goals}
       </>
     );
@@ -940,8 +1315,18 @@ export function Finance({
       <>
         {filterMonth}
         {add("Задать лимит")}
+        {month === asOf.slice(0, 7) && <Month j={j} asOf={asOf} save={save} />}
         <article>
           {metric("План доходов", report.plannedIncome)}
+          {metric("Доходы по факту", report.income)}
+          {metric(
+            "Доходы сверх плана (+) или ниже (−)",
+            delta(report.income, report.plannedIncome),
+          )}
+          {metric(
+            "Расходы сверх плана (+) или ниже (−)",
+            delta(report.expenses, report.plannedExpense),
+          )}
           {metric("План расходов", report.plannedExpense)}
           {metric("Расходы", report.expenses)}
           {metric(
@@ -973,46 +1358,35 @@ export function Finance({
       </>
     );
   }
-  const max = Math.max(1, ...data.map((s) => Math.abs(s.wealth)));
   return (
     <>
+      <CapitalTrend key={current} j={j} end={current} value={report.wealth} />
+      <div className="shortcuts">
+        {(["income", "expense"] as const).map((kind, i) => (
+          <button
+            key={kind}
+            onClick={() =>
+              navigate(accounts.length ? "Операции" : "Счета", kind)
+            }
+          >
+            {i ? <Minus /> : <Plus />}
+            {i ? "Расход" : "Доход"}
+          </button>
+        ))}
+        <button onClick={() => navigate("Цели")}>
+          <Target />
+          Мои цели
+        </button>
+        <button onClick={() => navigate("Операции")}>
+          <History />
+          История
+        </button>
+      </div>
+      {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
       {filterMonth}
       <div className="cards">
         <div>
           <article className="hero">
-            <small>Чистый капитал · сейчас</small>
-            <strong>{money(report.wealth)}</strong>
-            <div className="row">
-              <small>На конец месяца</small>
-              <div className="chips">
-                {[3, 6, 12].map((n) => (
-                  <button
-                    key={n}
-                    aria-pressed={range === n}
-                    onClick={() => zoom(n)}
-                  >
-                    {n}М
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="bars">
-              {data.map((s) => (
-                <button
-                  key={s.m}
-                  aria-label={period(s.m) + " " + money(s.wealth)}
-                  onClick={() => select(s.m)}
-                >
-                  <span
-                    className={s.wealth < 0 ? "negative" : ""}
-                    style={{
-                      height: Math.max(2, (Math.abs(s.wealth) / max) * 82),
-                    }}
-                  />
-                  {s.m.slice(5)}
-                </button>
-              ))}
-            </div>
             <details>
               <summary>Совокупные активы · {money(report.assets)}</summary>
               <small>
@@ -1045,14 +1419,14 @@ export function Finance({
           <div className="pair flow">
             <article>
               <small>
-                <ArrowDownLeft />
+                <Plus />
                 Доходы
               </small>
               <b>{money(report.income)}</b>
             </article>
             <article>
               <small>
-                <ArrowUpRight />
+                <Minus />
                 Расходы
               </small>
               <b>{money(report.expenses)}</b>
@@ -1091,33 +1465,301 @@ export function Finance({
           {goals}
         </div>
       </div>
-      {section === "Аналитика" ? (
-        <>
-          <article>
-            <h2>Динамика</h2>
-            {data.map((s) => (
-              <details key={s.m}>
-                <summary>
-                  {period(s.m)} · {money(s.wealth)}
-                </summary>
-                {metric("Доходы", s.income)}
-                {metric("Расходы", s.expenses)}
-                {metric("Долг", s.debt)}
-              </details>
-            ))}
-          </article>
-          <article>
-            <h2>Структура капитала</h2>
-            {list.map((p) =>
-              metric(kinds[p.kind] + " · " + p.name, p.balance + p.accrued),
-            )}
-          </article>
-        </>
-      ) : (
-        <button className="link" onClick={() => navigate("Аналитика")}>
-          Подробная аналитика →
-        </button>
-      )}
+      <button className="link" onClick={() => navigate("Аналитика")}>
+        Подробная аналитика →
+      </button>
+      <button className="link" onClick={() => navigate("Прогноз")}>
+        Прогноз капитала →
+      </button>
     </>
+  );
+}
+
+function GoalCheck({
+  goal,
+  items,
+  asOf,
+}: {
+  goal: Journal["goals"][number];
+  items: ReturnType<typeof project>["items"];
+  asOf: string;
+}) {
+  const [raw, set] = useState("");
+  let result;
+  try {
+    if (raw.trim()) result = savingPath(goal, items, parseMoney(raw), asOf);
+  } catch {}
+  return (
+    <details>
+      <summary>Проверить свой взнос</summary>
+      <label>
+        Мой взнос в месяц, ₽
+        <input
+          inputMode="decimal"
+          autoComplete="off"
+          value={raw}
+          onChange={(e) => set(e.target.value)}
+        />
+      </label>
+      <small>
+        Первый взнос сегодня, далее ежемесячно. В последний месяц внесите деньги
+        до срока цели. Без доходности и снятий. Записи не меняются.
+      </small>
+      {result ? (
+        <div aria-live="polite">
+          <p>
+            {result.eta
+              ? "Цель будет достигнута при таком взносе · " + period(result.eta)
+              : raw.trim() && parseMoney(raw) === 0
+                ? "Без взносов цель не достигается"
+                : "Срок за пределами календаря"}
+          </p>
+          {result.shortfall === null ? (
+            <p>Срок прошёл. Прогноз рассчитан от сегодняшнего остатка.</p>
+          ) : result.shortfall === 0 ? (
+            <p>Успеваете к сроку</p>
+          ) : (
+            <>
+              <p>Не хватит к сроку · {rubles(result.shortfall)}</p>
+              <p>
+                Увеличьте взнос на {rubles(result.pace - parseMoney(raw))} в
+                месяц, чтобы успеть.
+              </p>
+            </>
+          )}
+        </div>
+      ) : (
+        raw.trim() && (
+          <p role="alert">Введите сумму от нуля с точностью до копейки.</p>
+        )
+      )}
+    </details>
+  );
+}
+
+function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
+  const [raw, set] = useState("");
+  const [months, horizon] = useState(3);
+  const [loss, stress] = useState(false);
+  const [choice, choose] = useState(0);
+  const [order, reorder] = useState<string[]>([]);
+  const ids = useMemo(() => {
+    const all = journal.goals
+      .slice()
+      .sort((a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id))
+      .map((g) => g.id);
+    return [
+      ...order.filter((x) => all.includes(x)),
+      ...all.filter((x) => !order.includes(x)),
+    ];
+  }, [journal, order]);
+  const safety = useMemo(() => {
+    try {
+      return runway(journal, months, asOf);
+    } catch (e) {
+      return e instanceof Error && e.message === "missing payment"
+        ? "Укажите обязательные платежи по всем долгам."
+        : "Проверьте суммы в прогнозе.";
+    }
+  }, [journal, months, asOf]);
+  const variants = useMemo(() => {
+    if (!raw.trim()) return null;
+    try {
+      return compareAllocation(journal, parseMoney(raw), asOf, ids, loss);
+    } catch {
+      return null;
+    }
+  }, [raw, journal, asOf, ids, loss]);
+  const a = variants?.[choice];
+  const names = ["По сроку", "По меньшему остатку", "Мой порядок"];
+  if (typeof safety === "string")
+    return <article role="alert">{safety}</article>;
+  return (
+    <article>
+      <details>
+        <summary>Резерв при потере дохода</summary>
+        <small>
+          Без поступлений с сегодняшнего дня до конца выбранного числа полных
+          месяцев. Учитываем все доступные деньги до распределения на цели,
+          плановые расходы и платежи по долгам.
+        </small>
+        <div className="chips">
+          {[1, 3, 6, 12].map((n) => (
+            <button
+              key={n}
+              aria-pressed={months === n}
+              onClick={() => horizon(n)}
+            >
+              {n} мес.
+            </button>
+          ))}
+        </div>
+        {safety.noExpenses && (
+          <p role="alert">
+            Расходы не запланированы. Резерв может быть занижен.
+          </p>
+        )}
+        <p>Нужно на выбранный срок · {rubles(safety.required)}</p>
+        <p>Не хватает · {rubles(safety.missing)}</p>
+        {!safety.noExpenses && (
+          <p>
+            Полных месяцев без дохода ·{" "}
+            {safety.covered === 12 ? "не менее 12" : safety.covered}
+          </p>
+        )}
+        {safety.firstGap && <p>Первый дефицит · {period(safety.firstGap)}</p>}
+        {ids.length > 0 && (
+          <button
+            className="link"
+            onClick={() => set(decimal(safety.required))}
+          >
+            Подставить резерв в распределение
+          </button>
+        )}
+      </details>
+      {ids.length > 0 && (
+        <details>
+          <summary>Распределение между целями</summary>
+          <p>
+            Уже накопленные суммы закрепляются по срокам. Порядок меняет только
+            новые взносы. Сценарий действует до выхода из раздела.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={loss}
+              onChange={(e) => stress(e.target.checked)}
+            />{" "}
+            Без доходов все 12 месяцев
+          </label>
+          <small>
+            Резерв остаётся неприкосновенным даже при потере дохода.
+          </small>
+          <label>
+            Неприкосновенный резерв, ₽
+            <input
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Введите сумму или 0"
+              value={raw}
+              onChange={(e) => set(e.target.value)}
+            />
+          </label>
+          {raw.trim() && !variants ? (
+            <p role="alert">Проверьте резерв и суммы в прогнозе.</p>
+          ) : (
+            a && (
+              <>
+                <h3>Сегодня и 12 полных месяцев</h3>
+                <div className="chips">
+                  {names.map((n, i) => (
+                    <button
+                      key={n}
+                      aria-pressed={choice === i}
+                      onClick={() => choose(i)}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+                {choice === 2 &&
+                  ids.map((id, i) => (
+                    <div className="row" key={id}>
+                      <span>
+                        {i + 1}. {journal.goals.find((g) => g.id === id)?.name}
+                      </span>
+                      {i > 0 && (
+                        <button
+                          onClick={() => {
+                            const next = ids.slice();
+                            [next[i], next[i - 1]] = [next[i - 1], next[i]];
+                            reorder(next);
+                          }}
+                        >
+                          Выше
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                <details>
+                  <summary>Сравнить остатки по целям</summary>
+                  <small>
+                    Сколько останется накопить к сроку или к концу 12 месяцев,
+                    если срок позже.
+                  </small>
+                  {a.goals
+                    .filter((g) => !g.expired)
+                    .map((g) => (
+                      <div key={g.id} className="record">
+                        <b>{g.name}</b>
+                        {variants?.map((v, i) => (
+                          <p key={i}>
+                            {names[i]} ·{" "}
+                            {rubles(
+                              v.goals.find((x) => x.id === g.id)!.remaining,
+                            )}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                </details>
+                {a.partial && (
+                  <p role="alert">
+                    Нет плановых доходов или расходов. Расчёт неполный.
+                  </p>
+                )}
+                {a.reserveGap > 0 && (
+                  <p role="alert">
+                    Максимальная нехватка до резерва · {rubles(a.reserveGap)}
+                  </p>
+                )}
+                {a.goals.map((g) => (
+                  <div className="record" key={g.id}>
+                    <b>{g.name}</b> · {dateLabel(g.due)}
+                    <p>Учтено из накоплений · {rubles(g.existing)}</p>
+                    {g.locked > 0 && (
+                      <small>
+                        Из них вне доступных денег · {rubles(g.locked)}
+                      </small>
+                    )}
+                    {g.expired ? (
+                      <p>Срок прошёл. Новые взносы не назначены.</p>
+                    ) : (
+                      <>
+                        <p>Дополнительно · {rubles(g.additional)}</p>
+                        <b>
+                          {g.beyond
+                            ? "Остаток цели после 12 месяцев"
+                            : "Не хватает к сроку"}{" "}
+                          · {rubles(g.remaining)}
+                        </b>
+                      </>
+                    )}
+                  </div>
+                ))}
+                <p>Свободно сверх резерва в конце · {rubles(a.unassigned)}</p>
+                <details>
+                  <summary>Когда распределять деньги</summary>
+                  {a.periods.map((r) => (
+                    <p key={r.date}>
+                      {dateLabel(r.date)} · на цели {rubles(r.allocated)} ·
+                      останется с резервом {rubles(r.free)}
+                    </p>
+                  ))}
+                </details>
+                <small>
+                  Ручные накопления входят в доступные деньги. Сначала учитываем
+                  накопленное, затем новые взносы. Сохраняем резерв с учётом
+                  будущих обязательных платежей. Остаток текущего месяца
+                  учитываем. Потоки следующих месяцев доступны только в
+                  последний день месяца. Для резерва учитываем списания до
+                  поступлений за тот же день. Это расчёт без переводов.
+                </small>
+              </>
+            )
+          )}
+        </details>
+      )}
+    </article>
   );
 }

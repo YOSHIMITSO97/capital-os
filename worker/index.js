@@ -76,7 +76,7 @@ function loginPage(status = 200, message = "", headers = {}) {
     `<!doctype html><html lang="ru"><meta charset="utf-8">
  <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>Вход · CAPITAL OS</title>
- <style>body{color-scheme:dark;margin:0;background:#101116;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(82vw,340px)}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#acb3ff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#acb3ff;color:#101116;font-weight:600;cursor:pointer}</style>
+ <style>body{color-scheme:dark;margin:0;background:radial-gradient(ellipse at 80% -20%,#204cce,transparent 65%),#090f23;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(80vw,340px);background:#101b35;padding:24px;border-radius:26px;box-shadow:0 16px 52px #0003}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#97eeff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#97eeff;color:#101116;font-weight:600;cursor:pointer}</style>
  <form action="/auth/login" method="post">
  <h1>CAPITAL OS<span>.</span></h1><p>Закрытое тестирование</p>
  <label>Пароль владельца<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>

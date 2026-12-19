@@ -3,7 +3,7 @@
   "name": "capital-os-dev",
   "compatibility_date": "2026-01-15",
   "version_metadata": { "binding": "WORKER_VERSION" },
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "build": {
     "command": "node scripts/check-workers-branch.mjs",

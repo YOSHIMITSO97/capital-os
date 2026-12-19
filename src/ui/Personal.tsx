@@ -101,6 +101,8 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   const [rejected, rejectSave] = useState(false);
   const [syncError, fail] = useState(false);
   const [code, setCode] = useState("");
+  const tabs = ["Обзор", "Операции", "Счета", "Долги", "Ещё"];
+  const [parent, setParent] = useState("Обзор");
   const [section, go] = useState("Обзор");
   const [mode, setMode] = useState("local");
   const [recovery, useCode] = useState(false);
@@ -420,7 +422,17 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
       lock();
     });
   }
-  function navigate(page: string) {
+  const [movementPreset, setQuick] = useState<
+    "income" | "expense" | undefined
+  >();
+  useEffect(() => {
+    if (movementPreset) setQuick(undefined);
+  }, [movementPreset]);
+  function navigate(page: string, movement?: "income" | "expense") {
+    setParent(
+      tabs.includes(page) ? "Обзор" : tabs.includes(section) ? section : parent,
+    );
+    setQuick(movement);
     setCode("");
     warn("");
     say("");
@@ -455,14 +467,25 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
   );
   const title = (
     <header className="row">
-      <button onClick={back} aria-label="К оболочке">
-        <ArrowLeft />
-      </button>
+      {!live ? (
+        <button onClick={back} aria-label="К демоверсии">
+          <ArrowLeft />
+        </button>
+      ) : (
+        section !== "Обзор" && (
+          <button
+            aria-label={"Назад · " + parent}
+            onClick={() => navigate(parent)}
+          >
+            <ArrowLeft />
+          </button>
+        )
+      )}
       <div>
         <h1>
           CAPITAL OS<span>.</span>
         </h1>
-        <small>Личные финансы · RUB</small>
+        <small>{live ? section : "Личные финансы"}</small>
       </div>
       <div className="tools">{live && controls}</div>
     </header>
@@ -903,13 +926,30 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
         ) : (
           <Finance
             key={section + box!.change}
-            {...{ journal, section, navigate, hidden, save }}
+            {...{
+              journal,
+              section,
+              navigate,
+              hidden,
+              save,
+              quick: movementPreset,
+            }}
           />
         )}
       </fieldset>
-      {section === "Ещё" && exit}
+      {section === "Ещё" && (
+        <>
+          <article>
+            <button className="link" onClick={back}>
+              Заблокировать и открыть демо
+            </button>
+          </article>
+          {exit}
+          {about}
+        </>
+      )}
       <nav>
-        {["Обзор", "Операции", "Счета", "Долги", "Ещё"].map((p, i) => {
+        {tabs.map((p, i) => {
           const Icon = [
             LayoutDashboard,
             ArrowLeftRight,
@@ -920,7 +960,11 @@ export function Personal({ online, hidden, hide, back, about, exit }: Props) {
           return (
             <button
               key={p}
-              aria-current={p === section ? "page" : undefined}
+              aria-current={
+                p === (tabs.includes(section) ? section : parent)
+                  ? "page"
+                  : undefined
+              }
               onClick={() => navigate(p)}
             >
               <Icon size={20} />

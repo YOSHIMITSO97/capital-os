@@ -82,7 +82,6 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await expect(page.getByText("Целостность копии подтверждена")).toBeVisible();
   await context.setOffline(true);
   await page.reload();
-  await button(page, "Личное хранилище").click();
   await page.getByLabel("Мастер-фраза").fill(phrase + "x");
   await button(page, "Разблокировать").click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -157,7 +156,6 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
   await expect(page.locator("strong")).toHaveText("123,45 ₽");
   expect((await inspect(page)).includes("LegacySynthetic")).toBeFalsy();
   await page.reload();
-  await button(page, "Личное хранилище").click();
   await page.getByText("Аварийные снимки").click();
   const download = page.waitForEvent("download");
   await page.locator("details button").first().click();
@@ -423,4 +421,320 @@ test("warm return keeps period, search, draft and scroll behind a neutral cover"
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator("progress")).toHaveCount(0);
   await expect(page.getByText("Тест", { exact: true })).toHaveCount(0);
+});
+
+test("dashboard shortcuts open the correct forms and privacy removes history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await create(page);
+  await button(page, "Счета").click();
+  await button(page, "Добавить счёт").click();
+  await page.getByLabel("Название").fill("Synthetic");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await button(page, "Сохранить").click();
+  await expect(page.getByText("Synthetic", { exact: true })).toBeVisible();
+  for (const [kind, label] of [
+    ["Доход", "Поступление"],
+    ["Расход", "Списание"],
+  ]) {
+    await button(page, "Обзор").click();
+    await button(page, kind).click();
+    await expect(
+      page.getByLabel(label, { exact: false }).first(),
+    ).toBeVisible();
+  }
+  await button(page, "Обзор").click();
+  await page.locator(".windows button").last().click();
+  await expect(page.locator(".windows button").last()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".capitalTrend")).toHaveCount(0);
+});
+test("first expense continues after account creation and nested navigation stays personal", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await create(page);
+  await button(page, "Расход").click();
+  await expect(page.getByText(/Сначала добавьте счёт/)).toBeVisible();
+  await page.getByLabel("Название").fill("Тест");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await button(page, "Сохранить").click();
+  await page.getByLabel("Списание").fill("20");
+  await button(page, "Сохранить").click();
+  await expect(page.locator("form")).toHaveCount(0);
+  await button(page, "Обзор").click();
+  await expect(page.locator(".plot strong")).toHaveText("80 ₽");
+  await button(page, "Ещё").click();
+  await button(page, "Аналитика").click();
+  await button(page, "Назад · Ещё").click();
+  await expect(button(page, "Безопасность")).toBeVisible();
+  await button(page, "Назад · Обзор").click();
+  await expect(page.locator(".plot strong")).toHaveText("80 ₽");
+});
+test("financial summaries reconcile with first expense and respect privacy", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Расход");
+  await page.getByLabel("Название").fill("Test wallet");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await click("Сохранить");
+  await page.getByLabel("Списание").fill("20,05");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  const total = page.locator(".finance-summary b");
+  await click("Счета");
+  await expect(total).toHaveText("79,95 ₽");
+  await click("Долги");
+  await expect(total).toHaveText("0 ₽");
+  await click("Ещё");
+  await click("Цели");
+  await expect(total).toHaveText("0 из 0");
+  await click("Ещё");
+  await click("Аналитика");
+  await expect(total).toContainText("20,05 ₽");
+  await expect(
+    page.locator(".compare-row").filter({ hasText: "Расходы" }).locator("b"),
+  ).toHaveText("20,05 ₽");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Предыдущий месяц");
+  await expect(page.getByText("Нет данных за этот месяц")).toBeVisible();
+  await click("Следующий месяц");
+  await click("Скрыть суммы");
+  await expect(page.locator("body")).not.toContainText("₽");
+});
+test("forecast compares monthly changes without writing journal and clears on hide", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  const before = await inspect(page);
+  await click("Ещё");
+  await click("Прогноз");
+  await click("3 мес.");
+  await page.getByLabel("Дополнительный доход, ₽").fill("100,05");
+  await page.getByLabel("Дополнительные расходы, ₽").fill("120");
+  await expect(page.locator(".finance-summary b")).toHaveText("-59,85 ₽");
+  await expect(page.getByText("Платёжный календарь")).toBeVisible();
+  await expect(page.getByText(/Нехватка до поступлений/)).toContainText(
+    "120 ₽",
+  );
+  await page
+    .locator("summary")
+    .filter({ hasText: "· минимум" })
+    .first()
+    .click();
+  await expect(
+    page.getByText("До поступлений", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText(/Первый дефицит/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await page.getByLabel("Сумма решения, ₽").fill("1000");
+  await page.getByLabel("Накопления, % годовых").fill("12");
+  await page.getByLabel("Инвестиции, % годовых").fill("-10");
+  const sim = page.locator("article").filter({ hasText: "Симулятор решений" });
+  await sim.locator("summary").filter({ hasText: "Покупка" }).click();
+  await expect(sim).toContainText("-1 059,85 ₽");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Сбросить сценарий");
+  await expect(page.locator(".finance-summary b")).toHaveText("0 ₽");
+  await page.getByLabel("Дополнительный доход, ₽").fill("42");
+  await click("Скрыть суммы");
+  await expect(page.locator("body")).not.toContainText("₽");
+  await click("Показать суммы");
+  await expect(page.getByLabel("Дополнительный доход, ₽")).toHaveValue("");
+  await expect(page.getByLabel("Сумма решения, ₽")).toHaveValue("");
+  expect(await inspect(page)).toBe(before);
+});
+test("debt calculator shows extra allocation, future cash gap and hides private results", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Долги");
+  await click("Добавить обязательство");
+  await page.getByLabel("Кредитор").fill("Тестовый банк");
+  await page.getByLabel("Начальный долг").fill("100");
+  await page.getByLabel("Годовая ставка").fill("12");
+  await page.getByLabel("Обязательный платёж").fill("60");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Калькулятор досрочного погашения");
+  await page.getByLabel("Разово в первый платёж").fill("90");
+  const row = page
+    .locator("summary")
+    .filter({ hasText: "Лавина · сократить срок" });
+  await row.click();
+  const panel = row.locator("..");
+  await expect(panel.getByText("41 ₽", { exact: true }).first()).toBeVisible();
+  await expect(panel.getByText(/Первый дефицит/)).toBeVisible();
+  await expect(
+    panel.getByText("0,41 ₽", { exact: true }).first(),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Скрыть суммы");
+  await expect(page.locator("body")).not.toContainText("Тестовый банк");
+});
+test("saving scenario checks deadline and clears without writing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Ещё");
+  await click("Цели");
+  await click("Добавить цель");
+  const form = page.locator("form");
+  for (const [name, value] of [
+    ["name", "Резерв"],
+    ["target", "1000"],
+    ["saved", "100"],
+    [
+      "due",
+      new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(
+        new Date(),
+      ),
+    ],
+  ]) {
+    await form.locator('[name="' + name + '"]').fill(value);
+  }
+  await click("Сохранить");
+  const open = page.getByText("Проверить свой взнос", { exact: true });
+  await open.click();
+  const before = await inspect(page);
+  const field = page.getByLabel("Мой взнос в месяц");
+  await field.fill("0");
+  await expect(page.getByText("Без взносов цель не достигается")).toBeVisible();
+  await field.fill("899,99");
+  await expect(page.getByText("Не хватит к сроку · 0,01 ₽")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await field.fill("900");
+  await expect(page.getByText("Успеваете к сроку")).toBeVisible();
+  await click("Скрыть суммы");
+  await expect(field).toHaveCount(0);
+  await click("Показать суммы");
+  await open.click();
+  await expect(field).toHaveValue("");
+  expect(await inspect(page)).toBe(before);
+});
+test("allocation protects reserve on mobile without writing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Счета");
+  await click("Добавить счёт");
+  await page.getByLabel("Название").fill("Кошелёк");
+  await page.getByLabel("Начальный остаток").fill("1500");
+  await page.getByLabel("Дата открытия").fill("2025-11-02");
+  await click("Сохранить");
+  await page.getByText("Кошелёк", { exact: true }).waitFor();
+  await click("Ещё");
+  await click("Цели");
+  for (const [name, due] of [
+    ["А", "2090-02-01"],
+    ["Б", "2090-03-01"],
+  ]) {
+    await click("Добавить цель");
+    for (const [k, v] of [
+      ["name", name],
+      ["target", "1000"],
+      ["due", due],
+      ["saved", "0"],
+    ])
+      await page.locator('form [name="' + k + '"]').fill(v);
+    await click("Сохранить");
+    await page.getByText(name, { exact: true }).first().waitFor();
+  }
+  const before = await inspect(page);
+  await page.getByText("Распределение между целями").click();
+  const f = page.getByLabel("Неприкосновенный резерв");
+  await f.fill("300");
+  await expect(
+    page.getByText("Дополнительно · 200 ₽", { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Мой порядок");
+  await click("Выше");
+  await expect(page.getByText("1. Б", { exact: true })).toBeVisible();
+  await page.getByText("Сравнить остатки по целям").click();
+  await expect(page.getByText("Мой порядок · 800 ₽")).toBeVisible();
+  await page.getByLabel("Без доходов все 12 месяцев").check();
+  await page.getByText("Резерв при потере дохода").click();
+  await expect(page.getByText(/Расходы не запланированы/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Скрыть суммы");
+  await expect(f).toHaveCount(0);
+  await click("Показать суммы");
+  await expect(f).toHaveValue("");
+  expect(await inspect(page)).toEqual(before);
+});
+
+test("budget reconciles a partial expense without a second debit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Расход");
+  await page.getByLabel("Название").fill("Test wallet");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await click("Сохранить");
+  await page.getByLabel("Списание").fill("20");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Обзор");
+  await click("Расход");
+  await page.getByLabel("Списание").fill("30");
+  await page.locator('input[name="plan"]').check();
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Ещё");
+  await click("Бюджет");
+  const remaining = page
+    .getByText("Прогноз остатка")
+    .locator("..")
+    .locator("b");
+  await expect(remaining).toHaveText("50 ₽");
+  const link = page.getByLabel(/Факт · Test wallet/);
+  await link.selectOption({ index: 1 });
+  await expect(remaining).toHaveText("70 ₽");
+  await link.selectOption({ index: 0 });
+  await expect(remaining).toHaveText("50 ₽");
+});
+test("stress shows shortfall, resets and hides money", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Прогноз").click();
+  await page.getByText("Финансовый стресс-тест", { exact: true }).click();
+  await page.getByLabel("Разовая трата сегодня").fill("21,05");
+  await expect(page.getByText("Дополнительно нужно · 21,05 ₽")).toBeVisible();
+  await button(page, "Убрать стресс").click();
+  await expect(page.getByText("Дополнительно нужно · 0 ₽")).toBeVisible();
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator("body")).not.toContainText("₽");
 });

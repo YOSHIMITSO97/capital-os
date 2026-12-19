@@ -47,6 +47,7 @@ export type Operation = {
   category: string;
   note: string;
   plan: boolean;
+  planId?: string;
   regular: boolean;
   early: boolean;
   void: boolean;
@@ -378,7 +379,8 @@ export function forecast(
   order: "rate" | "small",
   start = today().slice(0, 7),
   once = 0,
-  mode: "term" | "payment" | "original" = "term",
+  mode: "term" | "payment" | "original" | "once" = "term",
+  maxMonths = 600,
 ) {
   assert(amount(extra) && amount(once));
   const debts = input
@@ -404,6 +406,8 @@ export function forecast(
     debt: number;
     interest: number;
     paid: number;
+    payments: { date: string; amount: number }[];
+    extraPayments: { key: string; name: string; amount: number }[];
   }[] = [];
   function pay(d: Balance, cash: number) {
     const paid = Math.min(cash, safe(d.balance + d.accrued));
@@ -412,7 +416,10 @@ export function forecast(
     d.balance -= paid - i;
     return paid;
   }
-  while (debts.some((d) => d.balance || d.accrued) && months < 600) {
+  while (
+    debts.some((d) => d.balance || d.accrued) &&
+    months < Math.min(maxMonths, 600)
+  ) {
     const month = monthAt(firstDate.slice(0, 7), months);
     const active = debts.filter((d) => first(d).slice(0, 7) <= month);
     const required = sum(
@@ -421,7 +428,9 @@ export function forecast(
       ),
     );
     const budget = sum([required, extra, months === 0 ? once : 0]);
+    const extraPayments: (typeof schedule)[number]["extraPayments"] = [];
     const paidOn: string[] = [];
+    const payments: (typeof schedule)[number]["payments"] = [];
     const transfer = (d: Balance, cash: number) => {
       const paid = pay(d, cash);
       if (paid) {
@@ -433,6 +442,7 @@ export function forecast(
           "-" +
           String(Math.min(maxDay, +first(d).slice(-2))).padStart(2, "0");
         paidOn.push(date);
+        payments.push({ date, amount: paid });
         if (!d.balance && !d.accrued) closed.push(date + " " + d.name);
       }
       return paid;
@@ -451,10 +461,16 @@ export function forecast(
     active.sort((a, b) =>
       order === "rate" ? b.rate - a.rate : a.balance - b.balance,
     );
+    if (mode === "once")
+      remaining = Math.min(remaining, months === 0 ? once : 0);
     if (mode !== "original")
       for (const d of active) {
         const before = d.balance;
-        remaining -= transfer(d, remaining);
+        if (!remaining) break;
+        const topUp = transfer(d, remaining);
+        if (topUp)
+          extraPayments.push({ key: d.key, name: d.name, amount: topUp });
+        remaining -= topUp;
         // Scale the next instalment by remaining principal, rounding up to a kopeck.
         if (mode === "payment" && before > d.balance) {
           d.payment = safe(
@@ -473,6 +489,8 @@ export function forecast(
     months++;
     schedule.push({
       month,
+      payments,
+      extraPayments,
       paid: budget - remaining,
       debt: sum(debts.map((d) => safe(d.balance + d.accrued))),
       interest,
