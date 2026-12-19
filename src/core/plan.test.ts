@@ -1,3 +1,4 @@
+import { allocate } from "./allocation";
 import { savingPath, capitalPath } from "./targets";
 import { it, expect } from "vitest";
 import { blank, defaults, forecast } from "./journal";
@@ -221,4 +222,61 @@ it("reports a later crossing without treating a missed deadline as met", () => {
     incomplete: false,
     firstProjectedMonth: "2027-04",
   });
+});
+
+it("shares an account once, protects reserve and does not mutate the journal", () => {
+  const j = blank();
+  j.items.push(account);
+  j.goals.push(
+    { ...goal, id: "later", linked: "a", due: "2027-03-01" },
+    { ...goal, linked: "a" },
+  );
+  const snapshot = structuredClone(j);
+  const a = allocate(j, 5000, now);
+  expect(a.goals.map((g) => [g.id, g.existing, g.remaining])).toEqual([
+    ["g", 10000, 0],
+    ["later", 5000, 5000],
+  ]);
+  expect(a.periods.every((r) => r.free === 5000)).toBe(true);
+  expect(j).toEqual(snapshot);
+});
+it("protects future debt payments even when a manual claim exceeds available cash", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  j.goals.push({ ...goal, saved: 10000 });
+  const a = allocate(j, 9000, now);
+  expect(a.goals[0].existing).toBe(859);
+  expect(a.periods[2].free).toBe(9000);
+  expect(allocate(j, 10000, now).reserveGap).toBe(141);
+  j.items[1].payment = 0;
+  expect(() => allocate(j, 0, now)).toThrow();
+});
+it("uses month end income only for goals still open on that date", () => {
+  const j = blank();
+  j.items.push({ ...account, opening: 0 });
+  j.ops.push({
+    ...defaults,
+    id: "o",
+    from: "a",
+    to: "",
+    kind: "income",
+    plan: true,
+    date: "2027-01-15",
+    amount: 8000,
+  });
+  j.goals.push(
+    { ...goal, due: "2027-01-30" },
+    { ...goal, id: "b", due: "2027-01-31" },
+  );
+  const a = allocate(j, 1000, now);
+  expect(a.goals.map((g) => g.additional)).toEqual([0, 7000]);
+  expect(a.periods[1].free).toBe(1000);
+});
+it("never spends a deposit twice or treats it as a reserve", () => {
+  const j = blank();
+  j.items.push({ ...account, type: "Вклад", opening: 12000 });
+  j.goals.push({ ...goal, linked: "a" }, { ...goal, id: "z", linked: "a" });
+  const a = allocate(j, 1000, now);
+  expect(a.goals.map((g) => g.locked)).toEqual([10000, 2000]);
+  expect(a.reserveGap).toBe(1000);
 });
