@@ -3,9 +3,24 @@ import { sum, type Journal } from "./journal";
 import { today, monthAt } from "./time";
 
 // A scenario only. Protect all later monthly minima before assigning cash.
-export function allocate(j: Journal, reserve: number, asOf = today()) {
+type Strategy = "deadline" | "small" | readonly string[];
+export function allocate(
+  j: Journal,
+  reserve: number,
+  asOf = today(),
+  strategy: Strategy = "deadline",
+) {
+  return distribute(j, reserve, asOf, strategy, plan(j, 12, asOf));
+}
+function distribute(
+  j: Journal,
+  reserve: number,
+  asOf: string,
+  strategy: Strategy,
+  p: ReturnType<typeof plan>,
+) {
   if (!Number.isSafeInteger(reserve) || reserve < 0) throw RangeError();
-  const p = plan(j, 12, asOf);
+
   if (p.missing) throw Error("missing payment");
   const balances = [p.base.liquid, ...p.rows.map((r) => r.liquid)];
   const floor = balances.slice();
@@ -52,6 +67,17 @@ export function allocate(j: Journal, reserve: number, asOf = today()) {
       beyond: g.due.slice(0, 7) > p.rows[11].m,
     };
   });
+  if (strategy === "small") goals.sort((a, b) => a.remaining - b.remaining);
+  else if (strategy !== "deadline") {
+    const rank = new Map(strategy.map((id, i) => [id, i]));
+    if (
+      rank.size !== strategy.length ||
+      rank.size !== goals.length ||
+      goals.some((g) => !rank.has(g.id))
+    )
+      throw RangeError();
+    goals.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  }
   const periods = budget.map((cap, i) => {
     const month = i ? p.rows[i - 1].m : asOf.slice(0, 7);
     const last = new Date(Date.parse(monthAt(month, 1) + "-01") - 86400000)
@@ -80,5 +106,46 @@ export function allocate(j: Journal, reserve: number, asOf = today()) {
     reserveGap: Math.max(0, sum([reserve, -floor[0]])),
     unassigned: budget[12] - assigned,
     partial: !p.rows.some((r) => r.income) || !p.rows.some((r) => r.expenses),
+  };
+}
+
+export function compareAllocation(
+  j: Journal,
+  reserve: number,
+  asOf: string,
+  manual: string[],
+  loss: boolean,
+) {
+  const base = plan(j, 12, asOf);
+  let liquid = base.base.liquid;
+  const stress = base.rows.map((r) => {
+    liquid = sum([liquid, -r.expenses, -r.paid]);
+    return { ...r, liquid };
+  });
+  const p = loss ? { ...base, rows: stress } : base;
+  return (["deadline", "small", manual] as const).map((s) =>
+    distribute(j, reserve, asOf, s, p),
+  );
+}
+
+// Before earmarking any goal funds, all liquid money can cover payments.
+export function runway(j: Journal, months: number, asOf = today()) {
+  if (!Number.isInteger(months) || months < 1 || months > 12)
+    throw RangeError();
+  const p = plan(j, 12, asOf);
+  if (p.missing) throw Error("missing payment");
+  let cost = 0;
+  const rows = p.rows.map((r) => {
+    cost = sum([cost, r.expenses, r.paid]);
+    return { month: r.m, cost, left: sum([p.base.liquid, -cost]) };
+  });
+  const gap = rows.findIndex((r) => r.left < 0);
+  return {
+    rows,
+    required: rows[months - 1].cost,
+    missing: Math.max(0, -rows[months - 1].left),
+    covered: gap < 0 ? 12 : gap,
+    firstGap: rows[gap]?.month,
+    noExpenses: !p.rows.some((r) => r.expenses),
   };
 }

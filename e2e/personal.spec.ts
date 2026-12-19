@@ -663,6 +663,17 @@ test("allocation protects reserve on mobile without writing", async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
+  await click("Мой порядок");
+  await click("Выше");
+  await expect(page.getByText("1. Б", { exact: true })).toBeVisible();
+  await page.getByText("Сравнить остатки по целям").click();
+  await expect(page.getByText("Мой порядок · 800 ₽")).toBeVisible();
+  await page.getByLabel("Без доходов все 12 месяцев").check();
+  await page.getByText("Резерв при потере дохода").click();
+  await expect(page.getByText(/Расходы не запланированы/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
   await click("Скрыть суммы");
   await expect(f).toHaveCount(0);
   await click("Показать суммы");
