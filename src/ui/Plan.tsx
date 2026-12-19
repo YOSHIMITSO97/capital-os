@@ -405,7 +405,10 @@ function Stress({ p }: { p: ReturnType<typeof plan> }) {
                 ? dateLabel(result.exhausted)
                 : "не ожидается в этом периоде"}
             </p>
-            <p>Первый дефицит · {result.gap ? dateLabel(result.gap) : "нет"}</p>
+            <p>
+              Первая нехватка денег при стрессе ·{" "}
+              {result.gap ? dateLabel(result.gap) : "нет"}
+            </p>
             <b>Дополнительно нужно · {rubles(result.shortfall)}</b>
             <p>
               В пределах дня списания идут раньше поступлений. Расчёт до
