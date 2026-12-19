@@ -1,4 +1,4 @@
-import { allocate } from "./allocation";
+import { allocate, compareAllocation, runway } from "./allocation";
 import { savingPath, capitalPath } from "./targets";
 import { it, expect } from "vitest";
 import { blank, defaults, forecast } from "./journal";
@@ -248,7 +248,7 @@ it("protects future debt payments even when a manual claim exceeds available cas
   expect(a.goals[0].existing).toBe(859);
   expect(a.periods[2].free).toBe(9000);
   expect(allocate(j, 10000, now).reserveGap).toBe(141);
-  j.items[1].payment = 0;
+  j.items[1] = { ...j.items[1], payment: 0 };
   expect(() => allocate(j, 0, now)).toThrow();
 });
 it("uses month end income only for goals still open on that date", () => {
@@ -279,4 +279,62 @@ it("never spends a deposit twice or treats it as a reserve", () => {
   const a = allocate(j, 1000, now);
   expect(a.goals.map((g) => g.locked)).toEqual([10000, 2000]);
   expect(a.reserveGap).toBe(1000);
+});
+it("compares competing goals without moving existing savings", () => {
+  const j = blank();
+  j.items.push(account);
+  j.goals.push(
+    { ...goal, target: 30000 },
+    { ...goal, id: "b", due: "2027-03-01" },
+  );
+  const [d, s, m] = compareAllocation(j, 5000, now, ["b", "g"], false);
+  expect(d.goals.map((x) => x.additional)).toEqual([13000, 0]);
+  expect(s.goals.map((x) => x.additional)).toEqual([9000, 4000]);
+  expect(m.goals).toEqual(s.goals);
+  expect(() => allocate(j, 0, now, ["b", "b"])).toThrow();
+});
+it("covers exact monthly expenses and debt before reporting first gap", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  j.ops.push({
+    ...defaults,
+    id: "o",
+    from: "a",
+    to: "",
+    kind: "expense",
+    regular: true,
+    plan: true,
+    date: now,
+    amount: 14000,
+  });
+  expect(runway(j, 2, now)).toMatchObject({
+    covered: 1,
+    firstGap: "2027-02",
+    required: 38141,
+    missing: 18141,
+  });
+  expect(() => runway(j, 0, now)).toThrow();
+});
+it("removes planned income under stress and caps autonomy at the horizon", () => {
+  const j = blank();
+  j.items.push({ ...account, opening: 0 });
+  j.goals.push(goal);
+  j.ops.push({
+    ...defaults,
+    id: "o",
+    from: "a",
+    to: "",
+    kind: "income",
+    regular: true,
+    plan: true,
+    date: now,
+    amount: 10000,
+  });
+  expect(compareAllocation(j, 0, now, ["g"], false)[0].goals[0].remaining).toBe(
+    0,
+  );
+  expect(compareAllocation(j, 0, now, ["g"], true)[0].goals[0].remaining).toBe(
+    10000,
+  );
+  expect(runway(j, 6, now)).toMatchObject({ covered: 12, noExpenses: true });
 });

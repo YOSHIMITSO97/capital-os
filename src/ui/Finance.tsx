@@ -1,4 +1,4 @@
-import { allocate } from "../core/allocation";
+import { compareAllocation, runway } from "../core/allocation";
 import { savingPath } from "../core/targets";
 import { plan, debtImpact } from "../core/plan";
 import { Plan } from "./Plan";
@@ -1211,7 +1211,7 @@ export function Finance({
           <p>Задайте сумму и срок, чтобы рассчитать ежемесячный взнос.</p>
         )}
         {add("Добавить цель")}
-        {goals.length > 0 && <Allocation journal={j} asOf={asOf} />}
+        <Allocation journal={j} asOf={asOf} />
         {goals}
       </>
     );
@@ -1520,96 +1520,226 @@ function GoalCheck({
 
 function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
   const [raw, set] = useState("");
-  const a = useMemo(() => {
-    if (!raw.trim()) return null;
+  const [months, horizon] = useState(3);
+  const [loss, stress] = useState(false);
+  const [choice, choose] = useState(0);
+  const [order, reorder] = useState<string[]>([]);
+  const ids = useMemo(() => {
+    const all = journal.goals
+      .slice()
+      .sort((a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id))
+      .map((g) => g.id);
+    return [
+      ...order.filter((x) => all.includes(x)),
+      ...all.filter((x) => !order.includes(x)),
+    ];
+  }, [journal, order]);
+  const safety = useMemo(() => {
     try {
-      return allocate(journal, parseMoney(raw), asOf);
+      return runway(journal, months, asOf);
     } catch (e) {
       return e instanceof Error && e.message === "missing payment"
         ? "Укажите обязательные платежи по всем долгам."
-        : "Проверьте резерв и суммы в прогнозе.";
+        : "Проверьте суммы в прогнозе.";
     }
-  }, [raw, journal, asOf]);
+  }, [journal, months, asOf]);
+  const variants = useMemo(() => {
+    if (!raw.trim()) return null;
+    try {
+      return compareAllocation(journal, parseMoney(raw), asOf, ids, loss);
+    } catch {
+      return null;
+    }
+  }, [raw, journal, asOf, ids, loss]);
+  const a = variants?.[choice];
+  const names = ["По сроку", "По меньшему остатку", "Мой порядок"];
+  if (typeof safety === "string")
+    return <article role="alert">{safety}</article>;
   return (
     <article>
       <details>
-        <summary>Распределение между целями</summary>
-        <p>
-          Карточки целей показывают каждую цель отдельно. Здесь общий остаток
-          делится один раз, начиная с ближайшего срока.
-        </p>
-        <label>
-          Неприкосновенный резерв, ₽
-          <input
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="Введите сумму или 0"
-            value={raw}
-            onChange={(e) => set(e.target.value)}
-          />
-        </label>
-        {typeof a === "string" ? (
-          <p role="alert">{a}</p>
-        ) : (
-          a && (
-            <>
-              <h3>Сегодня и 12 полных месяцев</h3>
-              {a.partial && (
-                <p role="alert">
-                  Нет плановых доходов или расходов. Расчёт неполный.
-                </p>
-              )}
-              {a.reserveGap > 0 && (
-                <p role="alert">
-                  Максимальная нехватка до резерва · {rubles(a.reserveGap)}
-                </p>
-              )}
-              {a.goals.map((g) => (
-                <div className="record" key={g.id}>
-                  <b>{g.name}</b> · {dateLabel(g.due)}
-                  <p>Учтено из накоплений · {rubles(g.existing)}</p>
-                  {g.locked > 0 && (
-                    <small>
-                      Из них вне доступных денег · {rubles(g.locked)}
-                    </small>
-                  )}
-                  {g.expired ? (
-                    <p>Срок прошёл. Новые взносы не назначены.</p>
-                  ) : (
-                    <>
-                      <p>Дополнительно · {rubles(g.additional)}</p>
-                      <b>
-                        {g.beyond
-                          ? "Остаток цели после 12 месяцев"
-                          : "Не хватает к сроку"}{" "}
-                        · {rubles(g.remaining)}
-                      </b>
-                    </>
-                  )}
-                </div>
-              ))}
-              <p>Свободно сверх резерва в конце · {rubles(a.unassigned)}</p>
-              <details>
-                <summary>Когда распределять деньги</summary>
-                {a.periods.map((r) => (
-                  <p key={r.date}>
-                    {dateLabel(r.date)} · на цели {rubles(r.allocated)} ·
-                    останется с резервом {rubles(r.free)}
-                  </p>
-                ))}
-              </details>
-              <small>
-                Ручные накопления входят в доступные деньги. Сначала учитываем
-                накопленное, затем новые взносы. Сохраняем резерв с учётом
-                будущих обязательных платежей. Остаток текущего месяца
-                пропускаем. Потоки следующих месяцев доступны только в последний
-                день месяца. Внутри месяца возможен дефицит. Это расчёт без
-                переводов.
-              </small>
-            </>
-          )
+        <summary>Резерв при потере дохода</summary>
+        <small>
+          Без поступлений со следующего полного месяца. Учитываем все доступные
+          деньги до распределения на цели, плановые расходы и платежи по долгам.
+        </small>
+        <div className="chips">
+          {[1, 3, 6, 12].map((n) => (
+            <button
+              key={n}
+              aria-pressed={months === n}
+              onClick={() => horizon(n)}
+            >
+              {n} мес.
+            </button>
+          ))}
+        </div>
+        {safety.noExpenses && (
+          <p role="alert">
+            Расходы не запланированы. Резерв может быть занижен.
+          </p>
+        )}
+        <p>Нужно на выбранный срок · {rubles(safety.required)}</p>
+        <p>Не хватает · {rubles(safety.missing)}</p>
+        {!safety.noExpenses && (
+          <p>
+            Полных месяцев без дохода ·{" "}
+            {safety.covered === 12 ? "не менее 12" : safety.covered}
+          </p>
+        )}
+        {safety.firstGap && <p>Первый дефицит · {period(safety.firstGap)}</p>}
+        {ids.length > 0 && (
+          <button
+            className="link"
+            onClick={() => set(decimal(safety.required))}
+          >
+            Подставить резерв в распределение
+          </button>
         )}
       </details>
+      {ids.length > 0 && (
+        <details>
+          <summary>Распределение между целями</summary>
+          <p>
+            Уже накопленные суммы закрепляются по срокам. Порядок меняет только
+            новые взносы. Сценарий действует до выхода из раздела.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={loss}
+              onChange={(e) => stress(e.target.checked)}
+            />{" "}
+            Без доходов все 12 месяцев
+          </label>
+          <small>
+            Резерв остаётся неприкосновенным даже при потере дохода.
+          </small>
+          <label>
+            Неприкосновенный резерв, ₽
+            <input
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Введите сумму или 0"
+              value={raw}
+              onChange={(e) => set(e.target.value)}
+            />
+          </label>
+          {raw.trim() && !variants ? (
+            <p role="alert">Проверьте резерв и суммы в прогнозе.</p>
+          ) : (
+            a && (
+              <>
+                <h3>Сегодня и 12 полных месяцев</h3>
+                <div className="chips">
+                  {names.map((n, i) => (
+                    <button
+                      key={n}
+                      aria-pressed={choice === i}
+                      onClick={() => choose(i)}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+                {choice === 2 &&
+                  ids.map((id, i) => (
+                    <div className="row" key={id}>
+                      <span>
+                        {i + 1}. {journal.goals.find((g) => g.id === id)?.name}
+                      </span>
+                      {i > 0 && (
+                        <button
+                          onClick={() => {
+                            const next = ids.slice();
+                            [next[i], next[i - 1]] = [next[i - 1], next[i]];
+                            reorder(next);
+                          }}
+                        >
+                          Выше
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                <details>
+                  <summary>Сравнить остатки по целям</summary>
+                  <small>
+                    Сколько останется накопить к сроку или к концу 12 месяцев,
+                    если срок позже.
+                  </small>
+                  {a.goals
+                    .filter((g) => !g.expired)
+                    .map((g) => (
+                      <div key={g.id} className="record">
+                        <b>{g.name}</b>
+                        {variants?.map((v, i) => (
+                          <p key={i}>
+                            {names[i]} ·{" "}
+                            {rubles(
+                              v.goals.find((x) => x.id === g.id)!.remaining,
+                            )}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                </details>
+                {a.partial && (
+                  <p role="alert">
+                    Нет плановых доходов или расходов. Расчёт неполный.
+                  </p>
+                )}
+                {a.reserveGap > 0 && (
+                  <p role="alert">
+                    Максимальная нехватка до резерва · {rubles(a.reserveGap)}
+                  </p>
+                )}
+                {a.goals.map((g) => (
+                  <div className="record" key={g.id}>
+                    <b>{g.name}</b> · {dateLabel(g.due)}
+                    <p>Учтено из накоплений · {rubles(g.existing)}</p>
+                    {g.locked > 0 && (
+                      <small>
+                        Из них вне доступных денег · {rubles(g.locked)}
+                      </small>
+                    )}
+                    {g.expired ? (
+                      <p>Срок прошёл. Новые взносы не назначены.</p>
+                    ) : (
+                      <>
+                        <p>Дополнительно · {rubles(g.additional)}</p>
+                        <b>
+                          {g.beyond
+                            ? "Остаток цели после 12 месяцев"
+                            : "Не хватает к сроку"}{" "}
+                          · {rubles(g.remaining)}
+                        </b>
+                      </>
+                    )}
+                  </div>
+                ))}
+                <p>Свободно сверх резерва в конце · {rubles(a.unassigned)}</p>
+                <details>
+                  <summary>Когда распределять деньги</summary>
+                  {a.periods.map((r) => (
+                    <p key={r.date}>
+                      {dateLabel(r.date)} · на цели {rubles(r.allocated)} ·
+                      останется с резервом {rubles(r.free)}
+                    </p>
+                  ))}
+                </details>
+                <small>
+                  Ручные накопления входят в доступные деньги. Сначала учитываем
+                  накопленное, затем новые взносы. Сохраняем резерв с учётом
+                  будущих обязательных платежей. Остаток текущего месяца
+                  пропускаем. Потоки следующих месяцев доступны только в
+                  последний день месяца. Внутри месяца возможен дефицит. Это
+                  расчёт без переводов.
+                </small>
+              </>
+            )
+          )}
+        </details>
+      )}
     </article>
   );
 }
