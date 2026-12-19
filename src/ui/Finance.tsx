@@ -316,6 +316,7 @@ export function Finance({
         <button
           type="button"
           aria-label="Следующий месяц"
+          disabled={section === "Аналитика" && month >= current.slice(0, 7)}
           onClick={() => select(monthAt(month, 1))}
         >
           ›
@@ -612,6 +613,7 @@ export function Finance({
         <p>
           {money(saved)} из {money(g.target)} · {pct(saved, g.target)}
         </p>
+        {metric("Осталось накопить", Math.max(0, g.target - saved))}
         <progress max={g.target} value={Math.min(g.target, saved)} />
         <small>
           {status} · до {dateLabel(g.due)}
@@ -803,10 +805,156 @@ export function Finance({
       </article>
     );
   }
+  function summary(label: string, value: string, detail: string) {
+    return (
+      <article className="finance-summary">
+        <span>{label}</span>
+        <b>{value}</b>
+        <span>{detail}</span>
+      </article>
+    );
+  }
+  if (section === "Аналитика") {
+    const selected = data[data.length - 1],
+      prev = data[data.length - 2];
+    const known = (m: string) => j.items.some((p) => p.date.slice(0, 7) <= m);
+    const change = (x: number, y: number) => {
+      const d = delta(x, y);
+      return typeof d === "number" ? (d > 0 ? "+" : "") + money(d) : d;
+    };
+    const categories = [...selected.breakdown].sort((a, b) => b[1] - a[1]);
+    return (
+      <>
+        {filterMonth}
+        {!known(month) ? (
+          <article>Нет данных за этот месяц</article>
+        ) : (
+          <>
+            {summary(
+              "Свободный денежный поток",
+              money(selected.free),
+              known(prev.m)
+                ? change(selected.free, prev.free) + " к " + period(prev.m)
+                : "Нет данных за предыдущий месяц",
+            )}
+            <article>
+              <h2>Сравнение месяцев</h2>
+              <div className="comparison">
+                <small>Показатель</small>
+                <small>{period(prev.m)}</small>
+                <small>{period(month)}</small>
+                {(
+                  [
+                    ["Доходы", "income"],
+                    ["Расходы", "expenses"],
+                    ["Погашено по основному долгу", "principal"],
+                    ["Свободный поток", "free"],
+                    ["Чистый поток", "flow"],
+                  ] as const
+                ).map(([label, key]) => (
+                  <div className="compare-row" key={key}>
+                    <span>{label}</span>
+                    <span>{known(prev.m) ? money(prev[key]) : "—"}</span>
+                    <b>{money(selected[key])}</b>
+                  </div>
+                ))}
+              </div>
+              <small>
+                Свободный поток равен доходам за вычетом расходов и погашенной
+                части основного долга. Текущий месяц может быть неполным.
+              </small>
+            </article>
+            <article>
+              <h2>Расходы по категориям</h2>
+              {categories.length ? (
+                categories.map(([name, total]) =>
+                  metric(name || "Без категории", total),
+                )
+              ) : (
+                <p>Расходов нет</p>
+              )}
+            </article>
+          </>
+        )}
+        <article>
+          <h2>Динамика</h2>
+          <div className="chips">
+            {[3, 6, 12].map((n) => (
+              <button
+                key={n}
+                aria-pressed={range === n}
+                onClick={() => zoom(n)}
+              >
+                {n}М
+              </button>
+            ))}
+          </div>
+          {data
+            .slice()
+            .reverse()
+            .map((s) =>
+              !known(s.m) ? (
+                <p key={s.m}>{period(s.m)} · Нет данных</p>
+              ) : (
+                <details key={s.m}>
+                  <summary>
+                    {period(s.m)} · {money(s.wealth)}
+                  </summary>
+                  {metric("Доходы", s.income)}
+                  {metric("Расходы", s.expenses)}
+                  {metric("Основной долг погашен", s.principal)}
+                  {metric("Свободный поток", s.free)}
+                  {metric("Долг", s.debt)}
+                </details>
+              ),
+            )}
+        </article>
+        <article>
+          <h2>Структура капитала · {period(month)}</h2>
+          {!selected.list.length && <p>Нет записей на эту дату</p>}
+          {selected.list.map((p) =>
+            metric(kinds[p.kind] + " · " + p.name, p.balance + p.accrued),
+          )}
+        </article>
+      </>
+    );
+  }
+  const outstanding = debts.filter((d) => d.balance || d.accrued);
+  const nearest = outstanding
+    .filter((d) => d.due)
+    .sort((a, b) => a.due.localeCompare(b.due))[0];
+  const progress = j.goals.map((g) => ({
+    ...goalProgress(g, items),
+    due: g.due,
+    name: g.name,
+  }));
+  const active = progress
+    .filter((g) => g.first)
+    .sort((a, b) => a.due.localeCompare(b.due));
+  const overdue = progress.filter((g) => g.status === "Срок прошёл").length;
   if (category)
     return (
       <>
-        <h2>{section}</h2>
+        {category === "account"
+          ? summary(
+              "Всего на счетах",
+              money(sum(accounts.map((p) => p.balance))),
+              "Доступно сразу · " + money(report.liquid),
+            )
+          : category === "debt"
+            ? summary(
+                "Всего долгов",
+                money(report.debt),
+                "Платёж в месяц · " + money(report.monthly),
+              )
+            : summary(
+                "Прочие активы",
+                money(sum(assets.map((p) => p.balance))),
+                "По текущей оценке",
+              )}
+        {list.some((p) => p.kind === category && p.archived) && (
+          <small>Остатки архивных записей включены в итог.</small>
+        )}
         {add("Добавить " + kinds[category].toLowerCase())}
         {category === "debt" && (
           <article>
@@ -821,8 +969,20 @@ export function Finance({
             <small>
               Обязательства — основной долг и начисленные непогашенные проценты.
             </small>
-            {metric("Всего долгов", report.debt)}
-            {metric("Платёж в месяц", report.monthly)}
+            {nearest &&
+              metric(
+                (nearest.due < current
+                  ? "Проверьте дату платежа"
+                  : "Ближайший платёж") +
+                  " · " +
+                  dateLabel(nearest.due),
+                nearest.name,
+              )}
+            {outstanding.some((d) => !d.due) && (
+              <p>
+                Без даты платежа · {outstanding.filter((d) => !d.due).length}
+              </p>
+            )}
             <h2>Календарь</h2>
             {!debts.some((d) => d.due && (d.balance || d.accrued)) && (
               <p>Нет запланированных платежей</p>
@@ -890,6 +1050,23 @@ export function Finance({
   if (section === "Цели")
     return (
       <>
+        {summary(
+          "Достигнуто целей",
+          progress.filter((g) => g.status === "Достигнута").length +
+            " из " +
+            progress.length,
+          "В работе · " + active.length + "   /   Срок прошёл · " + overdue,
+        )}
+        {active.length > 0 && (
+          <article>
+            {metric("Ближайший срок", dateLabel(active[0].due))}
+            {metric("Взнос по этой цели в месяц", active[0].pace)}
+            <small>{active[0].name}</small>
+          </article>
+        )}
+        {!goals.length && (
+          <p>Задайте сумму и срок, чтобы рассчитать ежемесячный взнос.</p>
+        )}
         {add("Добавить цель")}
         {goals}
       </>
@@ -1125,44 +1302,9 @@ export function Finance({
           {goals}
         </div>
       </div>
-      {section === "Аналитика" ? (
-        <>
-          <article>
-            <h2>Динамика</h2>
-            <div className="chips">
-              {[3, 6, 12].map((n) => (
-                <button
-                  key={n}
-                  aria-pressed={range === n}
-                  onClick={() => zoom(n)}
-                >
-                  {n}М
-                </button>
-              ))}
-            </div>
-            {data.map((s) => (
-              <details key={s.m}>
-                <summary>
-                  {period(s.m)} · {money(s.wealth)}
-                </summary>
-                {metric("Доходы", s.income)}
-                {metric("Расходы", s.expenses)}
-                {metric("Долг", s.debt)}
-              </details>
-            ))}
-          </article>
-          <article>
-            <h2>Структура капитала</h2>
-            {list.map((p) =>
-              metric(kinds[p.kind] + " · " + p.name, p.balance + p.accrued),
-            )}
-          </article>
-        </>
-      ) : (
-        <button className="link" onClick={() => navigate("Аналитика")}>
-          Подробная аналитика →
-        </button>
-      )}
+      <button className="link" onClick={() => navigate("Аналитика")}>
+        Подробная аналитика →
+      </button>
     </>
   );
 }

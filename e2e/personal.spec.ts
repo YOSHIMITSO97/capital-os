@@ -475,3 +475,39 @@ test("first expense continues after account creation and nested navigation stays
   await button(page, "Назад · Обзор").click();
   await expect(page.locator(".plot strong")).toHaveText("80 ₽");
 });
+test("financial summaries reconcile with first expense and respect privacy", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Расход");
+  await page.getByLabel("Название").fill("Test wallet");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await click("Сохранить");
+  await page.getByLabel("Списание").fill("20,05");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  const total = page.locator(".finance-summary b");
+  await click("Счета");
+  await expect(total).toHaveText("79,95 ₽");
+  await click("Долги");
+  await expect(total).toHaveText("0 ₽");
+  await click("Ещё");
+  await click("Цели");
+  await expect(total).toHaveText("0 из 0");
+  await click("Ещё");
+  await click("Аналитика");
+  await expect(total).toContainText("20,05 ₽");
+  await expect(
+    page.locator(".compare-row").filter({ hasText: "Расходы" }).locator("b"),
+  ).toHaveText("20,05 ₽");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Предыдущий месяц");
+  await expect(page.getByText("Нет данных за этот месяц")).toBeVisible();
+  await click("Следующий месяц");
+  await click("Скрыть суммы");
+  await expect(page.locator("body")).not.toContainText("₽");
+});

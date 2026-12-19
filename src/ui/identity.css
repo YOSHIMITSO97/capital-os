@@ -222,3 +222,45 @@ body[style] {
     gap: 14px;
   }
 }
+#root .finance-summary {
+  background:
+    radial-gradient(ellipse at 98% -22%, #397ffb, transparent 70%),
+    linear-gradient(130deg, #193a89, #0c1730);
+  color: #e2edff;
+  display: grid;
+  gap: 8px;
+  padding: 22px;
+  font-size: 14px;
+}
+.finance-summary b {
+  color: white;
+  font-size: clamp(24px, 7vw, 34px);
+  letter-spacing: -0.7px;
+}
+.comparison {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0 6px;
+  font-size: clamp(12px, 3vw, 16px);
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0;
+}
+.compare-row {
+  display: contents;
+}
+.compare-row > * {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  min-width: 0;
+}
+.compare-row > *:not(:first-child),
+.comparison > small:not(:first-child) {
+  text-align: right;
+}
+#root .compare-row b {
+  font-size: inherit;
+  line-height: inherit;
+}
+#root .finance-summary b {
+  font-size: clamp(24px, 7vw, 34px);
+}
