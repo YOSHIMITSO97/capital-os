@@ -204,52 +204,50 @@
     align-items: start;
   }
 }
-@media (prefers-color-scheme: light) {
-  body[style] {
-    background: #f4f5fb !important;
-    color: #191c34;
-    color-scheme: light;
-    --accent: #454bab;
-    --line: #23265a1c;
-  }
-  .pf {
-    --surface: #f5f6fb;
-  }
-  article,
-  .ai,
-  nav,
-  .hero {
-    background: white;
-    box-shadow: 0 1px 5px #1f244609;
-  }
-  nav,
-  small,
-  .build dt,
-  .tools button,
-  .ranges button {
-    color: #565d75;
-  }
-  .tools small,
-  .chips [aria-pressed="true"] {
-    background: #edefff;
-  }
-  .pf .recovery code {
-    color: white;
-  }
-  .connection,
-  .pf .reminder,
-  .pf [role="alert"] {
-    color: #91411b;
-  }
-  .connection.online,
-  .pf .ok,
-  .flow article:first-child b,
-  .flow article:first-child svg {
-    color: #13734b;
-  }
-  .cover {
-    color-scheme: dark;
-  }
+:where(html[data-theme="light"]) body[style] {
+  background: #f4f5fb !important;
+  color: #191c34;
+  color-scheme: light;
+  --accent: #454bab;
+  --line: #23265a1c;
+}
+:where(html[data-theme="light"]) .pf {
+  --surface: #f5f6fb;
+}
+:where(html[data-theme="light"]) article,
+:where(html[data-theme="light"]) .ai,
+:where(html[data-theme="light"]) nav,
+:where(html[data-theme="light"]) .hero {
+  background: white;
+  box-shadow: 0 1px 5px #1f244609;
+}
+:where(html[data-theme="light"]) nav,
+:where(html[data-theme="light"]) small,
+:where(html[data-theme="light"]) .build dt,
+:where(html[data-theme="light"]) .tools button,
+:where(html[data-theme="light"]) .ranges button {
+  color: #565d75;
+}
+:where(html[data-theme="light"]) .tools small,
+:where(html[data-theme="light"]) .chips [aria-pressed="true"] {
+  background: #edefff;
+}
+:where(html[data-theme="light"]) .pf .recovery code {
+  color: white;
+}
+:where(html[data-theme="light"]) .connection,
+:where(html[data-theme="light"]) .pf .reminder,
+:where(html[data-theme="light"]) .pf [role="alert"] {
+  color: #91411b;
+}
+:where(html[data-theme="light"]) .connection.online,
+:where(html[data-theme="light"]) .pf .ok,
+:where(html[data-theme="light"]) .flow article:first-child b,
+:where(html[data-theme="light"]) .flow article:first-child svg {
+  color: #13734b;
+}
+:where(html[data-theme="light"]) .cover {
+  color-scheme: dark;
 }
 .pf nav {
   background: #14151c;
@@ -270,10 +268,8 @@
 .pf .hero .metric {
   padding-block: 9px;
 }
-@media (prefers-color-scheme: light) {
-  .pf nav {
-    background: white;
-  }
+:where(html[data-theme="light"]) .pf nav {
+  background: white;
 }
 .pf article {
   padding: 14px;

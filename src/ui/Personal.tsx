@@ -1,3 +1,4 @@
+import { bindingFor, claim, trust, untrust } from "../storage/trusted";
 import { registration, register, quick, forget } from "../storage/passkey";
 import { seconds, options, type Policy } from "../storage/idle";
 import {
@@ -8,6 +9,10 @@ import {
   type FormEvent,
 } from "react";
 import {
+  History,
+  TrendingUp,
+  Sun,
+  Moon,
   LockKeyhole,
   Eye,
   EyeOff,
@@ -79,6 +84,42 @@ function Secret({
 }
 const lock = () => personalVault.lock();
 const stamp = (time: number) => (time ? moscow(time) : "Ещё не было");
+const themeKey = "capital-appearance";
+function applyTheme(dark: boolean) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? "#090f23" : "#eef2f8");
+}
+applyTheme(localStorage.getItem(themeKey) === "dark");
+function ThemeSwitch() {
+  const [dark, setDark] = useState(
+    document.documentElement.dataset.theme === "dark",
+  );
+  return (
+    <button
+      type="button"
+      className="themeToggle"
+      role="switch"
+      aria-label="Тёмная тема"
+      aria-checked={dark}
+      onClick={() => {
+        const next = !dark;
+        applyTheme(next);
+        setDark(next);
+        try {
+          localStorage.setItem(themeKey, next ? "dark" : "light");
+        } catch {
+          /* session only */
+        }
+      }}
+    >
+      <Sun size={16} />
+      <Moon size={16} />
+    </button>
+  );
+}
+
 export function Personal({ online, hidden, hide, about, exit }: Props) {
   const [reg, setReg] = useState<Awaited<ReturnType<typeof registration>>>();
   const [prf, support] = useState(false);
@@ -110,6 +151,50 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
   const [saved, setSaved] = useState("");
   const slot = live?.slot ?? db?.current;
   const box = slot?.box;
+  const [bound, setBound] = useState<Awaited<ReturnType<typeof bindingFor>>>();
+  const attempted = useRef(false);
+  useEffect(() => {
+    if (!box) return;
+    let active = true;
+    bindingFor(box)
+      .then((b) => {
+        if (active) setBound(b);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [box?.master.salt, box?.vault]);
+  const trusted =
+    bound && bound.master === box?.master.salt && bound.vault === box.vault;
+  useEffect(() => {
+    if (
+      !online ||
+      live ||
+      !slot ||
+      !box ||
+      !trusted ||
+      !bound ||
+      attempted.current ||
+      personalVault.epoch() !== 0
+    )
+      return;
+    attempted.current = true;
+    void run("Вход", async () => {
+      const keys = await claim(box, bound);
+      if (!keys) return;
+      try {
+        const journal = await unseal(keys, box);
+        guard();
+        personalVault.attach(keys);
+        if (localStorage.getItem("privacy") === null) hide(false);
+        setLive({ keys, slot, journal });
+      } catch (e) {
+        keys.lock();
+        throw e;
+      }
+    });
+  }, [online, trusted, live]);
   const syncLabel = rejected
     ? "Изменение не сохранено"
     : busy === "Синхронизация"
@@ -175,6 +260,14 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
             /поврежд|в другой вкладке|сегменты/i.test(e.message)))
       ) {
         lock();
+        return;
+      }
+      if (name === "Привязка" || name === "Вход") {
+        warn(
+          name === "Привязка"
+            ? "Не удалось привязать устройство. Проверьте пароль приложения и подключение."
+            : "Войдите заново или откройте данные мастер-фразой.",
+        );
         return;
       }
       if (name === "Ключ устройства") {
@@ -276,6 +369,13 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
             } else {
               const data =
                 mode === "remote" && online ? await remote(guard) : box;
+              if (!data && mode === "remote" && online) {
+                guard();
+                warn(
+                  "На сервере нет копии. Откройте прежний браузер или выберите «Из файла».",
+                );
+                return;
+              }
               if (!data) throw Error();
               candidate = data;
               keys = await Keys.unlock(data, password, recovery);
@@ -319,6 +419,7 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
             }
           }
           keys = undefined;
+          window.scrollTo(0, 0);
           setCode("");
           setMode("local");
           useCode(false);
@@ -483,9 +584,12 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
         <h1>
           CAPITAL OS<span>.</span>
         </h1>
-        <small>{live ? section : "Личные финансы"}</small>
+        <small>{live ? section : "Главная"}</small>
       </div>
-      <div className="tools">{live && controls}</div>
+      <div className="tools">
+        <ThemeSwitch />
+        {live && controls}
+      </div>
     </header>
   );
   const status = (
@@ -495,14 +599,56 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
       {notice && <p className="ok">{notice}</p>}
     </div>
   );
+  const accessPanel = useRef<HTMLElement>(null);
   if (!live)
     return (
-      <div className="pf narrow">
+      <div className="pf narrow welcome">
         {title}
+        <div className="plot privateHome">
+          <small>Чистый капитал</small>
+          <div className="mask" aria-label="Сумма скрыта">
+            •••••• ₽
+          </div>
+          <div>
+            <LockKeyhole size={15} /> Суммы и график скрыты
+          </div>
+        </div>
+        {db && (
+          <div className="shortcuts" aria-label="После разблокировки">
+            {(
+              [
+                ["Счета", WalletCards],
+                ["Операции", History],
+                ["Цели", Target],
+                ["Прогноз", TrendingUp],
+              ] as const
+            ).map(([name, Icon]) => (
+              <button
+                key={name}
+                disabled={!!busy}
+                aria-pressed={section === name}
+                onClick={() => {
+                  const target = section === name ? "Главная" : name;
+                  setParent("Главная");
+                  go(target);
+                  accessPanel.current?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                <Icon />
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         {status}
         {db && (
-          <article>
-            <ShieldCheck size={30} />
+          <article ref={accessPanel}>
+            {section !== "Главная" && (
+              <p aria-live="polite">
+                После разблокировки откроется раздел «{section}».
+              </p>
+            )}
+            <ShieldCheck size={24} />
             <h2>
               {slot
                 ? "Хранилище заблокировано"
@@ -511,9 +657,11 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                   : "Настройка защиты"}
             </h2>
             <p>
-              Локальная защита независима от входа на сервер. Используйте
-              отдельную фразу от 12 символов. До завершения испытаний — только
-              тестовые данные.
+              {slot
+                ? "Откройте свои счета, цели и прогноз."
+                : db.legacy
+                  ? "Перенесите предыдущие записи."
+                  : "В этом браузере нет локальной копии. Уже пользовались CAPITAL OS? Выберите «С сервера» или загрузите копию из файла."}
             </p>
             {db.legacy > 0 && (
               <p>
@@ -541,18 +689,25 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
               </details>
             )}
             <fieldset disabled={!!busy}>
-              <div className="chips">
+              {trusted && online && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => location.assign("/auth/login")}
+                >
+                  Войти по паролю приложения
+                </button>
+              )}
+              <div className="chips accessOptions">
                 {[
                   ...(slot
                     ? [["local", "Открыть"]]
-                    : online
-                      ? [["create", db.legacy ? "Перенести" : "Создать"]]
+                    : online && !db.legacy
+                      ? [["remote", "С сервера"]]
                       : []),
-                  ...(online && !db.legacy
-                    ? [
-                        ["import", "Из файла"],
-                        ...(!slot ? [["remote", "С сервера"]] : []),
-                      ]
+                  ...(online && !db.legacy ? [["import", "Из файла"]] : []),
+                  ...(online && !slot
+                    ? [["create", db.legacy ? "Перенести" : "Создать"]]
                     : []),
                 ].map(([key, title]) => (
                   <button
@@ -603,6 +758,18 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                   onSubmit={submit}
                   autoComplete="off"
                 >
+                  {mode === "create" && (
+                    <p>
+                      Придумайте отдельную мастер-фразу от 12 символов. Пока
+                      используйте только тестовые данные.
+                    </p>
+                  )}
+                  {mode === "remote" && (
+                    <p>
+                      Введите прежнюю мастер-фразу. Перед открытием вы увидите
+                      дату копии и число записей.
+                    </p>
+                  )}
                   {mode === "import" && (
                     <label>
                       Файл .capital
@@ -639,7 +806,10 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
           </article>
         )}
         {exit}
-        {about}
+        <details open={!online}>
+          <summary>Сведения о версии</summary>
+          {about}
+        </details>
       </div>
     );
   const { keys, journal } = live;
@@ -801,6 +971,57 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
     <>
       <article>
         <h2>Безопасность</h2>
+        {trusted ? (
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void run("Отключение", async () => {
+                await untrust();
+                setBound(undefined);
+              })
+            }
+          >
+            Отключить вход одним паролем
+          </button>
+        ) : (
+          online && (
+            <details>
+              <summary>Вход одним паролем</summary>
+              <p>
+                Только для личного устройства. После входа с паролем приложения
+                этот браузер сможет открыть данные без второго секрета.
+                Сохраните мастер-фразу для восстановления, смены пароля и работы
+                офлайн.
+              </p>
+              <form
+                method="post"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const password = String(
+                    new FormData(e.currentTarget).get("password"),
+                  );
+                  e.currentTarget.reset();
+                  void run("Привязка", async () => {
+                    setBound(
+                      await trust(live.slot.box, live.keys, password, guard),
+                    );
+                  });
+                }}
+              >
+                <label>
+                  Пароль приложения
+                  <input
+                    name="password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+                <button disabled={!!busy}>Доверять этому устройству</button>
+              </form>
+            </details>
+          )
+        )}
         {(Object.keys(options) as Policy[]).map((kind) => (
           <label key={kind}>
             {kind === "idle" ? "Бездействие" : "После сворачивания"}

@@ -31,7 +31,23 @@ export class OwnerSessions extends DurableObject {
   ready() {
     return true;
   }
-  async login(password, ip) {
+  grants = new Map();
+  async claim(token, id) {
+    const secret = this.env.OWNER_PASSWORD;
+    const key = await sessionKey(secret, "v2:" + token);
+    const index = Array.from(new Uint8Array(key)).join(".");
+    const grant = this.grants.get(index);
+    this.grants.delete(index);
+    if (
+      !grant ||
+      grant.id !== id ||
+      grant.until <= Date.now() ||
+      !this.policy.check(key, "read", Date.now())
+    )
+      return null;
+    return sessionKey(secret, "device-wrap-v1:" + id);
+  }
+  async login(password, ip, device, bind) {
     const secret = this.env.OWNER_PASSWORD;
     const source = await sessionKey(secret, "source:" + ip);
     const slot = this.policy.reserve(source, Date.now());
@@ -48,6 +64,19 @@ export class OwnerSessions extends DurableObject {
     ).join("");
     const key = await sessionKey(secret, "v2:" + token);
     this.policy.issue(slot, key, Date.now());
+    if (bind) {
+      this.policy.check(key, "logout", Date.now());
+      return { binding: await sessionKey(secret, "device-wrap-v1:" + bind) };
+    }
+    if (device) {
+      for (const [index, g] of this.grants)
+        if (g.until <= Date.now()) this.grants.delete(index);
+      if (this.grants.size < 64)
+        this.grants.set(Array.from(new Uint8Array(key)).join("."), {
+          id: device,
+          until: Date.now() + 30000,
+        });
+    }
     return { token };
   }
   async check(token, action = "read") {
@@ -76,7 +105,7 @@ function loginPage(status = 200, message = "", headers = {}) {
     `<!doctype html><html lang="ru"><meta charset="utf-8">
  <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>Вход · CAPITAL OS</title>
- <style>body{color-scheme:dark;margin:0;background:radial-gradient(ellipse at 80% -20%,#204cce,transparent 65%),#090f23;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(80vw,340px);background:#101b35;padding:24px;border-radius:26px;box-shadow:0 16px 52px #0003}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#97eeff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#97eeff;color:#101116;font-weight:600;cursor:pointer}</style>
+ <style>body{color-scheme:dark;margin:0;background:radial-gradient(ellipse at 80% -20%,#204cce,transparent 65%),#090f23;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(80vw,340px);background:#101b35;padding:24px;border-radius:26px;box-shadow:0 16px 52px #0003}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#97eeff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#97eeff;color:#101116;font-weight:600;cursor:pointer}h1{word-spacing:.16em}body{background:#eef2f8;color-scheme:light}form{background:radial-gradient(ellipse at 87% -27%,#459bff,#204cce 29%,transparent 68%),#0c1730;box-shadow:0 12px 40px #09173524;border-radius:26px}input{background:#fff;color:#101b35}p{color:#d7e5ff}button{border:none;border-radius:17px}</style>
  <form action="/auth/login" method="post">
  <h1>CAPITAL OS<span>.</span></h1><p>Закрытое тестирование</p>
  <label>Пароль владельца<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
@@ -95,12 +124,12 @@ function setCookie(value, age) {
     "; Path=/; Secure; HttpOnly; SameSite=Strict"
   );
 }
-function getToken(request) {
+function getToken(request, cookieName = cookie) {
   const matches = (request.headers.get("Cookie") ?? "")
     .split(";")
     .map((s) => s.trim())
-    .filter((s) => s.startsWith(cookie + "="));
-  const value = matches[0]?.slice(cookie.length + 1);
+    .filter((s) => s.startsWith(cookieName + "="));
+  const value = matches[0]?.slice(cookieName.length + 1);
   return matches.length === 1 && /^[a-f0-9]{64}$/.test(value) ? value : null;
 }
 async function handle(request, env) {
@@ -119,6 +148,20 @@ async function handle(request, env) {
   const logout = url.pathname === "/auth/logout";
   const all = url.pathname === "/auth/logout-all";
   const activity = url.pathname === "/auth/activity";
+  const device = getToken(request, "__Host-capital-device");
+  const binary = { "Content-Type": "application/octet-stream" };
+  if (url.pathname === "/auth/device") {
+    if (
+      request.method !== "POST" ||
+      request.headers.get("Origin") !== url.origin
+    )
+      return reply(403);
+    const token = getToken(request);
+    if (!device || !token || request.headers.get("X-Capital-Device") !== device)
+      return reply(204);
+    const data = await owner.claim(token, device);
+    return data ? reply(200, data, binary) : reply(204);
+  }
   if (login && request.method === "GET") return loginPage();
   if (request.method === "POST" && (login || logout || all || activity)) {
     if (request.headers.get("Origin") !== url.origin) return reply(403);
@@ -148,14 +191,27 @@ async function handle(request, env) {
       return reply(400);
     const form = new URLSearchParams(await request.text());
     if (form.getAll("password").length !== 1) return reply(400);
-    const { token, retry } = await owner.login(
+    const bind = request.headers.get("X-Capital-Bind");
+    if (bind !== null) {
+      const current = getToken(request);
+      if (
+        !/^[a-f0-9]{64}$/.test(bind) ||
+        !current ||
+        !(await owner.check(current))
+      )
+        return reply(403);
+    }
+    const { token, retry, binding } = await owner.login(
       form.get("password"),
       request.headers.get("CF-Connecting-IP") || "unknown",
+      device,
+      bind,
     );
     if (retry)
       return loginPage(429, "Слишком много попыток. Повторите через минуту.", {
         "Retry-After": String(retry),
       });
+    if (binding) return reply(200, binding, binary);
     if (!token) return loginPage(401, "Не удалось войти");
     return reply(303, null, {
       "Set-Cookie": setCookie(token, lifetime),

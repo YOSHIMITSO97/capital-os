@@ -172,22 +172,20 @@ body[style] {
   height: 70px;
   background: url("./brand/Layers.svg") center/contain no-repeat;
 }
-@media (prefers-color-scheme: light) {
-  body[style] {
-    background: #eef2f8 !important;
-    --accent: #204cce;
-    --line: #13234520;
-  }
-  .windows {
-    background: white;
-  }
-  #root .flow article:first-child b,
-  #root .flow article:first-child svg {
-    color: #007859;
-  }
-  #root .flow article:nth-child(2) svg {
-    color: #b33438;
-  }
+:where(html[data-theme="light"]) body[style] {
+  background: #eef2f8 !important;
+  --accent: #204cce;
+  --line: #13234520;
+}
+:where(html[data-theme="light"]) .windows {
+  background: white;
+}
+:where(html[data-theme="light"]) #root .flow article:first-child b,
+:where(html[data-theme="light"]) #root .flow article:first-child svg {
+  color: #007859;
+}
+:where(html[data-theme="light"]) #root .flow article:nth-child(2) svg {
+  color: #b33438;
 }
 @media (max-width: 360px) {
   #root .tools {
@@ -263,4 +261,135 @@ body[style] {
 }
 #root .finance-summary b {
   font-size: clamp(24px, 7vw, 34px);
+}
+#root h1 {
+  word-spacing: 0.16em;
+}
+#root h1 span {
+  margin-left: -4px;
+}
+.plot svg[role="slider"],
+.plot svg[role="slider"] * {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.plot svg[role="slider"]:focus {
+  outline: none;
+}
+.plot svg[role="slider"]:focus-visible {
+  outline: 2px solid #97eeff;
+  outline-offset: 3px;
+}
+#root .themeToggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 62px;
+  height: 44px;
+  padding: 0 9px;
+  color: #516380;
+  isolation: isolate;
+}
+.themeToggle:before,
+.themeToggle:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: 30px;
+}
+.themeToggle:before {
+  inset: 5px 0;
+  background: #dce4f2;
+}
+.themeToggle:after {
+  width: 28px;
+  height: 28px;
+  left: 3px;
+  background: white;
+  box-shadow: 0 2px 6px #08163525;
+}
+#root .themeToggle[aria-checked="true"] {
+  color: #b4c8eb;
+}
+.themeToggle[aria-checked="true"]:before {
+  background: #253252;
+}
+.themeToggle[aria-checked="true"]:after {
+  left: 31px;
+  background: #204cce;
+}
+.themeToggle[aria-checked="true"] svg:last-child {
+  color: white;
+}
+.privateHome {
+  border-radius: 26px;
+  padding: 28px 14px;
+  margin: 12px 0;
+}
+.privateHome > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.privateHome .mask {
+  font-size: 34px;
+  letter-spacing: 3px;
+  color: white;
+  margin: 6px 0 12px;
+}
+#root .welcome article {
+  padding: 18px;
+}
+.welcome article > svg {
+  color: var(--accent);
+  float: right;
+  margin-top: 8px;
+}
+.welcome p {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.accessOptions button {
+  flex: auto;
+  background: var(--line);
+}
+.accessOptions button[aria-pressed="true"],
+.accessOptions:not(:has([aria-pressed="true"])) button:first-child {
+  background: #204cce;
+  color: white;
+}
+.welcome summary {
+  padding: 12px;
+  font-size: 14px;
+  color: var(--accent);
+}
+@media (max-width: 370px) {
+  #root .pf .tools {
+    gap: 1px;
+  }
+  #root .pf header button:not(.themeToggle) {
+    padding: 3px;
+    min-width: 30px;
+  }
+  #root .pf h1 {
+    font-size: 16px;
+  }
+  #root .pf h1:before {
+    width: 23px;
+  }
+}
+.privateHome svg {
+  width: 15px;
+  margin: 0;
+}
+.welcome .shortcuts button[aria-pressed="true"] {
+  background: #468aff24;
+  color: var(--accent);
+}
+.welcome .shortcuts button svg {
+  background: linear-gradient(145deg, #345bb6, #132850);
+  color: #aff0ff;
 }

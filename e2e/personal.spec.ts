@@ -775,3 +775,45 @@ test("one navigation and both forecast paths after unlock", async ({
   await expect(page.locator("nav")).toHaveCount(0);
   await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
 });
+
+test("private dashboard, theme persistence and forecast shortcut", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 710 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await enter(page);
+  const toggle = page.getByRole("switch", { name: "Тёмная тема" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator(".privateHome")).toBeVisible();
+  await expect(page.locator(".plot strong, .plot [role=slider]")).toHaveCount(
+    0,
+  );
+  await toggle.click();
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await create(page);
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  const click = async (name: string) => button(page, name).click();
+  await page.getByRole("button", { name: "Финансы", exact: true }).click();
+  await click("Счета");
+  await click("Добавить счёт");
+  await page.getByLabel("Название").fill("Кошелёк");
+  await page.getByLabel("Начальный остаток").fill("1500");
+  await page.getByLabel("Дата открытия").fill("2025-11-02");
+  await click("Сохранить");
+  await page.getByText("Кошелёк", { exact: true }).waitFor();
+  await click("Главная");
+  const chart = page.getByRole("slider", { name: "История капитала" });
+  await chart.click();
+  await expect(chart).toHaveCSS("outline-style", "none");
+  await chart.press("Home");
+  await expect(chart).toHaveAttribute("aria-valuenow", "0");
+  await button(page, "Заблокировать").click();
+  await button(page, "Прогноз").click();
+  await expect(page.locator(".plot strong, .plot [role=slider]")).toHaveCount(
+    0,
+  );
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await button(page, "Разблокировать").click();
+  await expect(page.getByText("Финансовый стресс-тест")).toBeVisible();
+});
