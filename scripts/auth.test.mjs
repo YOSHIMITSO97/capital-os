@@ -54,6 +54,44 @@ test("closed without secret", { timeout: 30000 }, async (t) => {
   for (const path of [...paths, "/auth/login"])
     assert.equal((await api.get(path)).status(), 503, path);
 });
+test("login page fits mobile and desktop and keeps the native form", { timeout: 45000 }, async (t) => {
+  const { context } = await start(t, { OWNER_PASSWORD: random() });
+  const page = await context.newPage();
+  const response = await page.goto("/auth/login");
+  assert.equal(response.status(), 200);
+  assert.match(response.headers()["content-security-policy"], /default-src 'none'/);
+  assert.match(response.headers()["cache-control"], /no-store/);
+  const input = page.getByLabel("Пароль владельца");
+  const button = page.getByRole("button", { name: "Войти", exact: true });
+  assert.equal(await input.getAttribute("autocomplete"), "current-password");
+  assert.equal(await input.getAttribute("type"), "password");
+  assert.equal(await input.getAttribute("name"), "password");
+  assert.equal(await input.getAttribute("maxlength"), "256");
+  assert.equal(await input.getAttribute("required"), "");
+  assert.equal(await page.locator("form").getAttribute("method"), "post");
+  assert.equal(await page.locator("form").getAttribute("action"), "/auth/login");
+  for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    assert.ok(await input.isVisible());
+    assert.ok(await button.isVisible());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const box = await button.boundingBox();
+    assert.ok(box && box.height >= 44 && box.y + box.height <= height);
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await input.fill("incorrect");
+  const [failed] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/auth/login") && r.request().method() === "POST"),
+    button.click(),
+  ]);
+  assert.equal(failed.status(), 401);
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.getByRole("alert").innerText(), "Не удалось войти");
+  assert.equal(await input.inputValue(), "");
+  assert.ok(await button.isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
 test(
   "owner session protects all Vite files and logout revokes it",
   { timeout: 45000 },

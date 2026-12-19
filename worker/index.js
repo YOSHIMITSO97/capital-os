@@ -73,15 +73,62 @@ function reply(status, body = null, headers = {}) {
 function loginPage(status = 200, message = "", headers = {}) {
   return reply(
     status,
-    `<!doctype html><html lang="ru"><meta charset="utf-8">
- <meta name="viewport" content="width=device-width, initial-scale=1">
- <title>Вход · CAPITAL OS</title>
- <style>body{color-scheme:dark;margin:0;background:#101116;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(82vw,340px)}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#acb3ff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#acb3ff;color:#101116;font-weight:600;cursor:pointer}</style>
- <form action="/auth/login" method="post">
- <h1>CAPITAL OS<span>.</span></h1><p>Закрытое тестирование</p>
- <label>Пароль владельца<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
- ${message ? '<p role="alert">' + message + "</p>" : ""}
- <button>Войти</button></form></html>`,
+    `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101116">
+  <title>Вход · CAPITAL OS</title>
+  <style>
+    *{box-sizing:border-box}
+    html{color-scheme:dark;background:#101116}
+    body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;
+      padding:24px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));
+      background:radial-gradient(ellipse at 50% 0%,#25293b 0%,transparent 55%),#101116;
+      color:#f6f6fa;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    main{width:100%;max-width:400px}
+    .brand{display:flex;align-items:center;gap:14px;margin:0 0 42px}
+    .mark{display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid #52566d;border-radius:13px;
+      background:linear-gradient(145deg,#393d54,#222534);box-shadow:0 5px 16px #0003}
+    .mark::before{content:"";width:20px;height:20px;border:4px solid #c5cbff;border-right-color:transparent;border-radius:50%;transform:rotate(-30deg)}
+    .wordmark{font-size:20px;letter-spacing:-.7px;font-weight:650;line-height:1.15}
+    .wordmark span{color:#acb3ff}
+    .edition{display:block;color:#a8acbf;font-size:12px;letter-spacing:.04em;margin-top:4px}
+    form{padding:30px;border:1px solid #363947;border-radius:24px;background:linear-gradient(150deg,#22242f,#191b23 75%);
+      box-shadow:0 24px 70px #0005}
+    h1{font-size:29px;letter-spacing:-1.1px;font-weight:620;line-height:1.15;margin:0 0 28px}
+    label{display:block;color:#d4d7e5;font-size:13px;font-weight:550;margin-bottom:9px}
+    input,button{display:block;width:100%;min-height:54px;font:inherit;border:1px solid transparent;border-radius:12px}
+    input{padding:14px 15px;background:#11131a;border-color:#45495c;color:#f6f6fa;font-size:16px}
+    input::placeholder{color:#868b9e}
+    input:focus{border-color:#acb3ff;outline:2px solid #acb3ff55;outline-offset:2px}
+    button{margin-top:22px;padding:13px 15px;background:#bdc4ff;color:#15172a;font-weight:700;cursor:pointer}
+    button:hover{background:#d0d5ff}
+    button:active{background:#a6aff5}
+    button:focus-visible{outline:2px solid #d5d9ff;outline-offset:4px}
+    .error{margin:14px 0 0;padding:12px 14px;border:1px solid #865154;border-radius:10px;
+      background:#39262e;color:#ffc6c6;font-size:14px;line-height:1.45}
+    @media(max-width:365px){body{padding-inline:16px}form{padding:24px 20px}.brand{margin-bottom:28px}h1{font-size:26px}}
+    @media(max-height:500px){.brand{margin-bottom:20px}}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div><div class="wordmark">CAPITAL OS<span>.</span></div><span class="edition">Founder Edition</span></div>
+    </div>
+    <form action="/auth/login" method="post">
+      <h1>Вход в аккаунт</h1>
+      <label for="password">Пароль владельца</label>
+      <input id="password" type="password" name="password" autocomplete="current-password" maxlength="256" placeholder="Введите пароль" required>
+      ${message ? '<p class="error" role="alert">' + message + "</p>" : ""}
+      <button type="submit">Войти</button>
+    </form>
+  </main>
+</body>
+</html>`,
     { "Content-Type": "text/html; charset=utf-8", ...headers },
   );
 }
