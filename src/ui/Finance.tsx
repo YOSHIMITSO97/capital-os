@@ -1,3 +1,4 @@
+import { Month } from "./Month";
 import { compareAllocation, runway } from "../core/allocation";
 import { savingPath } from "../core/targets";
 import { plan, debtImpact } from "../core/plan";
@@ -281,6 +282,14 @@ export function Finance({
           void: false,
         };
         if (op) {
+          if (
+            op.planId &&
+            !event.plan &&
+            op.kind === event.kind &&
+            op.from === event.from &&
+            op.date.slice(0, 7) === event.date.slice(0, 7)
+          )
+            event.planId = op.planId;
           next.history.push(op);
           next.ops[next.ops.findIndex((x) => x.id === edit)] = event;
         } else next.ops.push(event);
@@ -1306,8 +1315,18 @@ export function Finance({
       <>
         {filterMonth}
         {add("Задать лимит")}
+        {month === asOf.slice(0, 7) && <Month j={j} asOf={asOf} save={save} />}
         <article>
           {metric("План доходов", report.plannedIncome)}
+          {metric("Доходы по факту", report.income)}
+          {metric(
+            "Доходы сверх плана (+) или ниже (−)",
+            delta(report.income, report.plannedIncome),
+          )}
+          {metric(
+            "Расходы сверх плана (+) или ниже (−)",
+            delta(report.expenses, report.plannedExpense),
+          )}
           {metric("План расходов", report.plannedExpense)}
           {metric("Расходы", report.expenses)}
           {metric(
