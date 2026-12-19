@@ -528,6 +528,15 @@ test("forecast compares monthly changes without writing journal and clears on hi
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
+  await page.getByLabel("Сумма решения, ₽").fill("1000");
+  await page.getByLabel("Накопления, % годовых").fill("12");
+  await page.getByLabel("Инвестиции, % годовых").fill("-10");
+  const sim = page.locator("article").filter({ hasText: "Симулятор решений" });
+  await sim.locator("summary").filter({ hasText: "Покупка" }).click();
+  await expect(sim).toContainText("-1 059,85 ₽");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
   await click("Сбросить сценарий");
   await expect(page.locator(".finance-summary b")).toHaveText("0 ₽");
   await page.getByLabel("Дополнительный доход, ₽").fill("42");
@@ -535,6 +544,7 @@ test("forecast compares monthly changes without writing journal and clears on hi
   await expect(page.locator("body")).not.toContainText("₽");
   await click("Показать суммы");
   await expect(page.getByLabel("Дополнительный доход, ₽")).toHaveValue("");
+  await expect(page.getByLabel("Сумма решения, ₽")).toHaveValue("");
   expect(await inspect(page)).toBe(before);
 });
 test("debt calculator shows extra allocation, future cash gap and hides private results", async ({

@@ -378,7 +378,7 @@ export function forecast(
   order: "rate" | "small",
   start = today().slice(0, 7),
   once = 0,
-  mode: "term" | "payment" | "original" = "term",
+  mode: "term" | "payment" | "original" | "once" = "term",
   maxMonths = 600,
 ) {
   assert(amount(extra) && amount(once));
@@ -457,6 +457,8 @@ export function forecast(
     active.sort((a, b) =>
       order === "rate" ? b.rate - a.rate : a.balance - b.balance,
     );
+    if (mode === "once")
+      remaining = Math.min(remaining, months === 0 ? once : 0);
     if (mode !== "original")
       for (const d of active) {
         const before = d.balance;

@@ -96,3 +96,88 @@ export function debtImpact(
     months,
   };
 }
+
+// One decision after the first month's scheduled payments. Rates are net annual %.
+export function compareDecisions(
+  p: ReturnType<typeof plan>,
+  cash: number,
+  savings: number,
+  investment: number,
+  resale: number,
+) {
+  const start = p.rows[0],
+    end = p.rows.at(-1)!;
+  if (
+    !Number.isSafeInteger(cash) ||
+    cash <= 0 ||
+    !Number.isSafeInteger(resale) ||
+    resale < 0 ||
+    ![savings, investment].every(
+      (v) => Number.isFinite(v) && v >= -100 && v <= 1000,
+    ) ||
+    savings < 0
+  )
+    throw Error();
+  const options: {
+    name: string;
+    used: number;
+    gain: number;
+    wealth: number;
+    liquid: number;
+    gap: string | undefined;
+  }[] = [];
+  const add = (
+    name: string,
+    used: number,
+    value: number,
+    available: boolean,
+  ) => {
+    const gain = sum([value, -used]);
+    options.push({
+      name,
+      used,
+      gain,
+      wealth: sum([end.wealth, gain]),
+      liquid: sum([end.liquid, -used, available ? value : 0]),
+      gap: p.rows.find(
+        (r) =>
+          (available && r === end
+            ? sum([r.liquid, gain])
+            : sum([r.liquid, -used])) < 0,
+      )?.m,
+    });
+  };
+  const grow = (rate: number) =>
+    Math.round(cash * Math.pow(1 + rate / 100, (p.rows.length - 1) / 12));
+  add("Оставить на счёте", 0, 0, false);
+  add("Накопления", cash, grow(savings), true);
+  add("Инвестиции", cash, grow(investment), false);
+  add("Покупка", cash, resale, false);
+  if (
+    !p.missing &&
+    p.debts.some((d) => d.due.startsWith(start.m) && (d.balance || d.accrued))
+  ) {
+    const schedule = forecast(
+      p.debts,
+      0,
+      "rate",
+      start.m,
+      cash,
+      "once",
+      p.rows.length,
+    ).schedule;
+    const used = sum(schedule[0].extraPayments.map((x) => x.amount));
+    if (used) {
+      const impact = debtImpact(p, schedule);
+      options.push({
+        name: "Досрочное погашение",
+        used,
+        gain: impact.end.gain,
+        wealth: impact.end.wealth,
+        liquid: impact.end.liquid,
+        gap: impact.gap?.month,
+      });
+    }
+  }
+  return options;
+}

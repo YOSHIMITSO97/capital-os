@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { type Journal } from "../core/journal";
 import { today } from "../core/time";
 import { rubles, parseMoney } from "../core/ledger";
-import { plan, scenario } from "../core/plan";
+import { compareDecisions, plan, scenario } from "../core/plan";
 const period = (m: string) => m.slice(5) + "." + m.slice(0, 4);
 export function Plan({ journal }: { journal: Journal }) {
   const [months, setMonths] = useState(6);
@@ -130,6 +130,7 @@ export function Plan({ journal }: { journal: Journal }) {
           </small>
         </article>
       )}
+      {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}
       {adjusted && (
         <article>
           <h2>Помесячный план</h2>
@@ -160,10 +161,131 @@ export function Plan({ journal }: { journal: Journal }) {
         <p>
           Проценты начисляются с месяца первого платежа по ставке за год,
           делённой на 12. Если дата не указана или уже в текущем месяце либо
-          раньше, начинаем со следующего месяца. Будущие комиссии, переоценка и
-          доходность активов не моделируются.
+          раньше, начинаем со следующего месяца. В базовом плане будущие
+          комиссии, переоценка и доходность активов не моделируются.
         </p>
       </article>
     </>
+  );
+}
+
+function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
+  const [values, set] = useState(["", "", "", ""]);
+  const [amount, save, invest, resale] = values;
+  const rate = (s: string) => {
+    if (!/^-?\d{1,4}([.,]\d{1,2})?$/.test(s.trim())) throw Error();
+    return Number(s.replace(",", "."));
+  };
+  let results;
+  try {
+    results = compareDecisions(
+      p,
+      parseMoney(amount),
+      rate(save),
+      rate(invest),
+      parseMoney(resale || "0"),
+    );
+  } catch {}
+  return (
+    <article>
+      <h2>Симулятор решений</h2>
+      <small>
+        Разовая сумма в конце {period(p.first)} после платежей. Доступно по
+        сценарию месяца · {rubles(p.rows[0].liquid)}.
+      </small>
+      {[
+        "Сумма решения, ₽",
+        "Накопления, % годовых",
+        "Инвестиции, % годовых",
+        "Стоимость покупки в конце срока, ₽",
+      ].map((title, i) => (
+        <label key={title}>
+          {title}
+          <input
+            autoComplete="off"
+            inputMode={i === 2 ? "text" : "decimal"}
+            placeholder={i === 3 ? "0" : undefined}
+            value={values[i]}
+            onChange={(e) =>
+              set(values.map((s, k) => (k === i ? e.target.value : s)))
+            }
+          />
+        </label>
+      ))}
+      <small>
+        Введите обе эффективные ставки после налогов и комиссий. Для инвестиций
+        возможен убыток до −100%. Ставки сценарные, максимум 1 000%. Для обычной
+        траты оставьте стоимость пустой.
+      </small>
+      {results ? (
+        <>
+          <h3>На конец {period(p.rows.at(-1)!.m)}</h3>
+          <small>
+            Изменение капитала относительно денег на счёте без процентов
+          </small>
+          {results.map((r, i) => (
+            <details key={r.name}>
+              <summary>
+                {r.name} ·{" "}
+                <b>
+                  {r.gain > 0 ? "+" : ""}
+                  {rubles(r.gain)}
+                </b>
+              </summary>
+              {i > 0 && (
+                <div className="row metric">
+                  <span>Направлено</span>
+                  <b>{rubles(r.used)}</b>
+                </div>
+              )}
+              <div className="row metric">
+                <span>Чистый капитал</span>
+                <b>{rubles(r.wealth)}</b>
+              </div>
+              <div className="row metric">
+                <span>Доступно в конце</span>
+                <b>{rubles(r.liquid)}</b>
+              </div>
+            </details>
+          ))}
+          {results
+            .filter((r) => r.gap)
+            .map((r) => (
+              <p role="alert" key={r.name}>
+                {r.name} · первый дефицит в {period(r.gap!)}
+              </p>
+            ))}
+          {results.length === 4 && (
+            <small>
+              Досрочный вариант недоступен. Проверьте обязательные платежи и
+              наличие остатка долга после платежей первого месяца.
+            </small>
+          )}
+        </>
+      ) : (
+        amount && (
+          <p role="alert">
+            Укажите сумму больше нуля и обе ставки. Проверьте значения и
+            точность до двух знаков.
+          </p>
+        )
+      )}
+      <details>
+        <summary>Условия сравнения</summary>
+        <p>
+          Доходность начисляется со второго месяца по сложной ставке. Накопления
+          доступны в конце срока. Инвестиции и покупка остаются в капитале без
+          продажи. Введите их оценки с учётом издержек.
+        </p>
+        <p>
+          Доплата идёт на долги с высокой ставкой после первого обязательного
+          платежа. Остаток суммы остаётся на счёте. При дефиците расчёт
+          условный. Журнал не меняется.
+        </p>
+      </details>
+      <button className="link" onClick={() => set(["", "", "", ""])}>
+        Очистить сравнение
+      </button>
+    </article>
   );
 }

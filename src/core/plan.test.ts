@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { blank, defaults, forecast } from "./journal";
-import { plan, scenario, debtImpact } from "./plan";
+import { compareDecisions, plan, scenario, debtImpact } from "./plan";
 const account = {
   key: "a",
   kind: "account" as const,
@@ -125,4 +125,26 @@ it("orders actual extra transfers by rate or remaining principal and flags a cas
     ["d", 500],
   ]);
   expect(debtImpact(p, b.schedule).gap?.month).toBe("2027-01");
+});
+it("compares equal cash at month one with twelve months of growth and a retained purchase", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  const p = plan(j, 13, now);
+  const a = compareDecisions(p, 9000, 10, -20, 5000);
+  expect(a.map((x) => x.gain)).toEqual([0, 900, -1800, -4000, 41]);
+  expect(a.map((x) => x.liquid)).toEqual([9859, 10759, 859, 859, 9900]);
+  expect(a[4].used).toBe(4100);
+  expect(compareDecisions(plan(j, 1, now), 9000, 10, -20, 5000)[1].gain).toBe(
+    0,
+  );
+  expect(() => compareDecisions(p, 9000, 0, -101, 0)).toThrow();
+});
+it("keeps unavailable funds out of future payments and skips deferred loans", () => {
+  const j = blank();
+  j.items.push(account, { ...debt, due: "2027-02-01" });
+  const a = compareDecisions(plan(j, 3, now), 15000, 0, -100, 0);
+  expect(a).toHaveLength(4);
+  expect(a[0].gap).toBeUndefined();
+  expect(a[2].gap).toBe("2027-02");
+  expect(a[2].gain).toBe(-15000);
 });
