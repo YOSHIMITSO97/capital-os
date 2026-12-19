@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { type Journal } from "../core/journal";
-import { today } from "../core/time";
+import { today, dateLabel } from "../core/time";
 import { rubles, parseMoney } from "../core/ledger";
 import { compareDecisions, plan, scenario } from "../core/plan";
 const period = (m: string) => m.slice(5) + "." + m.slice(0, 4);
@@ -33,6 +33,8 @@ export function Plan({ journal }: { journal: Journal }) {
   } catch {}
   const end = adjusted?.at(-1),
     gap = adjusted?.find((r) => r.liquid < 0);
+  const days = adjusted?.flatMap((r) => r.timeline.entries) ?? [];
+  const firstLow = days.find((d) => d.low < 0);
   const line = (name: string, n: number) => (
     <div className="row metric">
       <span>{name}</span>
@@ -125,9 +127,50 @@ export function Plan({ journal }: { journal: Journal }) {
             </p>
           )}
           <small>
-            Внутри месяца остаток может быть ниже. При дефиците расчёт
-            продолжает учитывать все платежи по графику.
+            В один день сначала учитываем списания. Для дополнительных сумм
+            расход ставим на первое число, доход — на последнее. Если срок
+            первого платежа уже наступил или не задан, используем первое число
+            следующего месяца. При дефиците расчёт продолжает учитывать все
+            платежи по графику.
           </small>
+        </article>
+      )}
+      {adjusted && (
+        <article>
+          <h2>Платёжный календарь</h2>
+          {firstLow && (
+            <p role="alert">
+              Нехватка до поступлений · {dateLabel(firstLow.date)} ·{" "}
+              {rubles(-firstLow.low)}
+            </p>
+          )}
+          {days.length > 0 ? (
+            line(
+              "Минимальный остаток",
+              Math.min(...adjusted.map((r) => r.timeline.minimum)),
+            )
+          ) : (
+            <p>В этом периоде нет плановых платежей и поступлений.</p>
+          )}
+          {adjusted
+            .filter((r) => r.timeline.entries.length)
+            .map((r) => (
+              <details key={r.m}>
+                <summary>
+                  {period(r.m)} · минимум {rubles(r.timeline.minimum)}
+                </summary>
+                {r.timeline.entries.map((d) => (
+                  <div key={d.date} className="record">
+                    <b>{dateLabel(d.date)}</b>
+                    {d.expense > 0 && line("Расходы", d.expense)}
+                    {d.loan > 0 && line("Платежи по долгам", d.loan)}
+                    {line("До поступлений", d.low)}
+                    {d.income > 0 && line("Поступления", d.income)}
+                    {line("К концу дня", d.closing)}
+                  </div>
+                ))}
+              </details>
+            ))}
         </article>
       )}
       {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}

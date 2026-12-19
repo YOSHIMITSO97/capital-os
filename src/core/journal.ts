@@ -405,6 +405,7 @@ export function forecast(
     debt: number;
     interest: number;
     paid: number;
+    payments: { date: string; amount: number }[];
     extraPayments: { key: string; name: string; amount: number }[];
   }[] = [];
   function pay(d: Balance, cash: number) {
@@ -428,6 +429,7 @@ export function forecast(
     const budget = sum([required, extra, months === 0 ? once : 0]);
     const extraPayments: (typeof schedule)[number]["extraPayments"] = [];
     const paidOn: string[] = [];
+    const payments: (typeof schedule)[number]["payments"] = [];
     const transfer = (d: Balance, cash: number) => {
       const paid = pay(d, cash);
       if (paid) {
@@ -439,6 +441,7 @@ export function forecast(
           "-" +
           String(Math.min(maxDay, +first(d).slice(-2))).padStart(2, "0");
         paidOn.push(date);
+        payments.push({ date, amount: paid });
         if (!d.balance && !d.accrued) closed.push(date + " " + d.name);
       }
       return paid;
@@ -485,6 +488,7 @@ export function forecast(
     months++;
     schedule.push({
       month,
+      payments,
       extraPayments,
       paid: budget - remaining,
       debt: sum(debts.map((d) => safe(d.balance + d.accrued))),

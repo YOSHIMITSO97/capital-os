@@ -1,3 +1,4 @@
+import { calendar, type CashEvent } from "./calendar";
 import { forecast, project, sum, type Journal } from "./journal";
 import { today, monthAt } from "./time";
 export function plan(j: Journal, horizon: number, asOf = today()) {
@@ -37,9 +38,30 @@ export function plan(j: Journal, horizon: number, asOf = today()) {
       interest = loan?.interest ?? 0;
     debt = loan?.debt ?? debt;
     const flow = sum([income, -expenses, -paid]);
-    liquid = sum([liquid, flow]);
+    const events: CashEvent[] = [
+      ...due.map((o) => ({
+        date: o.date,
+        amount: o.amount,
+        kind: o.kind === "income" ? ("income" as const) : ("expense" as const),
+      })),
+      ...(loan?.payments ?? []).map((x) => ({ ...x, kind: "loan" as const })),
+    ];
+    const timeline = calendar(m, liquid, events);
+    liquid = timeline.closing;
     wealth = sum([wealth, income, -expenses, -interest]);
-    return { m, income, expenses, paid, interest, flow, liquid, wealth, debt };
+    return {
+      m,
+      timeline,
+      events,
+      income,
+      expenses,
+      paid,
+      interest,
+      flow,
+      liquid,
+      wealth,
+      debt,
+    };
   });
   return {
     base,
@@ -57,9 +79,17 @@ export function scenario(
 ) {
   let offset = 0;
   return rows.map((r) => {
+    const events: CashEvent[] = [
+      ...r.events,
+      { date: r.m + "-01", kind: "expense", amount: expenses },
+      { date: r.m + "-31", kind: "income", amount: income },
+    ];
+    const timeline = calendar(r.m, sum([r.liquid, -r.flow, offset]), events);
     offset = sum([offset, income, -expenses]);
     return {
       ...r,
+      events,
+      timeline,
       income: sum([r.income, income]),
       expenses: sum([r.expenses, expenses]),
       flow: sum([r.flow, income, -expenses]),

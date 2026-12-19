@@ -338,3 +338,55 @@ it("removes planned income under stress and caps autonomy at the horizon", () =>
   );
   expect(runway(j, 6, now)).toMatchObject({ covered: 12, noExpenses: true });
 });
+it("protects a payment before payday even with a positive closing balance", () => {
+  const j = blank();
+  j.items.push({ ...account, opening: 5000 }, { ...debt, due: "2027-01-08" });
+  j.goals.push({ ...goal, saved: 0 });
+  j.ops.push({
+    ...defaults,
+    id: "o",
+    from: "a",
+    to: "",
+    kind: "income",
+    regular: true,
+    plan: true,
+    date: "2027-01-23",
+    amount: 20000,
+  });
+  const p = plan(j, 2, now);
+  expect(p.rows[0].timeline).toMatchObject({ minimum: -1000, closing: 19000 });
+  expect(p.rows[0].timeline.entries[0]).toMatchObject({
+    date: "2027-01-08",
+    loan: 6000,
+  });
+  const a = allocate(j, 0, now);
+  expect(a.periods[0].assigned).toBe(0);
+  expect(a.reserveGap).toBe(1000);
+  expect(a.periods[1].assigned).toBe(10000);
+});
+it("clamps February without drifting and orders same-day debits before inflows", () => {
+  const j = blank();
+  j.items.push({ ...account, opening: 0 });
+  for (const kind of ["income", "expense"] as const)
+    j.ops.push({
+      ...defaults,
+      id: kind,
+      from: "a",
+      to: "",
+      kind,
+      regular: true,
+      plan: true,
+      date: "2027-01-31",
+      amount: kind === "income" ? 101 : 100,
+    });
+  const p = plan(j, 3, now);
+  expect(p.rows.map((r) => r.timeline.entries[0].date)).toEqual([
+    "2027-01-31",
+    "2027-02-28",
+    "2027-03-31",
+  ]);
+  expect(p.rows[1].timeline).toMatchObject({ minimum: -99, closing: 2 });
+  const alt = scenario(p.rows, 20, 10);
+  expect(alt.map((r) => r.timeline.closing)).toEqual(alt.map((r) => r.liquid));
+  expect(alt[0].timeline.minimum).toBe(-110);
+});

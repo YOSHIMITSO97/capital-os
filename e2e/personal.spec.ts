@@ -524,6 +524,18 @@ test("forecast compares monthly changes without writing journal and clears on hi
   await page.getByLabel("Дополнительный доход, ₽").fill("100,05");
   await page.getByLabel("Дополнительные расходы, ₽").fill("120");
   await expect(page.locator(".finance-summary b")).toHaveText("-59,85 ₽");
+  await expect(page.getByText("Платёжный календарь")).toBeVisible();
+  await expect(page.getByText(/Нехватка до поступлений/)).toContainText(
+    "120 ₽",
+  );
+  await page
+    .locator("summary")
+    .filter({ hasText: "· минимум" })
+    .first()
+    .click();
+  await expect(
+    page.getByText("До поступлений", { exact: true }).first(),
+  ).toBeVisible();
   await expect(page.getByText(/Первый дефицит/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
