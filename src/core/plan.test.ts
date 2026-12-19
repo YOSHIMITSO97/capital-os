@@ -1,3 +1,4 @@
+import { savingPath, capitalPath } from "./targets";
 import { it, expect } from "vitest";
 import { blank, defaults, forecast } from "./journal";
 import { compareDecisions, plan, scenario, debtImpact } from "./plan";
@@ -147,4 +148,77 @@ it("keeps unavailable funds out of future payments and skips deferred loans", ()
   expect(a[0].gap).toBeUndefined();
   expect(a[2].gap).toBe("2027-02");
   expect(a[2].gain).toBe(-15000);
+});
+
+const goal = {
+  id: "g",
+  name: "Резерв",
+  target: 10000,
+  saved: 1000,
+  linked: "",
+  due: "2027-02-01",
+};
+it("tracks future gaps separately from actual variance and caps the final deposit", () => {
+  const a = savingPath(goal, new Map(), 2000, now);
+  expect(a).toMatchObject({
+    variance: null,
+    eta: "2027-04",
+    required: 3000,
+    shortfall: 3000,
+  });
+  expect(a.point(2)).toEqual({
+    month: "2027-02",
+    planned: 10000,
+    projected: 7000,
+  });
+  expect(() => a.point(3)).toThrow();
+  const b = savingPath(goal, new Map(), 4000, now, {
+    date: "2026-11-01",
+    saved: 0,
+  });
+  expect(b.variance).toBe(-1500);
+  expect(b.point(2).projected).toBe(10000);
+});
+it("handles expired, linked, zero pace and same-day goals", () => {
+  expect(savingPath(goal, new Map(), 0, now).eta).toBeNull();
+  expect(savingPath(goal, new Map(), 0, goal.due).required).toBe(9000);
+  expect(savingPath(goal, new Map(), 0, "2027-02-02")).toMatchObject({
+    required: null,
+    shortfall: null,
+  });
+  const j = blank();
+  j.items.push(account);
+  expect(
+    savingPath({ ...goal, linked: "a" }, plan(j, 3, now).base.items, 0, now),
+  ).toMatchObject({ eta: "2026-12", shortfall: 0 });
+  expect(() => savingPath(goal, new Map(), -1, now)).toThrow();
+});
+it("uses projected wealth after interest, rounding extra surplus up and preserving baseline", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  const p = plan(j, 3, now);
+  const a = capitalPath(p, 10000, "2027-02");
+  expect(a).toMatchObject({
+    shortfall: 141,
+    extra: 71,
+    firstProjectedMonth: null,
+    incomplete: true,
+  });
+  expect(a.points[1].adjusted).toBe(10001);
+  expect(p.rows[1].wealth).toBe(9859);
+  expect(() => capitalPath(p, 10000, "2028-01")).toThrow();
+});
+it("reports a later crossing without treating a missed deadline as met", () => {
+  const p = plan(blank(), 4, now);
+  const a = capitalPath(
+    { ...p, rows: scenario(p.rows, 110, 10) },
+    350,
+    "2027-03",
+  );
+  expect(a).toMatchObject({
+    extra: 17,
+    shortfall: 50,
+    incomplete: false,
+    firstProjectedMonth: "2027-04",
+  });
 });
