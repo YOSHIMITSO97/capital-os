@@ -197,3 +197,28 @@ body[style] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.personal-menu button.row {
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 54px;
+  width: 100%;
+  color: inherit;
+  border-bottom: 1px solid var(--line);
+}
+.personal-menu button:last-child {
+  border-bottom: none;
+}
+.personal-menu svg {
+  color: var(--accent);
+}
+.personal-menu svg:last-child {
+  margin-left: auto;
+}
+@media (min-width: 760px) {
+  .personal-menu {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+}

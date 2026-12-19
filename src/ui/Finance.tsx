@@ -1,6 +1,18 @@
 import { CapitalTrend } from "./CapitalTrend";
 import { useMemo, useState, type FormEvent } from "react";
-import { ChevronRight, Plus, Minus, History, Target } from "lucide-react";
+import {
+  ChartPie,
+  Landmark,
+  ShieldCheck,
+  RefreshCw,
+  Files,
+  Wallet,
+  ChevronRight,
+  Plus,
+  Minus,
+  History,
+  Target,
+} from "lucide-react";
 import {
   sum,
   types,
@@ -118,6 +130,7 @@ export function Finance({
   save,
 }: Props) {
   const [month, select] = useState(today().slice(0, 7));
+  const [pending, resume] = useState(section === "Счета" ? quick : undefined);
   const [edit, change] = useState(quick ? "new" : "");
   const [type, choose] = useState<Movement>(quick ?? "expense");
   const [text, search] = useState("");
@@ -273,7 +286,7 @@ export function Finance({
           .filter((x) => x.month !== month || x.category !== category)
           .concat({ month, category, amount: val("limit") });
       }
-      save(next, () => start(""));
+      save(next, () => (pending ? navigate("Операции", pending) : start("")));
     } catch (e) {
       warn(e instanceof Error ? e.message : "Не удалось сохранить");
     }
@@ -310,30 +323,47 @@ export function Finance({
       </div>
     </div>
   );
-  const menu = [
-    "Бюджет",
-    "Активы",
-    "Цели",
-    "Аналитика",
-    "Синхронизация",
-    "Копии",
-    "Безопасность",
-  ];
-  if (section === "Ещё")
+  if (section === "Ещё") {
+    const groups = [
+      {
+        title: "Мои финансы",
+        rows: [
+          ["Цели", Target],
+          ["Бюджет", Wallet],
+          ["Активы", Landmark],
+          ["Аналитика", ChartPie],
+        ],
+      },
+      {
+        title: "Данные и доступ",
+        rows: [
+          ["Синхронизация", RefreshCw],
+          ["Копии", Files],
+          ["Безопасность", ShieldCheck],
+        ],
+      },
+    ] as const;
     return (
-      <article>
-        {menu.map((name) => (
-          <button
-            key={name}
-            className="row link"
-            onClick={() => navigate(name)}
-          >
-            {name}
-            <ChevronRight />
-          </button>
+      <div className="personal-menu">
+        {groups.map((group) => (
+          <article key={group.title}>
+            <h2>{group.title}</h2>
+            {group.rows.map(([name, Icon]) => (
+              <button
+                key={name}
+                className="row link"
+                onClick={() => navigate(name)}
+              >
+                <Icon size={20} />
+                {name}
+                <ChevronRight size={18} />
+              </button>
+            ))}
+          </article>
         ))}
-      </article>
+      </div>
     );
+  }
   if (hidden)
     return (
       <article className="hero">
@@ -382,8 +412,21 @@ export function Finance({
                   ? "Лимит"
                   : "Операция"}
           </h2>
-          <button onClick={() => start("")}>Отмена</button>
+          <button
+            onClick={() => {
+              resume(undefined);
+              start("");
+            }}
+          >
+            Отмена
+          </button>
         </div>
+        {pending && (
+          <p>
+            Сначала добавьте счёт. После сохранения откроется форма{" "}
+            {pending === "income" ? "дохода" : "расхода"}.
+          </p>
+        )}
         <form
           method="post"
           onSubmit={submit}
@@ -983,7 +1026,7 @@ export function Finance({
           <button
             key={kind}
             onClick={() =>
-              accounts.length ? navigate("Операции", kind) : navigate("Счета")
+              navigate(accounts.length ? "Операции" : "Счета", kind)
             }
           >
             {i ? <Minus /> : <Plus />}

@@ -453,3 +453,25 @@ test("dashboard shortcuts open the correct forms and privacy removes history", a
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator(".capitalTrend")).toHaveCount(0);
 });
+test("first expense continues after account creation and nested navigation stays personal", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await create(page);
+  await button(page, "Расход").click();
+  await expect(page.getByText(/Сначала добавьте счёт/)).toBeVisible();
+  await page.getByLabel("Название").fill("Тест");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await button(page, "Сохранить").click();
+  await page.getByLabel("Списание").fill("20");
+  await button(page, "Сохранить").click();
+  await expect(page.locator("form")).toHaveCount(0);
+  await button(page, "Обзор").click();
+  await expect(page.locator(".plot strong")).toHaveText("80 ₽");
+  await button(page, "Ещё").click();
+  await button(page, "Аналитика").click();
+  await button(page, "Назад · Ещё").click();
+  await expect(button(page, "Безопасность")).toBeVisible();
+  await button(page, "Назад · Обзор").click();
+  await expect(page.locator(".plot strong")).toHaveText("80 ₽");
+});
