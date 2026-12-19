@@ -1,11 +1,18 @@
+import { reconcile } from "./reconcile";
 import { calendar, type CashEvent } from "./calendar";
 import { forecast, project, sum, type Journal } from "./journal";
 import { today, monthAt } from "./time";
-export function plan(j: Journal, horizon: number, asOf = today()) {
+export function plan(
+  j: Journal,
+  horizon: number,
+  asOf = today(),
+  carry = false,
+) {
   const month = asOf.slice(0, 7),
     first = monthAt(month, 1);
   const base = project(j, month, asOf);
-  const debts = base.debts.map((d) => ({
+  const opening = carry ? reconcile(j, asOf).closing : base;
+  const debts = opening.debts.map((d) => ({
     ...d,
     due: d.due.slice(0, 7) > month ? d.due : first + "-01",
   }));
@@ -21,9 +28,9 @@ export function plan(j: Journal, horizon: number, asOf = today()) {
   const ops = j.ops.filter(
     (o) => o.plan && !o.void && (o.kind === "income" || o.kind === "expense"),
   );
-  let wealth = base.wealth,
-    liquid = base.liquid,
-    debt = base.debt;
+  let wealth = opening.wealth,
+    liquid = opening.liquid,
+    debt = opening.debt;
   const rows = Array.from({ length: horizon }, (_, index) => {
     const m = monthAt(month, index + 1);
     const due = ops.filter((o) =>
@@ -65,6 +72,7 @@ export function plan(j: Journal, horizon: number, asOf = today()) {
   });
   return {
     base,
+    opening,
     debts,
     first,
     rows,
@@ -105,8 +113,8 @@ export function debtImpact(
   baseline: ReturnType<typeof plan>,
   schedule: ReturnType<typeof forecast>["schedule"],
 ) {
-  let liquid = baseline.base.liquid,
-    wealth = baseline.base.wealth;
+  let liquid = baseline.opening.liquid,
+    wealth = baseline.opening.wealth;
   const months = baseline.rows.map((r) => {
     const loan = schedule.find((s) => s.month === r.m);
     const paid = loan?.paid ?? 0;

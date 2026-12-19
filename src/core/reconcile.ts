@@ -56,7 +56,8 @@ export function reconcile(j: Journal, asOf: string) {
     ),
   );
   const unknown: string[] = [];
-  for (const d of base.debts) {
+  const debts = base.debts.map((d) => ({ ...d }));
+  for (const d of debts) {
     const outstanding = sum([d.balance, d.accrued]);
     const payments = active.filter(
       (o) => o.kind === "payment" && o.to === d.key && o.date.startsWith(month),
@@ -81,6 +82,10 @@ export function reconcile(j: Journal, asOf: string) {
           ),
       );
       if (!scheduled && !early && d.payment && d.due && d.due <= last) {
+        const remaining = Math.max(0, d.payment - credit);
+        const interest = Math.min(d.accrued, remaining);
+        d.accrued -= interest;
+        d.balance -= Math.min(d.balance, remaining - interest);
         rows.push(
           row(
             d.name,
@@ -95,22 +100,49 @@ export function reconcile(j: Journal, asOf: string) {
         const target = sum([p.amount, p.interest, p.fee, p.fine]);
         const applied = Math.min(target, credit);
         credit -= applied;
+        // Apply partial credits to charges first, then principal.
+        const interest = Math.max(
+          0,
+          p.interest - Math.max(0, applied - p.fee - p.fine),
+        );
+        const principal = Math.min(p.amount, target - applied, d.balance);
+        d.accrued = Math.max(0, d.accrued - interest);
+        d.balance -= principal;
+        const capped =
+          target -
+          Math.max(0, Math.min(p.amount, target - applied) - principal);
+
         rows.push(
           row(
             d.name + (early ? " · досрочно" : ""),
             "loan",
             p.date,
-            target,
+            capped,
             applied,
           ),
         );
       }
     }
   }
+  const timeline = calendar(month, base.liquid, events);
+  const debt = sum(debts.map((d) => sum([d.balance, d.accrued])));
+  const closing = {
+    debts,
+    debt,
+    liquid: timeline.closing,
+    wealth: sum([
+      base.wealth,
+      timeline.closing,
+      -base.liquid,
+      base.debt,
+      -debt,
+    ]),
+  };
   return {
+    closing,
     matches,
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
     unknown,
-    timeline: calendar(month, base.liquid, events),
+    timeline,
   };
 }
