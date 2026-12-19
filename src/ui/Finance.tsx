@@ -1,3 +1,4 @@
+import { savingPath } from "../core/targets";
 import { plan, debtImpact } from "../core/plan";
 import { Plan } from "./Plan";
 import { CapitalTrend } from "./CapitalTrend";
@@ -616,8 +617,14 @@ export function Finance({
         </form>
       </article>
     );
+  const goalItems =
+    section === "Цели" ? project(j, asOf.slice(0, 7), asOf).items : items;
   const goals = j.goals.map((g) => {
-    const { saved, pace, status, months, first } = goalProgress(g, items);
+    const { saved, pace, status, months, first } = goalProgress(
+      g,
+      goalItems,
+      asOf,
+    );
     return (
       <article key={g.id}>
         <div className="row">
@@ -639,6 +646,9 @@ export function Finance({
             </>
           )}
         </small>
+        {saved < g.target && (
+          <GoalCheck goal={g} items={goalItems} asOf={asOf} />
+        )}
         {first && (
           <details>
             <summary>График накоплений</summary>
@@ -1056,7 +1066,7 @@ export function Finance({
     .filter((d) => d.due)
     .sort((a, b) => a.due.localeCompare(b.due))[0];
   const progress = j.goals.map((g) => ({
-    ...goalProgress(g, items),
+    ...goalProgress(g, goalItems, asOf),
     due: g.due,
     name: g.name,
   }));
@@ -1441,5 +1451,67 @@ export function Finance({
         Прогноз капитала →
       </button>
     </>
+  );
+}
+
+function GoalCheck({
+  goal,
+  items,
+  asOf,
+}: {
+  goal: Journal["goals"][number];
+  items: ReturnType<typeof project>["items"];
+  asOf: string;
+}) {
+  const [raw, set] = useState("");
+  let result;
+  try {
+    if (raw.trim()) result = savingPath(goal, items, parseMoney(raw), asOf);
+  } catch {}
+  return (
+    <details>
+      <summary>Проверить свой взнос</summary>
+      <label>
+        Мой взнос в месяц, ₽
+        <input
+          inputMode="decimal"
+          autoComplete="off"
+          value={raw}
+          onChange={(e) => set(e.target.value)}
+        />
+      </label>
+      <small>
+        Первый взнос сегодня, далее ежемесячно. В последний месяц внесите деньги
+        до срока цели. Без доходности и снятий. Записи не меняются.
+      </small>
+      {result ? (
+        <div aria-live="polite">
+          <p>
+            {result.eta
+              ? "Цель будет достигнута при таком взносе · " + period(result.eta)
+              : raw.trim() && parseMoney(raw) === 0
+                ? "Без взносов цель не достигается"
+                : "Срок за пределами календаря"}
+          </p>
+          {result.shortfall === null ? (
+            <p>Срок прошёл. Прогноз рассчитан от сегодняшнего остатка.</p>
+          ) : result.shortfall === 0 ? (
+            <p>Успеваете к сроку</p>
+          ) : (
+            <>
+              <p>Не хватит к сроку · {rubles(result.shortfall)}</p>
+              <p>
+                Увеличьте взнос на {rubles(result.pace - parseMoney(raw))} в
+                месяц, чтобы успеть.
+              </p>
+            </>
+          )}
+        </div>
+      ) : (
+        raw.trim() && (
+          <p role="alert">Введите сумму от нуля с точностью до копейки.</p>
+        )
+      )}
+    </details>
   );
 }

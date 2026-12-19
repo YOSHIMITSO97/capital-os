@@ -579,3 +579,47 @@ test("debt calculator shows extra allocation, future cash gap and hides private 
   await click("Скрыть суммы");
   await expect(page.locator("body")).not.toContainText("Тестовый банк");
 });
+test("saving scenario checks deadline and clears without writing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Ещё");
+  await click("Цели");
+  await click("Добавить цель");
+  const form = page.locator("form");
+  for (const [name, value] of [
+    ["name", "Резерв"],
+    ["target", "1000"],
+    ["saved", "100"],
+    [
+      "due",
+      new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(
+        new Date(),
+      ),
+    ],
+  ]) {
+    await form.locator('[name="' + name + '"]').fill(value);
+  }
+  await click("Сохранить");
+  const open = page.getByText("Проверить свой взнос", { exact: true });
+  await open.click();
+  const before = await inspect(page);
+  const field = page.getByLabel("Мой взнос в месяц");
+  await field.fill("0");
+  await expect(page.getByText("Без взносов цель не достигается")).toBeVisible();
+  await field.fill("899,99");
+  await expect(page.getByText("Не хватит к сроку · 0,01 ₽")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await field.fill("900");
+  await expect(page.getByText("Успеваете к сроку")).toBeVisible();
+  await click("Скрыть суммы");
+  await expect(field).toHaveCount(0);
+  await click("Показать суммы");
+  await open.click();
+  await expect(field).toHaveValue("");
+  expect(await inspect(page)).toBe(before);
+});
