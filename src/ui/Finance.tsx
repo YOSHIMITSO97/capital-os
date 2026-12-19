@@ -1,3 +1,4 @@
+import { allocate } from "../core/allocation";
 import { savingPath } from "../core/targets";
 import { plan, debtImpact } from "../core/plan";
 import { Plan } from "./Plan";
@@ -1210,6 +1211,7 @@ export function Finance({
           <p>Задайте сумму и срок, чтобы рассчитать ежемесячный взнос.</p>
         )}
         {add("Добавить цель")}
+        {goals.length > 0 && <Allocation journal={j} asOf={asOf} />}
         {goals}
       </>
     );
@@ -1513,5 +1515,101 @@ function GoalCheck({
         )
       )}
     </details>
+  );
+}
+
+function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
+  const [raw, set] = useState("");
+  const a = useMemo(() => {
+    if (!raw.trim()) return null;
+    try {
+      return allocate(journal, parseMoney(raw), asOf);
+    } catch (e) {
+      return e instanceof Error && e.message === "missing payment"
+        ? "Укажите обязательные платежи по всем долгам."
+        : "Проверьте резерв и суммы в прогнозе.";
+    }
+  }, [raw, journal, asOf]);
+  return (
+    <article>
+      <details>
+        <summary>Распределение между целями</summary>
+        <p>
+          Карточки целей показывают каждую цель отдельно. Здесь общий остаток
+          делится один раз, начиная с ближайшего срока.
+        </p>
+        <label>
+          Неприкосновенный резерв, ₽
+          <input
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="Введите сумму или 0"
+            value={raw}
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+        {typeof a === "string" ? (
+          <p role="alert">{a}</p>
+        ) : (
+          a && (
+            <>
+              <h3>Сегодня и 12 полных месяцев</h3>
+              {a.partial && (
+                <p role="alert">
+                  Нет плановых доходов или расходов. Расчёт неполный.
+                </p>
+              )}
+              {a.reserveGap > 0 && (
+                <p role="alert">
+                  Максимальная нехватка до резерва · {rubles(a.reserveGap)}
+                </p>
+              )}
+              {a.goals.map((g) => (
+                <div className="record" key={g.id}>
+                  <b>{g.name}</b> · {dateLabel(g.due)}
+                  <p>Учтено из накоплений · {rubles(g.existing)}</p>
+                  {g.locked > 0 && (
+                    <small>
+                      Из них вне доступных денег · {rubles(g.locked)}
+                    </small>
+                  )}
+                  {g.expired ? (
+                    <p>Срок прошёл. Новые взносы не назначены.</p>
+                  ) : (
+                    <>
+                      <p>Дополнительно · {rubles(g.additional)}</p>
+                      <b>
+                        {g.beyond
+                          ? "Остаток цели после 12 месяцев"
+                          : "Не хватает к сроку"}{" "}
+                        · {rubles(g.remaining)}
+                      </b>
+                    </>
+                  )}
+                </div>
+              ))}
+              <p>Свободно сверх резерва в конце · {rubles(a.unassigned)}</p>
+              <details>
+                <summary>Когда распределять деньги</summary>
+                {a.periods.map((r) => (
+                  <p key={r.date}>
+                    {dateLabel(r.date)} · на цели {rubles(r.allocated)} ·
+                    останется с резервом {rubles(r.free)}
+                  </p>
+                ))}
+              </details>
+              <small>
+                Ручные накопления входят в доступные деньги. Сначала учитываем
+                накопленное, затем новые взносы. Сохраняем резерв с учётом
+                будущих обязательных платежей. Остаток текущего месяца
+                пропускаем. Потоки следующих месяцев доступны только в последний
+                день месяца. Внутри месяца возможен дефицит. Это расчёт без
+                переводов.
+              </small>
+            </>
+          )
+        )}
+      </details>
+    </article>
   );
 }

@@ -623,3 +623,49 @@ test("saving scenario checks deadline and clears without writing", async ({
   await expect(field).toHaveValue("");
   expect(await inspect(page)).toBe(before);
 });
+test("allocation protects reserve on mobile without writing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Счета");
+  await click("Добавить счёт");
+  await page.getByLabel("Название").fill("Кошелёк");
+  await page.getByLabel("Начальный остаток").fill("1500");
+  await page.getByLabel("Дата открытия").fill("2025-11-02");
+  await click("Сохранить");
+  await page.getByText("Кошелёк", { exact: true }).waitFor();
+  await click("Ещё");
+  await click("Цели");
+  for (const [name, due] of [
+    ["А", "2090-02-01"],
+    ["Б", "2090-03-01"],
+  ]) {
+    await click("Добавить цель");
+    for (const [k, v] of [
+      ["name", name],
+      ["target", "1000"],
+      ["due", due],
+      ["saved", "0"],
+    ])
+      await page.locator('form [name="' + k + '"]').fill(v);
+    await click("Сохранить");
+    await page.getByText(name, { exact: true }).first().waitFor();
+  }
+  const before = await inspect(page);
+  await page.getByText("Распределение между целями").click();
+  const f = page.getByLabel("Неприкосновенный резерв");
+  await f.fill("300");
+  await expect(
+    page.getByText("Дополнительно · 200 ₽", { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Скрыть суммы");
+  await expect(f).toHaveCount(0);
+  await click("Показать суммы");
+  await expect(f).toHaveValue("");
+  expect(await inspect(page)).toEqual(before);
+});
