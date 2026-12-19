@@ -405,6 +405,7 @@ export function forecast(
     debt: number;
     interest: number;
     paid: number;
+    extraPayments: { key: string; name: string; amount: number }[];
   }[] = [];
   function pay(d: Balance, cash: number) {
     const paid = Math.min(cash, safe(d.balance + d.accrued));
@@ -425,6 +426,7 @@ export function forecast(
       ),
     );
     const budget = sum([required, extra, months === 0 ? once : 0]);
+    const extraPayments: (typeof schedule)[number]["extraPayments"] = [];
     const paidOn: string[] = [];
     const transfer = (d: Balance, cash: number) => {
       const paid = pay(d, cash);
@@ -458,7 +460,11 @@ export function forecast(
     if (mode !== "original")
       for (const d of active) {
         const before = d.balance;
-        remaining -= transfer(d, remaining);
+        if (!remaining) break;
+        const topUp = transfer(d, remaining);
+        if (topUp)
+          extraPayments.push({ key: d.key, name: d.name, amount: topUp });
+        remaining -= topUp;
         // Scale the next instalment by remaining principal, rounding up to a kopeck.
         if (mode === "payment" && before > d.balance) {
           d.payment = safe(
@@ -477,6 +483,7 @@ export function forecast(
     months++;
     schedule.push({
       month,
+      extraPayments,
       paid: budget - remaining,
       debt: sum(debts.map((d) => safe(d.balance + d.accrued))),
       interest,

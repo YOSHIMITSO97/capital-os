@@ -43,6 +43,8 @@ export function plan(j: Journal, horizon: number, asOf = today()) {
   });
   return {
     base,
+    debts,
+    first,
     rows,
     empty: !rows.some((r) => r.income || r.expenses),
     missing: debts.some((d) => (d.balance || d.accrued) && !d.payment),
@@ -66,4 +68,31 @@ export function scenario(
       offset,
     };
   });
+}
+
+// Reuse planned cash flows and replace only debt cash payments and interest.
+export function debtImpact(
+  baseline: ReturnType<typeof plan>,
+  schedule: ReturnType<typeof forecast>["schedule"],
+) {
+  let liquid = baseline.base.liquid,
+    wealth = baseline.base.wealth;
+  const months = baseline.rows.map((r) => {
+    const loan = schedule.find((s) => s.month === r.m);
+    const paid = loan?.paid ?? 0;
+    liquid = sum([liquid, r.income, -r.expenses, -paid]);
+    wealth = sum([wealth, r.income, -r.expenses, -(loan?.interest ?? 0)]);
+    return {
+      month: r.m,
+      liquid,
+      wealth,
+      freed: sum([r.paid, -paid]),
+      gain: sum([wealth, -r.wealth]),
+    };
+  });
+  return {
+    end: months[months.length - 1],
+    gap: months.find((r) => r.liquid < 0),
+    months,
+  };
 }

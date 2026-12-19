@@ -1,3 +1,4 @@
+import { plan, debtImpact } from "../core/plan";
 import { Plan } from "./Plan";
 import { CapitalTrend } from "./CapitalTrend";
 import { useMemo, useState, type FormEvent } from "react";
@@ -169,6 +170,15 @@ export function Finance({
         : [],
     [j, report, section, text, past, account],
   );
+  const asOf = today();
+  const outlook = useMemo(() => {
+    if (!calculator || hidden || section !== "Долги") return null;
+    try {
+      return plan(j, 12, asOf);
+    } catch {
+      return null;
+    }
+  }, [calculator, hidden, section, j, asOf]);
   const showTrends = !hidden && !edit && section === "Аналитика";
   const data = useMemo(
     () =>
@@ -699,75 +709,193 @@ export function Finance({
       try {
         const monthly = parseMoney(extra || "0"),
           single = parseMoney(once || "0");
-        const base = forecast(debts, 0, "rate", undefined, 0, "original");
+        if (!outlook) return <p role="alert">Проверьте суммы в плане.</p>;
+        const { debts, first } = outlook;
+        const base = forecast(debts, 0, "rate", first, 0, "original");
         const rows = [
-          { name: "Исходный график", f: base },
+          { name: "Исходный график", f: base, method: null },
           ...(["rate", "small"] as const).flatMap((method) =>
             (["term", "payment"] as const).map((mode) => ({
+              method,
               name:
                 (method === "rate" ? "Лавина" : "Снежный ком") +
                 " · " +
                 (mode === "term" ? "сократить срок" : "снизить платёж"),
-              f: forecast(debts, monthly, method, undefined, single, mode),
+              f: forecast(debts, monthly, method, first, single, mode),
             })),
           ),
         ];
+        const best = Math.min(
+          ...rows.filter((r) => r.f.finished).map((r) => r.f.cost),
+        );
         const max = Math.max(1, ...rows.map(({ f }) => f.cost));
         return (
           <>
-            <h3>Переплата по процентам</h3>
-            {rows.map(({ name, f }) => (
-              <details key={name}>
-                <summary>
-                  {name}
-                  <br />
-                  {f.finished
-                    ? money(f.cost) + " · " + f.months + " мес."
-                    : "Не погашено за 600 месяцев"}
-                  <progress
-                    aria-label={name}
-                    style={{ width: "100%" }}
-                    value={f.cost}
-                    max={max}
-                  />
-                </summary>
-                {f.finished && f.months > 0 && (
-                  <>
-                    {metric("Первый платёж", dateLabel(f.firstDate))}
-                    {metric("Последний платёж", dateLabel(f.lastDate))}
-                    {metric("Месяцев", String(f.months))}
-                    {metric("Всего выплат", f.total)}
-                    {base.finished &&
-                      metric(
-                        "Сокращение срока, мес.",
-                        String(base.months - f.months),
-                      )}
-                    <p>Порядок погашения</p>
-                    {f.closed.map((x, i) => (
-                      <p key={i}>
-                        {dateLabel(x.slice(0, 10))} · {x.slice(11)}
-                      </p>
-                    ))}
-                  </>
-                )}
-                {metric(
-                  f.finished ? "Будущие проценты" : "Проценты за 600 месяцев",
-                  f.cost,
-                )}
-                {base.finished &&
-                  f.finished &&
-                  metric("Экономия к базовой стратегии", base.cost - f.cost)}
-                <details>
-                  <summary>Платежи и остатки</summary>
-                  {f.schedule.map((s) =>
-                    metric(
-                      period(s.month),
-                      money(s.paid) + " / " + money(s.debt),
-                    ),
+            <h3>Сравнение стратегий</h3>
+            <small>
+              С {period(first)} · полные месяцы. Текущий месяц пропущен.
+              Ближайшие платежи без будущей даты перенесены на первое число
+              следующего месяца.
+            </small>
+            {outlook.missing && (
+              <p role="alert">
+                Есть долг без обязательного платежа. Проверьте график.
+              </p>
+            )}
+            {outlook.empty && (
+              <p>
+                Плановых доходов и расходов на год нет. Расчёт доступных денег
+                учитывает только платежи по долгам.
+              </p>
+            )}
+            {Number.isFinite(best) && (
+              <p>
+                Минимум процентов среди завершённых графиков · {money(best)}
+              </p>
+            )}
+            {rows.map(({ name, f, method }) => {
+              const impact = debtImpact(outlook, f.schedule);
+              const allocations = f.schedule.filter(
+                (s) => s.extraPayments.length,
+              );
+              return (
+                <details key={name}>
+                  <summary>
+                    {name}
+                    {f.finished && f.cost === best
+                      ? " · минимум процентов"
+                      : ""}
+                    <br />
+                    {f.finished
+                      ? money(f.cost) + " · до " + dateLabel(f.lastDate)
+                      : "Не погашено за 600 месяцев"}
+                    <progress
+                      aria-label={name}
+                      style={{ width: "100%" }}
+                      value={f.cost}
+                      max={max}
+                    />
+                  </summary>
+                  {base.finished &&
+                    f.finished &&
+                    metric("Экономия на процентах", base.cost - f.cost)}
+                  {method && (
+                    <details>
+                      <summary>Приоритеты по текущим остаткам</summary>
+                      <small>
+                        Ориентир на сегодня. После обязательных платежей порядок
+                        пересчитывается среди кредитов, по которым уже начались
+                        выплаты.
+                      </small>
+                      {debts
+                        .filter((d) => d.balance || d.accrued)
+                        .sort((a, b) =>
+                          method === "rate"
+                            ? b.rate - a.rate
+                            : a.balance - b.balance,
+                        )
+                        .map((d, i) =>
+                          metric(
+                            i + 1 + ". " + d.name,
+                            money(d.balance) + " · " + decimal(d.rate) + "%",
+                          ),
+                        )}
+                    </details>
                   )}
+                  {f !== base &&
+                    (allocations.length ? (
+                      <>
+                        <h3>Куда направить доплату</h3>
+                        <small>
+                          После обязательных платежей. Включено
+                          перераспределение свободного остатка.
+                        </small>
+                        {allocations[0].extraPayments.map((p, i) =>
+                          metric(
+                            i +
+                              1 +
+                              ". " +
+                              p.name +
+                              " · " +
+                              period(allocations[0].month),
+                            p.amount,
+                          ),
+                        )}
+                      </>
+                    ) : (
+                      <p>Доплаты не потребовались или не заданы.</p>
+                    ))}
+                  <h3>Прогноз на {period(impact.end.month)}</h3>
+                  {metric("Чистый капитал", impact.end.wealth)}
+                  {f !== base &&
+                    metric("Разница с базовым прогнозом", impact.end.gain)}
+                  {metric("Доступные деньги", impact.end.liquid)}
+                  {impact.gap && (
+                    <p role="alert">
+                      Первый дефицит на конец месяца ·{" "}
+                      {period(impact.gap.month)} · не хватает{" "}
+                      {money(-impact.gap.liquid)}. График предполагает полную
+                      оплату даже при дефиците.
+                    </p>
+                  )}
+                  {f !== base && (
+                    <details>
+                      <summary>
+                        Изменение свободного потока за 12 месяцев
+                      </summary>
+                      <small>
+                        Плюс означает меньший платёж относительно исходного
+                        графика, минус — дополнительные затраты.
+                      </small>
+                      {impact.months.map((m) =>
+                        metric(period(m.month), m.freed),
+                      )}
+                    </details>
+                  )}
+                  {f.finished && f.months > 0 && (
+                    <>
+                      {metric("Первый платёж", dateLabel(f.firstDate))}
+                      {metric("Последний платёж", dateLabel(f.lastDate))}
+                      {metric("Месяцев", String(f.months))}
+                      {metric("Всего выплат", f.total)}
+                      {base.finished &&
+                        metric(
+                          "Сокращение срока, мес.",
+                          String(base.months - f.months),
+                        )}
+                      <p>Порядок погашения</p>
+                      {f.closed.map((x, i) => (
+                        <p key={i}>
+                          {dateLabel(x.slice(0, 10))} · {x.slice(11)}
+                        </p>
+                      ))}
+                    </>
+                  )}
+                  {metric(
+                    f.finished ? "Будущие проценты" : "Проценты за 600 месяцев",
+                    f.cost,
+                  )}
+
+                  <details>
+                    <summary>Платежи и остатки долга</summary>
+                    {f.schedule.map((s) => (
+                      <div key={s.month}>
+                        {metric(
+                          period(s.month),
+                          money(s.paid) + " / " + money(s.debt),
+                        )}
+                        {s.extraPayments.map((p) => (
+                          <small key={p.key}>
+                            Доплата · {p.name} · {money(p.amount)}
+                            <br />
+                          </small>
+                        ))}
+                      </div>
+                    ))}
+                  </details>
                 </details>
-              </details>
-            ))}
+              );
+            })}
           </>
         );
       } catch {

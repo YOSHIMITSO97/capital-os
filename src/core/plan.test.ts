@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
-import { blank, defaults } from "./journal";
-import { plan, scenario } from "./plan";
+import { blank, defaults, forecast } from "./journal";
+import { plan, scenario, debtImpact } from "./plan";
 const account = {
   key: "a",
   kind: "account" as const,
@@ -89,4 +89,40 @@ it("flags missing payment and rejects overflow", () => {
   let p = plan(j, 3, now);
   expect(p.missing).toBe(true);
   expect(() => scenario(p.rows, Number.MAX_SAFE_INTEGER, 0)).toThrow();
+});
+it("distinguishes redirected payments from interest savings at a common date", () => {
+  const j = blank();
+  j.items.push(account, debt);
+  const p = plan(j, 12, now);
+  const accelerated = forecast(p.debts, 0, "rate", p.first, 9000, "term");
+  const impact = debtImpact(p, accelerated.schedule);
+  expect(accelerated.schedule[0].extraPayments).toEqual([
+    { key: "d", name: "Карта", amount: 4100 },
+  ]);
+  expect(impact.months[0]).toMatchObject({
+    freed: -4100,
+    gain: 0,
+    liquid: 9900,
+  });
+  expect(impact.months[1]).toMatchObject({ freed: 4141, gain: 41 });
+  expect(impact.end).toMatchObject({ freed: 0, gain: 41, wealth: 9900 });
+  expect(
+    debtImpact(
+      p,
+      forecast(p.debts, 0, "rate", p.first, 0, "original").schedule,
+    ).months.every((m) => !m.gain && !m.freed),
+  ).toBe(true);
+});
+it("orders actual extra transfers by rate or remaining principal and flags a cash gap", () => {
+  const j = blank();
+  j.items.push(debt, { ...debt, key: "b", rate: 0, opening: 7500 });
+  const p = plan(j, 12, now);
+  const a = forecast(p.debts, 2000, "rate", p.first),
+    b = forecast(p.debts, 2000, "small", p.first);
+  expect(a.schedule[0].extraPayments.map((x) => x.key)).toEqual(["d"]);
+  expect(b.schedule[0].extraPayments.map((x) => [x.key, x.amount])).toEqual([
+    ["b", 1500],
+    ["d", 500],
+  ]);
+  expect(debtImpact(p, b.schedule).gap?.month).toBe("2027-01");
 });

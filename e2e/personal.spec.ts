@@ -537,3 +537,35 @@ test("forecast compares monthly changes without writing journal and clears on hi
   await expect(page.getByLabel("Дополнительный доход, ₽")).toHaveValue("");
   expect(await inspect(page)).toBe(before);
 });
+test("debt calculator shows extra allocation, future cash gap and hides private results", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Долги");
+  await click("Добавить обязательство");
+  await page.getByLabel("Кредитор").fill("Тестовый банк");
+  await page.getByLabel("Начальный долг").fill("100");
+  await page.getByLabel("Годовая ставка").fill("12");
+  await page.getByLabel("Обязательный платёж").fill("60");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Калькулятор досрочного погашения");
+  await page.getByLabel("Разово в первый платёж").fill("90");
+  const row = page
+    .locator("summary")
+    .filter({ hasText: "Лавина · сократить срок" });
+  await row.click();
+  const panel = row.locator("..");
+  await expect(panel.getByText("41 ₽", { exact: true }).first()).toBeVisible();
+  await expect(panel.getByText(/Первый дефицит/)).toBeVisible();
+  await expect(
+    panel.getByText("0,41 ₽", { exact: true }).first(),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await click("Скрыть суммы");
+  await expect(page.locator("body")).not.toContainText("Тестовый банк");
+});
