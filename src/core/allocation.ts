@@ -25,7 +25,7 @@ function distribute(
   const balances = [p.base.liquid, ...p.rows.map((r) => r.liquid)];
   const floor = balances.slice();
   for (let i = floor.length - 2; i >= 0; i--)
-    floor[i] = Math.min(floor[i], floor[i + 1]);
+    floor[i] = Math.min(floor[i], floor[i + 1], p.rows[i].timeline.minimum);
   const budget = floor.map((n) => Math.max(0, sum([n, -reserve])));
   const order = j.goals
     .slice()
@@ -120,7 +120,7 @@ export function compareAllocation(
   let liquid = base.base.liquid;
   const stress = base.rows.map((r) => {
     liquid = sum([liquid, -r.expenses, -r.paid]);
-    return { ...r, liquid };
+    return { ...r, liquid, timeline: { ...r.timeline, minimum: liquid } };
   });
   const p = loss ? { ...base, rows: stress } : base;
   return (["deadline", "small", manual] as const).map((s) =>
