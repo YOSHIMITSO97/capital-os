@@ -47,6 +47,7 @@ export type Operation = {
   category: string;
   note: string;
   plan: boolean;
+  planId?: string;
   regular: boolean;
   early: boolean;
   void: boolean;

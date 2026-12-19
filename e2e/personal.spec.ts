@@ -692,3 +692,36 @@ test("allocation protects reserve on mobile without writing", async ({
   await expect(f).toHaveValue("");
   expect(await inspect(page)).toEqual(before);
 });
+
+test("budget reconciles a partial expense without a second debit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  const click = async (name: string) => button(page, name).click();
+  await click("Расход");
+  await page.getByLabel("Название").fill("Test wallet");
+  await page.getByLabel("Начальный остаток").fill("100");
+  await click("Сохранить");
+  await page.getByLabel("Списание").fill("20");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Обзор");
+  await click("Расход");
+  await page.getByLabel("Списание").fill("30");
+  await page.locator('input[name="plan"]').check();
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Ещё");
+  await click("Бюджет");
+  const remaining = page
+    .getByText("Прогноз остатка")
+    .locator("..")
+    .locator("b");
+  await expect(remaining).toHaveText("50 ₽");
+  const link = page.getByLabel(/Факт · Test wallet/);
+  await link.selectOption({ index: 1 });
+  await expect(remaining).toHaveText("70 ₽");
+  await link.selectOption({ index: 0 });
+  await expect(remaining).toHaveText("50 ₽");
+});

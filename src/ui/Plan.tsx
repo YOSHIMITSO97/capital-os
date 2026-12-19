@@ -1,3 +1,4 @@
+import { Month } from "./Month";
 import { useMemo, useState } from "react";
 import { type Journal } from "../core/journal";
 import { today, dateLabel } from "../core/time";
@@ -43,6 +44,7 @@ export function Plan({ journal }: { journal: Journal }) {
   );
   return (
     <>
+      <Month j={journal} asOf={now} />
       <h2>Прогноз капитала</h2>
       <div className="chips">
         {[3, 6, 12, 24].map((n) => (

@@ -390,3 +390,86 @@ it("clamps February without drifting and orders same-day debits before inflows",
   expect(alt.map((r) => r.timeline.closing)).toEqual(alt.map((r) => r.liquid));
   expect(alt[0].timeline.minimum).toBe(-110);
 });
+
+import { reconcile } from "./reconcile";
+const bill = {
+  ...defaults,
+  id: "bill",
+  kind: "expense" as const,
+  from: "a",
+  to: "",
+  amount: 5000,
+  date: now,
+  plan: true,
+};
+it("links partial payments once and ignores cancelled payments", () => {
+  const j = blank();
+  j.items.push(account);
+  const part = {
+    ...bill,
+    plan: false,
+    id: "part",
+    amount: 2000,
+    planId: "bill",
+  };
+  j.ops.push(bill, part, { ...part, id: "void", void: true });
+  expect(reconcile(j, now).timeline.closing).toBe(15000);
+  j.ops.push({ ...part, id: "second", amount: 3100 });
+  expect(reconcile(j, now).timeline.closing).toBe(14900);
+  expect(reconcile(j, now).rows[0].remaining).toBe(0);
+});
+it("never guesses a match and ignores links to another account", () => {
+  const j = blank();
+  j.items.push(account, { ...account, key: "b" });
+  j.ops.push(
+    bill,
+    { ...bill, id: "same", plan: false },
+    { ...bill, id: "other", plan: false, from: "b", planId: "bill" },
+  );
+  expect(reconcile(j, now).timeline.closing).toBe(25000);
+});
+it("carries late debits, excludes late income, includes today after debits", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push(
+    { ...bill, date: "2026-12-01" },
+    { ...bill, kind: "income", id: "late", date: "2026-12-02" },
+    { ...bill, id: "today", kind: "income" },
+  );
+  const r = reconcile(j, now);
+  expect(r.rows.map((x) => x.overdue)).toEqual([true, true, false]);
+  expect(r.timeline.entries).toMatchObject([
+    { date: now, low: 15000, closing: 20000 },
+  ]);
+});
+it("resets recurring plans in short months", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push(
+    { ...bill, date: "2027-01-31", regular: true },
+    { ...bill, id: "paid", date: "2027-01-31", plan: false, planId: "bill" },
+  );
+  expect(reconcile(j, "2027-02-01").timeline.entries).toMatchObject([
+    { date: "2027-02-28", closing: 10000 },
+  ]);
+});
+it("separates prepayment from scheduled debt and replaces schedule with explicit instalments", () => {
+  const j = blank();
+  j.items.push(account, { ...debt, due: "2026-12-17" });
+  const payment = {
+    ...bill,
+    id: "paid",
+    kind: "payment" as const,
+    to: "d",
+    amount: 3000,
+    plan: false,
+  };
+  j.ops.push(payment, { ...payment, id: "early", early: true, amount: 1000 });
+  expect(reconcile(j, now).timeline.closing).toBe(13000);
+  j.ops.push(
+    { ...payment, id: "first", amount: 2000, plan: true },
+    { ...payment, id: "next", plan: true, date: "2026-12-28" },
+  );
+  expect(reconcile(j, now).rows.map((r) => r.remaining)).toEqual([0, 2000]);
+  expect(reconcile(j, now).timeline.closing).toBe(14000);
+});
