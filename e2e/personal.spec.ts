@@ -725,3 +725,16 @@ test("budget reconciles a partial expense without a second debit", async ({
   await link.selectOption({ index: 0 });
   await expect(remaining).toHaveText("50 ₽");
 });
+test("stress shows shortfall, resets and hides money", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await create(page);
+  await button(page, "Ещё").click();
+  await button(page, "Прогноз").click();
+  await page.getByText("Финансовый стресс-тест", { exact: true }).click();
+  await page.getByLabel("Разовая трата сегодня").fill("21,05");
+  await expect(page.getByText("Дополнительно нужно · 21,05 ₽")).toBeVisible();
+  await button(page, "Убрать стресс").click();
+  await expect(page.getByText("Дополнительно нужно · 0 ₽")).toBeVisible();
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator("body")).not.toContainText("₽");
+});

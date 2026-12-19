@@ -1,3 +1,4 @@
+import { stress } from "./stress";
 import { plan } from "./plan";
 import { sum, type Journal } from "./journal";
 import { today, monthAt } from "./time";
@@ -10,7 +11,7 @@ export function allocate(
   asOf = today(),
   strategy: Strategy = "deadline",
 ) {
-  return distribute(j, reserve, asOf, strategy, plan(j, 12, asOf));
+  return distribute(j, reserve, asOf, strategy, plan(j, 12, asOf, true));
 }
 function distribute(
   j: Journal,
@@ -24,6 +25,7 @@ function distribute(
   if (p.missing) throw Error("missing payment");
   const balances = [p.base.liquid, ...p.rows.map((r) => r.liquid)];
   const floor = balances.slice();
+  floor[0] = p.current!.timeline.minimum;
   for (let i = floor.length - 2; i >= 0; i--)
     floor[i] = Math.min(floor[i], floor[i + 1], p.rows[i].timeline.minimum);
   const budget = floor.map((n) => Math.max(0, sum([n, -reserve])));
@@ -116,13 +118,19 @@ export function compareAllocation(
   manual: string[],
   loss: boolean,
 ) {
-  const base = plan(j, 12, asOf);
-  let liquid = base.base.liquid;
-  const stress = base.rows.map((r) => {
-    liquid = sum([liquid, -r.expenses, -r.paid]);
-    return { ...r, liquid, timeline: { ...r.timeline, minimum: liquid } };
-  });
-  const p = loss ? { ...base, rows: stress } : base;
+  const base = plan(j, 12, asOf, true);
+  const shocked = loss ? stress(base, 100, 0, 0).periods : null;
+  const p = shocked
+    ? {
+        ...base,
+        current: { ...base.current!, timeline: shocked[0] },
+        rows: base.rows.map((r, i) => ({
+          ...r,
+          liquid: shocked[i + 1].closing,
+          timeline: shocked[i + 1],
+        })),
+      }
+    : base;
   return (["deadline", "small", manual] as const).map((s) =>
     distribute(j, reserve, asOf, s, p),
   );
@@ -132,20 +140,21 @@ export function compareAllocation(
 export function runway(j: Journal, months: number, asOf = today()) {
   if (!Number.isInteger(months) || months < 1 || months > 12)
     throw RangeError();
-  const p = plan(j, 12, asOf);
+  const p = plan(j, 12, asOf, true);
   if (p.missing) throw Error("missing payment");
-  let cost = 0;
-  const rows = p.rows.map((r) => {
-    cost = sum([cost, r.expenses, r.paid]);
-    return { month: r.m, cost, left: sum([p.base.liquid, -cost]) };
-  });
+  const [current, ...future] = stress(p, 100, 0, 0).periods;
+  const rows = future.map((r) => ({
+    month: r.m,
+    cost: sum([p.base.liquid, -r.closing]),
+    left: r.closing,
+  }));
   const gap = rows.findIndex((r) => r.left < 0);
   return {
     rows,
     required: rows[months - 1].cost,
     missing: Math.max(0, -rows[months - 1].left),
     covered: gap < 0 ? 12 : gap,
-    firstGap: rows[gap]?.month,
+    firstGap: current.minimum < 0 ? current.m : rows[gap]?.month,
     noExpenses: !p.rows.some((r) => r.expenses),
   };
 }
