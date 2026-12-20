@@ -594,6 +594,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         {status}
         {db && (
           <article>
+            {slot && paired && <a href="/auth/login?activate=1">Активировать браузер заново</a>}
             {slot && <button className="link" disabled={!!busy} onClick={() => {
               setMode("local");
               useCode(false);
@@ -667,8 +668,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
                   </button>
                 ))}
               </div>
-              {paired && (!slot || error) && (
-                <a href="/auth/login">Повторная активация браузера</a>
+              {paired && !slot && (
+                <a href="/auth/login?activate=1">Повторная активация браузера</a>
               )}
               {!paired && !online && !slot && (
                 <p>Для первичной настройки подключитесь к серверу.</p>

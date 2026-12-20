@@ -754,8 +754,14 @@ for (const engine of [chromium, webkit]) {
   assert.equal((await context.request.post("/auth/resume", {
     headers: { Origin: baseURL, "X-Capital-Proof": random() },
   })).status(), 401);
-  await p.reload();
+  const jump = await context.request.get("/auth/login", { maxRedirects: 0 });
+  assert.equal(jump.status(), 303);
+  assert.equal(jump.headers().location, "/");
+  await p.goto("/auth/login");
   await p.getByLabel("Пароль", {exact:true}).waitFor();
+  assert.equal(await p.locator("input[type=password]").count(), 1);
+  assert.equal(await p.locator(".privateHome, .accessOptions, .shortcuts").count(), 0);
+  assert.equal(await p.getByLabel("Логин").inputValue(), "owner");
   assert.equal(await p.getByLabel("Пароль владельца").count(), 0);
   assert.equal(await p.getByLabel("Пароль приложения").count(), 0);
   await p.getByLabel("Пароль", {exact:true}).fill(random());

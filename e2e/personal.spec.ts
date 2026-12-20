@@ -158,6 +158,7 @@ test("PR4 atomic upgrade converts both generations and blocks downgrade", async 
   await expect(page.locator("strong")).toHaveText("123,45 ₽");
   expect((await inspect(page)).includes("LegacySynthetic")).toBeFalsy();
   await page.reload();
+  await button(page, "Восстановить доступ").click();
   await page.getByText("Аварийные снимки").click();
   const download = page.waitForEvent("download");
   await page.locator("details button").first().click();

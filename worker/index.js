@@ -125,7 +125,7 @@ function loginPage(status = 200, message = "", headers = {}) {
  <title>Вход · CAPITAL OS</title>
  <style>body{color-scheme:dark;margin:0;background:radial-gradient(ellipse at 80% -20%,#204cce,transparent 65%),#090f23;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(80vw,340px);background:#101b35;padding:24px;border-radius:26px;box-shadow:0 16px 52px #0003}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#97eeff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#97eeff;color:#101116;font-weight:600;cursor:pointer}h1{word-spacing:.16em}body{background:#eef2f8;color-scheme:light}form{background:radial-gradient(ellipse at 87% -27%,#459bff,#204cce 29%,transparent 68%),#0c1730;box-shadow:0 12px 40px #09173524;border-radius:26px}input{background:#fff;color:#101b35}p{color:#d7e5ff}button{border:none;border-radius:17px}</style>
  <form action="/auth/login" method="post">
- <h1>CAPITAL OS<span>.</span></h1><p>Закрытое тестирование</p>
+ <h1>CAPITAL OS<span>.</span></h1><p>Активация браузера</p>
  <label>Пароль владельца<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
  ${message ? '<p role="alert">' + message + "</p>" : ""}
  <button>Войти</button></form></html>`,
@@ -184,7 +184,14 @@ async function handle(request, env) {
       request.headers.get("CF-Connecting-IP") || "unknown");
     return session ? reply(204, null, { "Set-Cookie": setCookie(session, lifetime) }) : reply(401);
   }
-  if (login && request.method === "GET") return loginPage();
+  if (login && request.method === "GET") {
+    // Older home-screen shortcuts may point directly to the activation page.
+    if (!url.searchParams.has("activate")) {
+      if (browser && await owner.shell(browser))
+        return reply(303, null, { Location: "/" });
+    }
+    return loginPage();
+  }
   if (request.method === "POST" && (login || logout || all || activity)) {
     if (request.headers.get("Origin") !== url.origin) return reply(403);
     if (activity || all) {
