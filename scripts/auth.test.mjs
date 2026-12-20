@@ -744,12 +744,11 @@ for (const engine of [chromium, webkit]) {
     .locator(".sync-chip")
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
-  await click("Ещё");
-  await click("Безопасность");
+  await p.getByText("В следующий раз — только пароль").waitFor();
   await p.getByText("Вход одним паролем", { exact: true }).click();
   await p.getByLabel("Пароль приложения").fill(password);
   await click("Доверять этому устройству");
-  await p.getByText("Отключить вход одним паролем").waitFor();
+  await p.getByText("Вход одним паролем включён для этого браузера.").waitFor();
   await login();
   await p.locator(".plot strong").first().waitFor();
   assert.match(await p.locator(".plot strong").first().innerText(), /845/);
@@ -767,6 +766,14 @@ for (const engine of [chromium, webkit]) {
   await click("Заблокировать");
   await p.getByText("Войти по паролю приложения").waitFor();
   await p.reload();
+  await p.getByText("Войти по паролю приложения").waitFor();
+  assert.equal(await p.getByLabel("Мастер-фраза").count(), 0);
+  await click("Войти по паролю приложения");
+  await p.getByLabel("Пароль владельца").fill(password);
+  await click("Войти");
+  await p.locator(".plot strong").first().waitFor();
+  await click("Заблокировать");
+  await click("Другие способы входа");
   await p.getByLabel("Мастер-фраза").waitFor();
   await p.getByLabel("Мастер-фраза").fill(phrase);
   await click("Разблокировать");

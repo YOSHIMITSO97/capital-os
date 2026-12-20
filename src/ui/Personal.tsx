@@ -152,15 +152,21 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
   const slot = live?.slot ?? db?.current;
   const box = slot?.box;
   const [bound, setBound] = useState<Awaited<ReturnType<typeof bindingFor>>>();
+  const [checked, setChecked] = useState(false);
+  const [alternate, setAlternate] = useState(false);
+  const [offer, setOffer] = useState(false);
   const attempted = useRef(false);
   useEffect(() => {
     if (!box) return;
     let active = true;
     bindingFor(box)
       .then((b) => {
-        if (active) setBound(b);
+        if (active) {
+          setBound(b);
+          setChecked(true);
+        }
       })
-      .catch(() => {});
+      .catch(() => { if (active) setChecked(true); });
     return () => {
       active = false;
     };
@@ -418,6 +424,7 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
               );
             }
           }
+          setOffer(online && !trusted);
           keys = undefined;
           window.scrollTo(0, 0);
           setCode("");
@@ -599,6 +606,7 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
       {notice && <p className="ok">{notice}</p>}
     </div>
   );
+  const passwordFirst = trusted && online && !alternate;
   const accessPanel = useRef<HTMLElement>(null);
   if (!live)
     return (
@@ -643,6 +651,20 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
         {status}
         {db && (
           <article ref={accessPanel}>
+            {slot && online && !checked ? <p>Проверяем устройство…</p> :
+              passwordFirst ? (
+                <fieldset disabled={!!busy}>
+                  <h2>Вход на этом устройстве</h2>
+                  <button type="button" className="primary"
+                    onClick={() => location.assign("/auth/login")}>
+                    Войти по паролю приложения
+                  </button>
+                  <button type="button" onClick={() => setAlternate(true)}>
+                    Другие способы входа
+                  </button>
+                </fieldset>
+              ) : (
+              <>
             {section !== "Главная" && (
               <p aria-live="polite">
                 После разблокировки откроется раздел «{section}».
@@ -658,7 +680,7 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
             </h2>
             <p>
               {slot
-                ? "Откройте свои счета, цели и прогноз."
+                ? online && !trusted ? "Откройте журнал мастер-фразой. Затем на главной можно включить вход одним паролем для этого браузера." : "Откройте свои счета, цели и прогноз."
                 : db.legacy
                   ? "Перенесите предыдущие записи."
                   : "В этом браузере нет локальной копии. Уже пользовались CAPITAL OS? Выберите «С сервера» или загрузите копию из файла."}
@@ -693,7 +715,7 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => location.assign("/auth/login")}
+                  onClick={() => setAlternate(false)}
                 >
                   Войти по паролю приложения
                 </button>
@@ -803,6 +825,8 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                 </form>
               )}
             </fieldset>
+              </>
+            )}
           </article>
         )}
         {exit}
@@ -967,24 +991,7 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
     </article>
   );
 
-  const security = (
-    <>
-      <article>
-        <h2>Безопасность</h2>
-        {trusted ? (
-          <button
-            disabled={!!busy}
-            onClick={() =>
-              void run("Отключение", async () => {
-                await untrust();
-                setBound(undefined);
-              })
-            }
-          >
-            Отключить вход одним паролем
-          </button>
-        ) : (
-          online && (
+  const trustPanel = (
             <details>
               <summary>Вход одним паролем</summary>
               <p>
@@ -1005,6 +1012,8 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                     setBound(
                       await trust(live.slot.box, live.keys, password, guard),
                     );
+                    setOffer(false);
+                    say("Вход одним паролем включён для этого браузера.");
                   });
                 }}
               >
@@ -1020,6 +1029,26 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                 <button disabled={!!busy}>Доверять этому устройству</button>
               </form>
             </details>
+  );
+  const security = (
+    <>
+      <article>
+        <h2>Безопасность</h2>
+        {trusted ? (
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void run("Отключение", async () => {
+                await untrust();
+                setBound(undefined);
+              })
+            }
+          >
+            Отключить вход одним паролем
+          </button>
+        ) : (
+          online && (
+            trustPanel
           )
         )}
         {(Object.keys(options) as Policy[]).map((kind) => (
@@ -1135,6 +1164,14 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
         </article>
       )}
       {status}
+      {offer && !trusted && online && section === "Главная" && (
+        <article>
+          <h2>В следующий раз — только пароль</h2>
+          <p>Включите вход для этого браузера на личном устройстве.</p>
+          {trustPanel}
+          <button type="button" onClick={() => setOffer(false)}>Позже</button>
+        </article>
+      )}
       <fieldset disabled={!!busy}>
         {section === "Безопасность" ? (
           security
