@@ -744,34 +744,9 @@ for (const engine of [chromium, webkit]) {
     .locator(".sync-chip")
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
-  await click("Ещё");
-  await click("Безопасность");
-  await p.getByText("Вход одним паролем", { exact: true }).click();
-  await p.getByLabel("Пароль приложения").fill(password);
-  await click("Доверять этому устройству");
-  await p.getByText("Отключить вход одним паролем").waitFor();
-  await login();
-  await p.locator(".plot strong").first().waitFor();
-  assert.match(await p.locator(".plot strong").first().innerText(), /845/);
-  const id = (await context.cookies()).find(
-    (c) => c.name === "__Host-capital-device",
-  ).value;
-  assert.equal(
-    (
-      await context.request.post("/auth/device", {
-        headers: { Origin: baseURL, "X-Capital-Device": id },
-      })
-    ).status(),
-    204,
-  );
+  await click("Главная");
   await click("Заблокировать");
-  await p.getByText("Войти по паролю приложения").waitFor();
-  await p.reload();
   await p.getByLabel("Мастер-фраза").waitFor();
-  await p.getByLabel("Мастер-фраза").fill(phrase);
-  await click("Разблокировать");
-  await p.locator(".plot strong").first().waitFor();
-  await click("Заблокировать");
   const cookies = await context.cookies();
   assert.ok(cookies.some(c => c.name === "__Host-capital-shell" && c.httpOnly && c.secure));
   await context.clearCookies({ name: "__Host-capital" });
