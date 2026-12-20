@@ -298,3 +298,10 @@
 html[data-theme="light"] .pf .record[data-flow="income"] b { color: #006844; }
 html[data-theme="light"] .pf .record[data-flow="expense"] b { color: #ab3524; }
 .pf .record[data-flow="void"] b { text-decoration: line-through; }
+
+.pf .debtMonth { overflow-wrap: anywhere; }
+.pf .debtMonth .caution {
+  border-inline-start: 3px solid #d88a31;
+  padding-inline-start: 12px;
+}
+.pf .debtMonth .link { display: block; margin-top: 8px; }

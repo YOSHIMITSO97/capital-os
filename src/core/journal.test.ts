@@ -1,3 +1,4 @@
+import { debtMonth } from "./debtMonth";
 import { runway } from "./allocation";
 import { it, expect } from "vitest";
 import {
@@ -336,4 +337,23 @@ it("separates unpaid current expenses from full months without income", () => {
     expect(r.breakdown.slice(0,months+1).reduce((s,x)=>s+x.expenses+x.loans,0)).toBe(total);
     expect(r.missing).toBe(total-10000);
   }
+});
+
+it("monthly debt card matches plans, separates early payments and ignores voids", () => {
+  const j = sample();
+  const debt = j.items.find(i => i.key === "d")!;
+  expect(debtMonth(j, date).unknown).toEqual([debt.name]);
+  debt.due = "2026-03-15";
+  const asOf = "2026-03-16";
+  expect(debtMonth(j, asOf).dueNow).toBe(10000);
+  const payment = {...defaults, id:"part", from:"a", to:"d", date, kind:"payment" as const, amount:3500};
+  j.ops.push(payment, {...payment, id:"void", void:true});
+  const partial = debtMonth(j, asOf);
+  expect(partial.remaining).toBe(6500);
+  expect(partial.pending[0].overdue).toBe(true);
+  j.ops.push({...payment, id:"scheduled", date:"2026-03-20", plan:true, amount:8000});
+  expect(debtMonth(j, asOf).remaining).toBe(4500);
+  expect(debtMonth(j, asOf).dueNow).toBe(0);
+  j.ops.push({...payment, id:"rest", amount:4500});
+  expect(debtMonth(j, asOf).pending).toHaveLength(0);
 });
