@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-test("platform PRF can unlock locally offline and registration can be removed", async ({
+test("master phrase unlocks offline even on a PRF-capable device", async ({
   page,
   context,
   baseURL,
@@ -32,15 +32,14 @@ test("platform PRF can unlock locally offline and registration can be removed", 
   await click("Создать хранилище");
   await click("Ещё");
   await click("Безопасность");
-  await page.getByLabel("Мастер-фраза для регистрации").fill(phrase);
-  await click("Подключить ключ устройства");
-  await expect(page.getByText("Отключить ключ устройства")).toBeVisible();
+  await expect(page.getByLabel("Текущая фраза или ключ")).toBeVisible();
+  await expect(page.getByText("Подключить ключ устройства")).toHaveCount(0);
+  await expect(page.getByText("Вход одним паролем")).toHaveCount(0);
   await context.setOffline(true);
-  await click("Открыть ключом устройства");
-  await expect(page.getByText("Главная · Конфиденциальность")).toBeVisible();
-  await click("Ещё");
-  await click("Безопасность");
-  await click("Отключить ключ устройства");
   await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
   await expect(page.getByText("Открыть ключом устройства")).toHaveCount(0);
+  await expect(page.getByLabel("Пароль приложения")).toHaveCount(0);
+  await page.getByLabel("Мастер-фраза").fill(phrase);
+  await click("Разблокировать");
+  await expect(page.getByText("Главная · Конфиденциальность")).toBeVisible();
 });
