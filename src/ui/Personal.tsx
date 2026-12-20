@@ -237,6 +237,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     if (online) void enroll().catch(() => {});
   }
   const pendingAccount = useRef<ReturnType<typeof accountProof> | null>(null);
+  const [keyNotice, setKeyNotice] = useState("");
+  const [recovered, setRecovered] = useState(false);
   const [entering, setEntering] = useState(false);
   useEffect(() => {
     if (!online || !db || live) return;
@@ -420,7 +422,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           }
           if (first && byKey) {
             go("Безопасность");
-            say("Журнал открыт ключом. Чтобы задать новый пароль, выберите «Ключ восстановления» в форме смены пароля.");
+            setRecovered(true);
           }
           window.scrollTo(0, 0);
           setCode("");
@@ -937,6 +939,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     <>
       <article>
         <h2>Безопасность</h2>
+        {recovered && <p role="status">Журнал открыт ключом. Чтобы задать новый пароль, выберите «Ключ восстановления» в форме смены пароля.</p>}
         {(Object.keys(options) as Policy[]).map((kind) => (
           <label key={kind}>
             {kind === "idle" ? "Бездействие" : "После сворачивания"}
@@ -970,6 +973,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             event.preventDefault();
             const input = String(new FormData(event.currentTarget).get("backupKey")).trim();
             event.currentTarget.reset();
+            setKeyNotice("");
             void run("Проверка ключа", async () => {
               if (!online || !box || conflict || live.slot.dirty || !live.slot.synced) {
                 warn("Сначала завершите синхронизацию.");
@@ -979,15 +983,16 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
                 const verified = await Keys.unlock(box, input, true);
                 verified.lock();
               } catch {
-                warn("Ключ не подходит к текущему журналу.");
+                setKeyNotice("Ключ не подходит к текущему журналу.");
                 return;
               }
               guard();
               await registerAccount(await accountProof(input, box.rescue.salt, true), guard);
               guard();
-              say("Резервный ключ подключён для входа с нового устройства.");
+              setKeyNotice("Резервный ключ подключён для входа с нового устройства.");
             });
           }}>
+            {keyNotice && <p role="status">{keyNotice}</p>}
             <Secret title="Сохранённый резервный ключ" name="backupKey" />
             <button type="submit" className="primary" disabled={!online || !!busy}>
               Подключить резервный ключ

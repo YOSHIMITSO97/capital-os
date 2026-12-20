@@ -822,8 +822,10 @@ for (const engine of [chromium, webkit]) {
   await p.getByLabel("Сохранённый резервный ключ").fill(random());
   await click("Подключить резервный ключ");
   await p.getByText("Ключ не подходит к текущему журналу.").waitFor();
+  const registration = p.waitForResponse(r=>r.url().endsWith("/auth/register-recovery"),{timeout:15000});
   await p.getByLabel("Сохранённый резервный ключ").fill(backupKey);
   await click("Подключить резервный ключ");
+  assert.equal((await registration).status(),204);
   await p.getByText("Резервный ключ подключён для входа с нового устройства.").waitFor();
   const recovered=await context.browser().newContext({baseURL,ignoreHTTPSErrors:true});
   const restorePage=await recovered.newPage();
