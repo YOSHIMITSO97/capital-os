@@ -49,6 +49,20 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   test.setTimeout(80000);
   await page.setViewportSize({ width: 320, height: 780 });
   const code = await create(page);
+  await button(page, "Цели").click();
+  await button(page, "Добавить квест").click();
+  await page.getByLabel("Название квеста").fill("SyntheticQuest");
+  await page.locator('.questBoard [name="target"]').fill("12");
+  await page.locator('.questBoard [name="deadline"]').fill("2090-12-31");
+  await button(page, "Сохранить квест").click();
+  await button(page, "Изменить квест").click();
+  await page.locator('.questBoard [name="actual"]').fill("6");
+  await button(page, "Сохранить квест").click();
+  await expect(page.locator(".questBoard")).toContainText("50%");
+  await expect(page.locator(".questBoard")).toContainText("История · 2");
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".questBoard")).toHaveCount(0);
+  await page.getByLabel("Показать суммы").click();
   await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await button(page, "Добавить счёт").click();
@@ -72,7 +86,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
     320,
   );
   const storage = await inspect(page);
-  for (const secret of [phrase, code, "SyntheticAlpha"])
+  for (const secret of [phrase, code, "SyntheticAlpha", "SyntheticQuest"])
     expect(storage.includes(secret)).toBeFalsy();
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator("body")).not.toContainText("₽");
@@ -96,6 +110,9 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await page.getByLabel("Пароль", { exact: true }).fill(phrase);
   await button(page, "Войти").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
+  await button(page, "Цели").click();
+  await expect(page.locator(".questBoard")).toContainText("SyntheticQuest");
+  await button(page, "Главная").click();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.locator("strong")).toBeHidden();
   await context.setOffline(false);
@@ -110,6 +127,9 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await button(clean, "Проверить копию").click();
   await clean.getByLabel("Показать суммы").click();
   await expect(clean.locator("strong")).toHaveText("1 099,99 ₽");
+  await button(clean, "Цели").click();
+  await expect(clean.locator(".questBoard")).toContainText("SyntheticQuest");
+  await expect(clean.locator(".questBoard")).toContainText("50%");
   await next.close();
 });
 test("PR4 atomic upgrade converts both generations and blocks downgrade", async ({
