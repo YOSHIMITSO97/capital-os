@@ -77,9 +77,23 @@ export const entryScript = String.raw`
       history.replaceState(null,"","/");
       document.head.replaceChildren(...doc.head.querySelectorAll("meta,title,link,style"));
       document.body.replaceWith(doc.body);
-      document.addEventListener("capital-ready",()=>{
+      document.body.dataset.accountOpening="1";
+      const drop=()=>{
+        document.removeEventListener("capital-ready",handoff);
+        document.removeEventListener("visibilitychange",cancel);
+        clearTimeout(timer);
+        delete document.body.dataset.accountOpening;
+      };
+      const cancel=()=>{
+        if(document.hidden) drop();
+      };
+      const handoff=()=>{
+        drop();
         if(valid()) document.dispatchEvent(new CustomEvent("capital-open",{detail:password}));
-      },{once:true});
+      };
+      const timer=setTimeout(()=>{drop();location.replace("/");},20000);
+      document.addEventListener("visibilitychange",cancel);
+      document.addEventListener("capital-ready",handoff,{once:true});
       await import(url.href);
       navigator.serviceWorker?.register("/sw.js").catch(()=>{});
     } catch {

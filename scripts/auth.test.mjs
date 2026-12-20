@@ -753,7 +753,7 @@ for (const engine of [chromium, webkit]) {
   const errors = [];
   q.on("pageerror", e => errors.push(e.message));
   q.on("request", r => {
-    if ((r.postData() || "").includes(phrase) || r.url().includes(encodeURIComponent(phrase)))
+    if ((r.postData() || "").includes(phrase) || JSON.stringify(r.headers()).includes(phrase) || r.url().includes(encodeURIComponent(phrase)))
       errors.push("Password left browser");
   });
   await q.goto("/");
@@ -765,17 +765,25 @@ for (const engine of [chromium, webkit]) {
   await q.getByText(/Не удалось войти/).waitFor();
   assert.equal((await fresh.request.get("/api/vault")).status(), 401);
   await account.fill(phrase);
+  await q.evaluate(() => {
+    window.secondForm=false;
+    new MutationObserver(() => {
+      if(document.querySelector(".welcome, .signIn, .accessOptions")) window.secondForm=true;
+    }).observe(document, {subtree:true, childList:true});
+  });
   const authorized = q.waitForResponse(r => r.url().endsWith("/auth/account"));
   await q.getByRole("button", {name:"Войти"}).click();
   assert.equal((await authorized).status(),204);
   try {
     await q.getByLabel("Показать суммы").click();
-    await q.locator(".plot strong").first().waitFor();
+    await q.locator(".plot strong").filter({hasText:/845/}).first().waitFor();
   } catch (e) {
     throw Error(JSON.stringify(errors)+" "+(await q.locator("body").innerText()).slice(0,320)+" "+e.message);
   }
   assert.deepEqual(errors, []);
-  assert.match(await q.locator(".plot strong").first().innerText(), /845/);
+  await q.waitForFunction(() => [...document.querySelectorAll(".plot strong")].some(el => /845/.test(el.innerText)));
+  assert.match(await q.locator(".plot strong").first().textContent(), /845/);
+  assert.equal(await q.evaluate(() => window.secondForm),false);
   assert.equal(await q.locator("input[type=password]").count(),0);
   await fresh.close();
   await click("Главная");

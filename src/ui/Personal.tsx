@@ -239,7 +239,12 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const pendingAccount = useRef<ReturnType<typeof accountProof> | null>(null);
   const [entering, setEntering] = useState(false);
   useEffect(() => {
-    if (!online || !db || live || db.legacy) return;
+    if (!online || !db || live) return;
+    if (db.legacy) {
+      delete document.body.dataset.accountOpening;
+      setEntering(false);
+      return;
+    }
     function open(event: Event) {
       const phrase = (event as CustomEvent).detail;
       if (typeof phrase !== "string" || document.hidden || mutex.current) return;
@@ -593,7 +598,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     </div>
   );
   const [restore, setRestore] = useState(false);
-  if (!live && entering) return <p role="status">Открываем журнал…</p>;
+  if (!live && (entering || (online && db && !db.legacy && document.body.dataset.accountOpening))) return <p role="status">Открываем журнал…</p>;
   if (!live && !db && !error) return null;
   if (!live && slot && !restore)
     return (
