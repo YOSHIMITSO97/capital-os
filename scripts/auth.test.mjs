@@ -575,6 +575,7 @@ test(
       await p.getByText(name, { exact: true }).waitFor();
     };
     const a = await open(context);
+    const connected = a.waitForResponse(r => r.url().endsWith("/auth/register-account") && r.status() === 204, {timeout:20000});
     await btn(a, "Создать").click();
     await a.getByLabel("Мастер-фраза").fill(phrase);
     await a.getByLabel("Повторите фразу").fill(phrase);
@@ -585,9 +586,13 @@ test(
     await wait(a, "Синхронизировано");
     const cipher = await (await api.get("/api/vault")).text();
     assert.ok(!cipher.includes("SyntheticFirst") && !cipher.includes(phrase));
-    const b = await open(laptop);
-    await btn(b, "С сервера").click();
-    await unlock(b, true);
+    await connected;
+    const b = await laptop.newPage();
+    b.setDefaultTimeout(15000);
+    b.on("dialog", d => d.accept());
+    await b.goto("/");
+    await unlock(b);
+    await b.waitForFunction(() => !!navigator.serviceWorker.controller);
     await b.getByLabel("Показать суммы").click();
     await b.getByText("100,01 ₽", { exact: true }).first().waitFor();
     await context.setOffline(true);
