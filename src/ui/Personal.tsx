@@ -134,6 +134,13 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const [code, setCode] = useState("");
   const tabs = ["Главная", "Финансы", "Цели", "Рынки", "Ещё"];
   const [parent, setParent] = useState("Главная");
+  const [timers, setTimers] = useState(() => ({idle: seconds("idle"), background: seconds("background")}));
+  function applyTimers(next: typeof timers) {
+    for (const kind of Object.keys(options) as Policy[])
+      localStorage.setItem("capital-seconds-" + kind, String(next[kind]));
+    setTimers(next);
+    window.dispatchEvent(new Event("idle-change"));
+  }
   const [section, go] = useState("Главная");
   const [mode, setMode] = useState("local");
   const [recovery, useCode] = useState(false);
@@ -589,7 +596,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       )}
       <div>
         <h1>
-          CAPITAL OS<span>.</span>
+          CAPITAL OS
         </h1>
         <small>{live ? section : "Доступ"}</small>
       </div>
@@ -613,7 +620,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     return (
       <main className="pf narrow signIn">
         <article>
-          <h1>CAPITAL OS<span>.</span></h1>
+          <h1>CAPITAL OS</h1>
           <form method="post" onSubmit={submit}>
             <label>Логин
               <input name="username" autoComplete="username" defaultValue="owner" required autoCapitalize="none" spellCheck={false} />
@@ -944,11 +951,9 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           <label key={kind}>
             {kind === "idle" ? "Бездействие" : "После сворачивания"}
             <select
-              defaultValue={seconds(kind)}
-              onChange={(e) => {
-                localStorage.setItem("capital-seconds-" + kind, e.target.value);
-                window.dispatchEvent(new Event("idle-change"));
-              }}
+              aria-label={kind === "idle" ? "Бездействие" : "После сворачивания"}
+              value={timers[kind]}
+              onChange={(e) => applyTimers({...timers, [kind]: Number(e.target.value)})}
             >
               {options[kind].map((n) => (
                 <option key={n} value={n}>
@@ -958,6 +963,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             </select>
           </label>
         ))}
+        <button className="link" type="button" onClick={() => applyTimers({idle: Math.max(timers.idle, 300), background: 300})}>
+          5 минут после сворачивания
+        </button>
+        <p>Кнопка установит 5 минут в фоне и увеличит срок бездействия минимум до 5 минут. В это время вернуться можно без пароля.</p>
         <p>
           Сработает первый срок. Время в фоне входит в бездействие. Перед
           сворачиванием скройте суммы. iOS может сохранить предыдущий кадр.

@@ -1,3 +1,4 @@
+import { runway } from "./allocation";
 import { it, expect } from "vitest";
 import {
   blank,
@@ -320,4 +321,19 @@ it("compares baseline, reduced term and reduced payment to the kopeck without mu
   });
   expect(early.total).toBe(100000 + early.cost);
   expect(early.cost).toBeLessThan(forecast(ds, 0, "rate").cost);
+});
+
+it("separates unpaid current expenses from full months without income", () => {
+  const j = blank();
+  j.items.push({date, key:"a", name:"Карта", opening:10000, type:"Дебетовая карта",
+    kind:"account", rate:0, term:0, payment:0, due:"", archived:false});
+  j.ops.push({...defaults, id:"r", from:"a", to:"", amount:5000, date,
+    kind:"expense", plan:true, regular:true});
+  for (const [months, total] of [[1,10000],[3,20000],[12,65000]]) {
+    const r = runway(j, months, date);
+    expect(r.remainder).toBe(5000);
+    expect(r.required).toBe(total);
+    expect(r.breakdown.slice(0,months+1).reduce((s,x)=>s+x.expenses+x.loans,0)).toBe(total);
+    expect(r.missing).toBe(total-10000);
+  }
 });

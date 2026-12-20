@@ -292,3 +292,9 @@
   max-width: 100%;
   flex-wrap: wrap;
 }
+
+.pf .record[data-flow="income"] b { color: #66e6ba; }
+.pf .record[data-flow="expense"] b { color: #ffa794; }
+html[data-theme="light"] .pf .record[data-flow="income"] b { color: #006844; }
+html[data-theme="light"] .pf .record[data-flow="expense"] b { color: #ab3524; }
+.pf .record[data-flow="void"] b { text-decoration: line-through; }

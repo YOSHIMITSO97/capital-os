@@ -61,6 +61,11 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await button(page, "Добавить операцию").click();
   await page.getByLabel("Списание").fill("100,02");
   await button(page, "Сохранить").click();
+  await expect(page.locator(".record b")).toHaveText("−100,02 ₽");
+  await button(page, "Доходы").click();
+  await expect(page.locator(".record")).toHaveCount(0);
+  await button(page, "Расходы").click();
+  await expect(page.locator(".record")).toHaveCount(1);
   await button(page, "Главная").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -266,7 +271,14 @@ test("short background retains keys behind cover and elapsed absence locks", asy
   await expect(page.locator("strong")).toBeVisible();
   await button(page, "Ещё").click();
   await button(page, "Безопасность").click();
+  await button(page, "5 минут после сворачивания").click();
   const select = page.getByLabel("Бездействие");
+  await expect(select).toHaveValue("300");
+  await expect(page.getByLabel("После сворачивания", {exact:true})).toHaveValue("300");
+  await event("blur");
+  await page.clock.fastForward(90000);
+  await event("focus");
+  await expect(select).toBeVisible();
   for (const value of ["900", "300", "1800", "60"])
     await select.selectOption(value);
   await event("pagehide");
@@ -627,6 +639,14 @@ test("saving scenario checks deadline and clears without writing", async ({
     await form.locator('[name="' + name + '"]').fill(value);
   }
   await click("Сохранить");
+  await click("Главная");
+  await click("Изменить");
+  await expect(page.getByLabel("Название")).toHaveValue("Резерв");
+  await expect(page.locator('[name="limit"]')).toHaveCount(0);
+  await page.getByLabel("Название").fill("Подушка");
+  await click("Сохранить");
+  await expect(page.getByText("Подушка", { exact: true })).toBeVisible();
+  await click("Цели");
   const open = page.getByText("Проверить свой взнос", { exact: true });
   await open.click();
   const before = await inspect(page);

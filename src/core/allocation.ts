@@ -151,6 +151,13 @@ export function runway(j: Journal, months: number, asOf = today()) {
   const gap = rows.findIndex((r) => r.left < 0);
   return {
     rows,
+    available: p.base.liquid,
+    remainder: sum([p.base.liquid, -current.closing]),
+    breakdown: [current, ...future].map(t => ({
+      m: t.m,
+      expenses: sum(t.entries.map(d => d.expense)),
+      loans: sum(t.entries.map(d => d.loan)),
+    })),
     required: rows[months - 1].cost,
     missing: Math.max(0, -rows[months - 1].left),
     covered: gap < 0 ? 12 : gap,

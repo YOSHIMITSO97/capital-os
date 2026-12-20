@@ -16,7 +16,7 @@ export function entryPage(marker, status=200, recovery=false) {
 <title>Вход · CAPITAL OS</title><style>${entryStyle}</style>
 <script defer src="/auth/entry.js"></script></head><body>
 <form method="post" data-marker="${salt}" data-recovery="${recovery}">
-<h1>CAPITAL OS<span>.</span></h1>
+<h1>CAPITAL OS</h1>
 ${recovery ? (salt ? `<label>Ключ восстановления<input name="password" type="password" autocomplete="off" required maxlength="128" spellcheck="false"></label><p role="alert"></p><button disabled>Открыть журнал</button>` : `<p>Резервный ключ ещё не подключён для входа с нового устройства.</p><p>Откройте журнал на прежнем устройстве и подключите ключ в разделе «Ещё → Безопасность». Не очищайте данные браузера.</p>`) : salt ? `<label>Логин<input name="username" value="owner" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label>Пароль<input name="password" type="password" minlength="12" maxlength="512" required autocomplete="current-password"></label>
 <p role="alert"></p>
