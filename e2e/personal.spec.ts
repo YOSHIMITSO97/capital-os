@@ -859,7 +859,12 @@ test("home debt summary leads to calendar and respects privacy", async ({page}) 
   await click("Главная");
   await expect(card).toContainText("Банк Север");
   await expect(card).toContainText("нехватка");
+  await page.locator(".cashCalendar summary").click();
+  await expect(page.locator(".cashCalendar")).toContainText("Не хватает в течение дня");
   await click("К платежам по долгам →");
+  await page.getByText("Debt Free · План выхода из долгов").click();
+  await page.getByLabel("Дополнительно каждый месяц, ₽", {exact:true}).fill("10");
+  await expect(page.getByText("Прогноз погашения", {exact:true})).toBeVisible();
   await expect(card).toContainText("Зачтено");
   await click("Сверить с бюджетом →");
   await expect(page.getByText("Сверка планов")).toBeVisible();

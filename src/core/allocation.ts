@@ -22,7 +22,7 @@ function distribute(
 ) {
   if (!Number.isSafeInteger(reserve) || reserve < 0) throw RangeError();
 
-  if (p.missing) throw Error("missing payment");
+  if (p.missing || p.current?.unknown.length) throw Error("missing payment");
   const balances = [p.base.liquid, ...p.rows.map((r) => r.liquid)];
   const floor = balances.slice();
   floor[0] = p.current!.timeline.minimum;
@@ -141,7 +141,7 @@ export function runway(j: Journal, months: number, asOf = today()) {
   if (!Number.isInteger(months) || months < 1 || months > 12)
     throw RangeError();
   const p = plan(j, 12, asOf, true);
-  if (p.missing) throw Error("missing payment");
+  if (p.missing || p.current?.unknown.length) throw Error("missing payment");
   const [current, ...future] = stress(p, 100, 0, 0).periods;
   const rows = future.map((r) => ({
     month: r.m,

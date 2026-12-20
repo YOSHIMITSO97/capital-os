@@ -357,3 +357,10 @@ it("monthly debt card matches plans, separates early payments and ignores voids"
   j.ops.push({...payment, id:"rest", amount:4500});
   expect(debtMonth(j, asOf).pending).toHaveLength(0);
 });
+
+it("a single top-up never spends the unused part of the final instalment", () => {
+  const d = project(sample(), month, date).debts[0];
+  const r = forecast([{...d, balance:10000, rate:0, accrued:0, payment:6000, due:"2027-01-15"}], 0, "rate", "2027-01", 1000, "once");
+  expect(r.schedule.map(s => s.paid)).toEqual([7000,3000]);
+  expect(r.total).toBe(10000);
+});
