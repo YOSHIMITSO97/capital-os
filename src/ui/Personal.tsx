@@ -598,7 +598,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     </div>
   );
   const [restore, setRestore] = useState(false);
-  if (!live && (entering || (online && db && !db.legacy && document.body.dataset.accountOpening))) return <p role="status">Открываем журнал…</p>;
+  if (!live && (entering || (db && !db.legacy && document.body.dataset.accountOpening))) return <p role="status">Открываем журнал…</p>;
   if (!live && !db && !error) return null;
   if (!live && slot && !restore)
     return (
