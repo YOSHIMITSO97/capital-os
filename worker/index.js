@@ -1,3 +1,4 @@
+import {entryPage, entryScript, entryStyle} from "./entry.js";
 import { validPacket, wrap } from "./replica.js";
 export { FinanceReplica } from "./replica.js";
 import { DurableObject } from "cloudflare:workers";
@@ -31,6 +32,7 @@ export class OwnerSessions extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS browser_resume (name TEXT PRIMARY KEY, hash BLOB NOT NULL, expires INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS account_login (id INTEGER PRIMARY KEY CHECK(id=1), marker TEXT NOT NULL, verifier BLOB NOT NULL)");
     this.policy = new SessionPolicy(ctx.storage, env.WORKER_VERSION?.id);
   }
   // An anonymous session probe also exercises the transactional constructor.
@@ -73,6 +75,28 @@ export class OwnerSessions extends DurableObject {
   }
   async disconnect(id) {
     this.sql.exec("DELETE FROM browser_resume WHERE name=?", await this.browserKey(id));
+  }
+  async registerAccount(token, marker, proof) {
+    const secret = this.env.OWNER_PASSWORD;
+    const key = await sessionKey(secret, "v2:" + token);
+    const verifier = await sessionKey(secret, "account-v1:" + marker + ":" + proof);
+    if (!this.policy.check(key, "read", Date.now())) return false;
+    this.sql.exec("INSERT INTO account_login VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET marker=excluded.marker, verifier=excluded.verifier WHERE account_login.marker<>excluded.marker", marker, verifier);
+    const row = this.sql.exec("SELECT verifier FROM account_login WHERE id=1").one();
+    return crypto.subtle.timingSafeEqual(row.verifier, verifier);
+  }
+  async accountLogin(proof, marker, ip) {
+    const secret = this.env.OWNER_PASSWORD;
+    const source = await sessionKey(secret, "source:" + ip);
+    const candidate = await sessionKey(secret, "account-v1:" + marker + ":" + proof);
+    const token = opaque();
+    const key = await sessionKey(secret, "v2:" + token);
+    const slot = this.policy.reserve(source, Date.now());
+    if (slot.retry) return { retry: slot.retry };
+    const row = this.sql.exec("SELECT verifier FROM account_login WHERE marker=?", marker).toArray()[0];
+    if (!row || !crypto.subtle.timingSafeEqual(row.verifier, candidate)) return {};
+    this.policy.issue(slot, key, Date.now());
+    return { token };
   }
   async login(password, ip) {
     const secret = this.env.OWNER_PASSWORD;
@@ -123,9 +147,9 @@ function loginPage(status = 200, message = "", headers = {}) {
     `<!doctype html><html lang="ru"><meta charset="utf-8">
  <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>Вход · CAPITAL OS</title>
- <style>body{color-scheme:dark;margin:0;background:radial-gradient(ellipse at 80% -20%,#204cce,transparent 65%),#090f23;color:#f6f6fa;font:16px system-ui;display:grid;place-items:center;min-height:100svh}form{width:min(80vw,340px);background:#101b35;padding:24px;border-radius:26px;box-shadow:0 16px 52px #0003}h1{letter-spacing:-1px}p{color:#bfc2d4}span{color:#97eeff}input,button{display:block;width:100%;box-sizing:border-box;font:inherit;border-radius:12px;padding:14px;margin:10px 0 18px;border:1px solid #44475a;background:#20212a}button{background:#97eeff;color:#101116;font-weight:600;cursor:pointer}h1{word-spacing:.16em}body{background:#eef2f8;color-scheme:light}form{background:radial-gradient(ellipse at 87% -27%,#459bff,#204cce 29%,transparent 68%),#0c1730;box-shadow:0 12px 40px #09173524;border-radius:26px}input{background:#fff;color:#101b35}p{color:#d7e5ff}button{border:none;border-radius:17px}</style>
+ <style>${entryStyle}</style>
  <form action="/auth/login" method="post">
- <h1>CAPITAL OS<span>.</span></h1><p>Активация браузера</p>
+ <h1>CAPITAL OS<span>.</span></h1><p>Восстановление облачного доступа</p>
  <label>Пароль владельца<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
  ${message ? '<p role="alert">' + message + "</p>" : ""}
  <button>Войти</button></form></html>`,
@@ -166,6 +190,25 @@ async function handle(request, env) {
   const logout = url.pathname === "/auth/logout";
   const all = url.pathname === "/auth/logout-all";
   const activity = url.pathname === "/auth/activity";
+  if (url.pathname === "/auth/entry.js" && request.method === "GET")
+    return reply(200, entryScript, { "Content-Type": "text/javascript; charset=utf-8" });
+  if (url.pathname === "/auth/account" || url.pathname === "/auth/register-account") {
+    if (request.method !== "POST" || request.headers.get("Origin") !== url.origin) return reply(403);
+    const proof = request.headers.get("X-Capital-Proof");
+    const marker = request.headers.get("X-Capital-Marker");
+    if (!proof || !/^[a-f0-9]{64}$/.test(proof) || !marker || !/^[A-Za-z0-9+/]{22}==$/.test(marker)) return reply(400);
+    const replica = env.FINANCE.getByName("owner");
+    if (url.pathname === "/auth/register-account") {
+      const current = getToken(request);
+      if (!current || !(await owner.check(current))) return reply(401);
+      if ((await replica.loginMarker()) !== marker) return reply(409);
+      return reply(await owner.registerAccount(current, marker, proof) ? 204 : 403);
+    }
+    const result = await owner.accountLogin(proof, marker, request.headers.get("CF-Connecting-IP") || "unknown");
+    if (result.retry) return reply(429, null, { "Retry-After": String(result.retry) });
+    if (!result.token || (await replica.loginMarker()) !== marker) return reply(401);
+    return reply(204, null, { "Set-Cookie": setCookie(result.token, lifetime) });
+  }
   const browser = getToken(request, browserCookie);
   if (url.pathname === "/auth/device") return reply(410);
   if (url.pathname === "/auth/pair" || url.pathname === "/auth/resume") {
@@ -190,7 +233,8 @@ async function handle(request, env) {
       if (browser && await owner.shell(browser))
         return reply(303, null, { Location: "/" });
     }
-    return loginPage();
+    if (url.searchParams.has("activate")) return loginPage();
+    return entryPage(await env.FINANCE.getByName("owner").loginMarker());
   }
   if (request.method === "POST" && (login || logout || all || activity)) {
     if (request.headers.get("Origin") !== url.origin) return reply(403);
@@ -301,7 +345,7 @@ async function handle(request, env) {
   }
   if (!expires && !paired)
     return request.method === "GET" && url.pathname === "/"
-      ? loginPage(401)
+      ? entryPage(await env.FINANCE.getByName("owner").loginMarker(), 401)
       : reply(401);
   const headers = {
     "X-Capital-Until": String(expires),

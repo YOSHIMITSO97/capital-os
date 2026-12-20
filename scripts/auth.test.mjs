@@ -95,6 +95,7 @@ test(
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
     await page.goto("/");
+    await page.getByText("Восстановить доступ").click();
     await page.getByLabel("Пароль владельца").fill(password);
     await page.getByText("Войти", { exact: true }).click();
     await page.getByText("Настройка защиты").waitFor();
@@ -138,7 +139,7 @@ test(
     await page.getByText("Выйти из аккаунта").click();
     await page.getByRole("alert").waitFor();
     await context.setOffline(false);
-    await page.getByLabel("Пароль владельца").waitFor();
+    await page.getByLabel("Пароль", {exact:true}).waitFor();
     assert.equal((await api.get("/auth/session")).status(), 401);
     assert.equal(
       (
@@ -220,7 +221,7 @@ test(
     await context.clearCookies();
     const response = await page.reload();
     assert.equal(response.status(), 401);
-    await page.getByLabel("Пароль владельца").waitFor();
+    await page.getByLabel("Пароль", {exact:true}).waitFor();
     assert.equal(await page.locator("strong").count(), 0);
     assert.ok(
       !(await page.evaluate(() => caches.keys())).some((k) =>
@@ -432,7 +433,7 @@ test(
     await touched;
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Выйти на всех устройствах").click();
-    await page.getByLabel("Пароль владельца").waitFor();
+    await page.getByLabel("Пароль", {exact:true}).waitFor();
     assert.equal(
       (
         await api.get("/auth/session", {
@@ -722,7 +723,7 @@ for (const engine of [chromium, webkit]) {
   p.on("dialog", (d) => d.accept());
   const click = (name) => p.getByRole("button", { name, exact: true }).click();
   const login = async () => {
-    await p.goto("/auth/login");
+    await p.goto("/auth/login?activate=1");
     await p.getByLabel("Пароль владельца").fill(password);
     await click("Войти");
   };
@@ -731,6 +732,7 @@ for (const engine of [chromium, webkit]) {
   await p.getByLabel("Мастер-фраза").fill(phrase);
   await p.getByLabel("Повторите фразу").fill(phrase);
   await p.getByLabel("Я сохранил").check();
+  const registered = p.waitForResponse(r => r.url().endsWith("/auth/register-account"), {timeout: 20000});
   await click("Создать хранилище");
   await p.getByLabel("Показать суммы").click();
   await click("Финансы");
@@ -744,6 +746,38 @@ for (const engine of [chromium, webkit]) {
     .locator(".sync-chip")
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
+  assert.equal((await registered).status(), 204);
+  const fresh = await context.browser().newContext({baseURL, ignoreHTTPSErrors:true});
+  const q = await fresh.newPage();
+  q.setDefaultTimeout(15000);
+  const errors = [];
+  q.on("pageerror", e => errors.push(e.message));
+  q.on("request", r => {
+    if ((r.postData() || "").includes(phrase) || r.url().includes(encodeURIComponent(phrase)))
+      errors.push("Password left browser");
+  });
+  await q.goto("/");
+  assert.equal(await q.getByLabel("Пароль владельца").count(), 0);
+  assert.equal(await q.locator("input[type=password]").count(), 1);
+  const account = q.getByLabel("Пароль", {exact:true});
+  await account.fill(random());
+  await q.getByRole("button", {name:"Войти"}).click();
+  await q.getByText(/Не удалось войти/).waitFor();
+  assert.equal((await fresh.request.get("/api/vault")).status(), 401);
+  await account.fill(phrase);
+  const authorized = q.waitForResponse(r => r.url().endsWith("/auth/account"));
+  await q.getByRole("button", {name:"Войти"}).click();
+  assert.equal((await authorized).status(),204);
+  try {
+    await q.getByLabel("Показать суммы").click();
+    await q.locator(".plot strong").first().waitFor();
+  } catch (e) {
+    throw Error(JSON.stringify(errors)+" "+(await q.locator("body").innerText()).slice(0,320)+" "+e.message);
+  }
+  assert.deepEqual(errors, []);
+  assert.match(await q.locator(".plot strong").first().innerText(), /845/);
+  assert.equal(await q.locator("input[type=password]").count(),0);
+  await fresh.close();
   await click("Главная");
   await click("Заблокировать");
   await p.getByLabel("Пароль", {exact:true}).waitFor();

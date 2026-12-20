@@ -1,4 +1,4 @@
-import { connect } from "../storage/trusted";
+import { connect, accountProof, registerAccount } from "../storage/trusted";
 import { forget } from "../storage/passkey";
 import { seconds, options, type Policy } from "../storage/idle";
 import {
@@ -236,6 +236,29 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     setLive({ keys, slot: next, journal });
     if (online) void enroll().catch(() => {});
   }
+  const pendingAccount = useRef<ReturnType<typeof accountProof> | null>(null);
+  const [entering, setEntering] = useState(false);
+  useEffect(() => {
+    if (!online || !db || live || db.legacy) return;
+    function open(event: Event) {
+      const phrase = (event as CustomEvent).detail;
+      if (typeof phrase !== "string" || document.hidden || mutex.current) return;
+      setEntering(true);
+      enter(new FormData(), phrase, slot ? "local" : "remote", true);
+    }
+    document.addEventListener("capital-open", open, { once: true });
+    document.dispatchEvent(new Event("capital-ready"));
+    document.removeEventListener("capital-open", open);
+  }, [db, online, live]);
+  useEffect(() => {
+    const pending = pendingAccount.current;
+    if (!online || !live || !pending || live.slot.dirty || !live.slot.synced) return;
+    const salt = live.slot.box.master.salt;
+    pendingAccount.current = null;
+    void pending.then(value => {
+      if (value.marker === salt) return registerAccount(value, guard);
+    }).catch(() => warn("Не удалось подключить вход на новых устройствах. Повторите вход здесь при наличии сети."));
+  }, [live, online]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget,
@@ -246,6 +269,9 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     }
     const password = String(fields.get("password"));
     form.reset();
+    enter(fields, password, mode, false);
+  }
+  function enter(fields: FormData, password: string, mode: string, first: boolean) {
     void run(
       mode === "import"
         ? "Восстановление"
@@ -290,6 +316,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             } finally {
               test.lock();
             }
+            pendingAccount.current = accountProof(password, created.master.salt);
             await install(
               keys,
               edited(undefined, created),
@@ -324,6 +351,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             }
             const journal = await unseal(keys, candidate);
             guard();
+            if (!first && !recovery && (paired || online) && mode !== "import")
+              pendingAccount.current = accountProof(password, candidate.master.salt);
             if (mode === "local") {
               if (paired) {
                 try {
@@ -347,7 +376,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               )
                 throw Error();
               if (
-                !confirm(
+                !(first && mode === "remote" && !slot) && !confirm(
                   "Проверена ревизия " +
                     candidate.revision +
                     " от " +
@@ -388,6 +417,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           useCode(false);
         } finally {
           keys?.lock();
+          setEntering(false);
         }
       },
     );
@@ -563,6 +593,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     </div>
   );
   const [restore, setRestore] = useState(false);
+  if (!live && entering) return <p role="status">Открываем журнал…</p>;
   if (!live && !db && !error) return null;
   if (!live && slot && !restore)
     return (
