@@ -558,9 +558,9 @@ test(
       await p.waitForFunction(() => !!navigator.serviceWorker.controller);
       return p;
     };
-    const unlock = async (p) => {
-      await p.getByLabel("Мастер-фраза").fill(phrase);
-      await btn(p, "Разблокировать").click();
+    const unlock = async (p, restore = false) => {
+      await p.getByLabel(restore ? "Мастер-фраза" : "Пароль", {exact:true}).fill(phrase);
+      await btn(p, restore ? "Разблокировать" : "Войти").click();
     };
     const add = async (p, name) => {
       await btn(p, "Финансы").click();
@@ -584,7 +584,7 @@ test(
     assert.ok(!cipher.includes("SyntheticFirst") && !cipher.includes(phrase));
     const b = await open(laptop);
     await btn(b, "С сервера").click();
-    await unlock(b);
+    await unlock(b, true);
     await b.getByLabel("Показать суммы").click();
     await b.getByText("100,01 ₽", { exact: true }).first().waitFor();
     await context.setOffline(true);
@@ -595,7 +595,7 @@ test(
     await wait(b, "Синхронизировано");
     const before = await (await laptop.request.get("/api/vault")).text();
     await context.setOffline(false);
-    await a.getByText("Хранилище заблокировано").waitFor();
+    await a.getByRole("button", { name: "Войти", exact: true }).waitFor();
     await unlock(a);
     await wait(a, "Конфликт");
     assert.equal(await (await api.get("/api/vault")).text(), before);
@@ -618,11 +618,11 @@ test(
     await btn(a, "Счета").click();
     await a.getByText("DeviceB").waitFor();
     await context.setOffline(true);
-    await a.getByText("Хранилище заблокировано").waitFor();
+    await a.getByRole("button", { name: "Войти", exact: true }).waitFor();
     await unlock(a);
     await add(a, "DeviceA2");
     await context.setOffline(false);
-    await a.getByText("Хранилище заблокировано").waitFor();
+    await a.getByRole("button", { name: "Войти", exact: true }).waitFor();
     await unlock(a);
     await wait(a, "Синхронизировано");
     await b.locator(".sync-chip").click();
@@ -746,7 +746,7 @@ for (const engine of [chromium, webkit]) {
     .waitFor();
   await click("Главная");
   await click("Заблокировать");
-  await p.getByLabel("Мастер-фраза").waitFor();
+  await p.getByLabel("Пароль", {exact:true}).waitFor();
   const cookies = await context.cookies();
   assert.ok(cookies.some(c => c.name === "__Host-capital-shell" && c.httpOnly && c.secure));
   await context.clearCookies({ name: "__Host-capital" });
@@ -754,16 +754,22 @@ for (const engine of [chromium, webkit]) {
   assert.equal((await context.request.post("/auth/resume", {
     headers: { Origin: baseURL, "X-Capital-Proof": random() },
   })).status(), 401);
-  await p.reload();
-  await p.getByLabel("Мастер-фраза").waitFor();
+  const jump = await context.request.get("/auth/login", { maxRedirects: 0 });
+  assert.equal(jump.status(), 303);
+  assert.equal(jump.headers().location, "/");
+  await p.goto("/auth/login");
+  await p.getByLabel("Пароль", {exact:true}).waitFor();
+  assert.equal(await p.locator("input[type=password]").count(), 1);
+  assert.equal(await p.locator(".privateHome, .accessOptions, .shortcuts").count(), 0);
+  assert.equal(await p.getByLabel("Логин").inputValue(), "owner");
   assert.equal(await p.getByLabel("Пароль владельца").count(), 0);
   assert.equal(await p.getByLabel("Пароль приложения").count(), 0);
-  await p.getByLabel("Мастер-фраза").fill(random());
-  await click("Разблокировать");
+  await p.getByLabel("Пароль", {exact:true}).fill(random());
+  await click("Войти");
   await p.getByRole("alert").first().waitFor();
   assert.equal((await context.request.get("/api/vault")).status(), 401);
-  await p.getByLabel("Мастер-фраза").fill(phrase);
-  await click("Разблокировать");
+  await p.getByLabel("Пароль", {exact:true}).fill(phrase);
+  await click("Войти");
   await p.locator(".plot strong").first().waitFor();
   assert.match(await p.locator(".plot strong").first().innerText(), /845/);
   assert.equal((await context.request.get("/api/vault")).status(), 200);
