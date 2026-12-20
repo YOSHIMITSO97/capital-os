@@ -951,6 +951,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           <label key={kind}>
             {kind === "idle" ? "Бездействие" : "После сворачивания"}
             <select
+              aria-label={kind === "idle" ? "Бездействие" : "После сворачивания"}
               value={timers[kind]}
               onChange={(e) => applyTimers({...timers, [kind]: Number(e.target.value)})}
             >
