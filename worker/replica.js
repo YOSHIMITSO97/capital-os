@@ -27,6 +27,10 @@ export class FinanceReplica extends DurableObject {
     );
     return 204;
   }
+  loginMarker() {
+    const row = this.sql.exec("SELECT json_extract(body, '$.master.salt') AS marker FROM head WHERE slot=1").toArray()[0];
+    return row?.marker ?? null;
+  }
   latest() {
     return (
       this.sql.exec("SELECT body FROM head WHERE slot=1").toArray()[0]?.body ??

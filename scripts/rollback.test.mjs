@@ -32,6 +32,7 @@ test(
       join(dir, "worker/replica.js"),
       await text("worker/replica.js"),
     );
+    await writeFile(join(dir, "worker/entry.js"), await text("worker/entry.js"));
     const entry = join(dir, "scripts/local-worker.js");
     await writeFile(entry, await text("scripts/local-worker.js"));
     const config = join(dir, "scripts/wrangler.jsonc");
