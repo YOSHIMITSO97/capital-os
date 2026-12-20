@@ -481,7 +481,8 @@ export function forecast(
           );
         }
       }
-    total = safe(total + budget - remaining);
+    const actuallyPaid = sum(payments.map(p => p.amount));
+    total = safe(total + actuallyPaid);
     if (paidOn.length) {
       lastDate = paidOn.sort().at(-1)!;
       firstPaid ||= paidOn[0];
@@ -491,7 +492,7 @@ export function forecast(
       month,
       payments,
       extraPayments,
-      paid: budget - remaining,
+      paid: actuallyPaid,
       debt: sum(debts.map((d) => safe(d.balance + d.accrued))),
       interest,
     });

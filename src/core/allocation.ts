@@ -151,6 +151,7 @@ export function runway(j: Journal, months: number, asOf = today()) {
   const gap = rows.findIndex((r) => r.left < 0);
   return {
     rows,
+    unknown: p.current?.unknown ?? [],
     available: p.base.liquid,
     remainder: sum([p.base.liquid, -current.closing]),
     breakdown: [current, ...future].map(t => ({

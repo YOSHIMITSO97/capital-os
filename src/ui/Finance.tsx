@@ -1,3 +1,5 @@
+import { DebtFree } from "./DebtFree";
+import { CashCalendar } from "./CashCalendar";
 import { DebtMonth } from "./DebtMonth";
 import { Month } from "./Month";
 import { compareAllocation, runway } from "../core/allocation";
@@ -1146,6 +1148,7 @@ export function Finance({
         )}
         {category === "debt" && (
           <>
+            {debts.some(d => d.balance || d.accrued) && <DebtFree j={j} asOf={asOf} />}
             <DebtMonth j={j} asOf={asOf} navigate={navigate} />
             {debts.some(d => (d.balance || d.accrued) && d.due > asOf.slice(0,7) + "-31") && (
               <article>
@@ -1403,6 +1406,7 @@ export function Finance({
       </div>
       {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
       {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
+      <CashCalendar j={j} asOf={asOf} />
       {filterMonth}
       <div className="cards">
         <div>
@@ -1455,27 +1459,22 @@ export function Finance({
         </div>
         <div>
           <article>
-            <h2>Денежный поток</h2>
-            <small>
-              Свободный поток равен доходам за вычетом расходов и погашенного
-              тела. Чистый учитывает также кредиты и сделки с активами.
-            </small>
+            <h2>Денежный поток · {period(month)}</h2>
+            {metric("Свободный денежный поток", report.free)}
+            {metric("Норма сбережений", pct(report.income - report.expenses, report.income))}
+            <details>
+              <summary>Как сложился денежный поток</summary>
+              <small>Свободный поток равен доходам за вычетом расходов и погашенного основного долга. Чистый учитывает также кредиты и сделки с активами.</small>
             {metric("Чистый денежный поток", report.flow)}
             {metric("Погашение основного долга", report.principal)}
-            {metric(
-              "Свободный денежный поток после погашения основного долга",
-              report.free,
-            )}
             {metric("Покупки и продажи активов, нетто", report.investments)}
             {metric("Полученные кредиты", report.borrowed)}
-            {metric(
-              "Норма сбережений",
-              pct(report.income - report.expenses, report.income),
-            )}
+
             {metric(
               "Текущие платежи / доход периода",
               pct(report.monthly, report.income),
             )}
+            </details>
           </article>
           {!j.items.length && (
             <button className="primary" onClick={() => navigate("Счета")}>
@@ -1578,7 +1577,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
       return runway(journal, months, asOf);
     } catch (e) {
       return e instanceof Error && e.message === "missing payment"
-        ? "Укажите обязательные платежи по всем долгам."
+        ? "Проверьте даты и обязательные платежи по всем долгам."
         : "Проверьте суммы в прогнозе.";
     }
   }, [journal, months, asOf]);
@@ -1592,6 +1591,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
   }, [raw, journal, asOf, ids, loss]);
   const a = variants?.[choice];
   const names = ["По сроку", "По меньшему остатку", "Мой порядок"];
+  if (typeof safety !== "string" && safety.unknown.length) return <article role="alert">Чтобы рассчитать резерв и распределить деньги, уточните даты и суммы платежей — {safety.unknown.join(", ")}.</article>;
   if (typeof safety === "string")
     return <article role="alert">{safety}</article>;
   return (
