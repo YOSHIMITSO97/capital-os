@@ -393,3 +393,9 @@ body[style] {
   background: linear-gradient(145deg, #345bb6, #132850);
   color: #aff0ff;
 }
+
+.pf article .accessOptions button[aria-pressed="true"],
+.pf article .accessOptions:not(:has([aria-pressed="true"])) button:first-child {
+  background: #204cce;
+  color: #fff;
+}

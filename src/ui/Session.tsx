@@ -67,6 +67,7 @@ async function sendLogout(scope: Scope) {
 }
 
 const labels = {
+  paired: "Введите мастер-фразу",
   online: "В сети",
   checking: "Подключение…",
   offline: "Офлайн",
@@ -146,7 +147,7 @@ export function useSession() {
       if (disposed || closing || suspended.current || document.hidden) return;
       if (status === "login" || status === "forbidden")
         localStorage.setItem("capital-denied", "1");
-      if (status === "online") localStorage.removeItem("capital-denied");
+      if (status === "online" || status === "paired") localStorage.removeItem("capital-denied");
       if (status !== "online") {
         authenticated = false;
         if (pending || status === "login" || status === "forbidden")
@@ -224,6 +225,12 @@ export function useSession() {
           localStorage.getItem(pendingKey)
         )
           return;
+        if (!late && !pending && response.status === 204 &&
+            response.headers.get("X-Capital-Locked") === "1") {
+          personalVault.lock();
+          show("paired");
+          return;
+        }
         const denied = denial(response.status);
         if (denied) {
           lock();
@@ -333,6 +340,7 @@ export function useSession() {
       personalVault.lock();
       resume();
     }
+    window.addEventListener("capital-resumed", resume);
     window.addEventListener("online", network);
     window.addEventListener("offline", network);
     window.addEventListener("pagehide", conceal);
@@ -353,6 +361,7 @@ export function useSession() {
       document.removeEventListener("visibilitychange", foreground);
       navigator.serviceWorker?.removeEventListener("message", message);
       window.removeEventListener("capital-denied", rejected);
+      window.removeEventListener("capital-resumed", resume);
       window.removeEventListener("online", network);
       window.removeEventListener("offline", network);
       window.removeEventListener("pagehide", conceal);
@@ -413,6 +422,7 @@ export function useSession() {
     </article>
   );
   return {
+    paired: status === "paired" && !pending,
     checking: status === "checking" && !pending,
     active,
     offline:
@@ -422,7 +432,7 @@ export function useSession() {
     indicator,
     banner,
     logout: (scope: Scope) => logout.current(scope),
-    canExit: !pending && !["checking", "login", "forbidden"].includes(status),
+    canExit: !pending && !["checking", "login", "paired", "forbidden"].includes(status),
   };
 }
 

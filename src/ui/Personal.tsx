@@ -1,5 +1,5 @@
-import { bindingFor, claim, trust, untrust } from "../storage/trusted";
-import { registration, register, quick, forget } from "../storage/passkey";
+import { connect } from "../storage/trusted";
+import { forget } from "../storage/passkey";
 import { seconds, options, type Policy } from "../storage/idle";
 import {
   useEffect,
@@ -52,6 +52,7 @@ import { Finance } from "./Finance";
 import "./personal.css";
 type Props = {
   online: boolean;
+  paired: boolean;
   hidden: boolean;
   hide: (v: boolean) => void;
 
@@ -120,18 +121,7 @@ function ThemeSwitch() {
   );
 }
 
-export function Personal({ online, hidden, hide, about, exit }: Props) {
-  const [reg, setReg] = useState<Awaited<ReturnType<typeof registration>>>();
-  const [prf, support] = useState(false);
-  useEffect(() => {
-    void registration()
-      .then(setReg)
-      .catch(() => {});
-    if (typeof window.PublicKeyCredential?.getClientCapabilities === "function")
-      void PublicKeyCredential.getClientCapabilities()
-        .then((c) => support(!!c["extension:prf"]))
-        .catch(() => {});
-  }, []);
+export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const [guard] = useState(() => lease());
   const [db, setDB] = useState<Awaited<ReturnType<typeof local>>>();
   const [live, setLive] = useState<Unlock>();
@@ -151,50 +141,6 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
   const [saved, setSaved] = useState("");
   const slot = live?.slot ?? db?.current;
   const box = slot?.box;
-  const [bound, setBound] = useState<Awaited<ReturnType<typeof bindingFor>>>();
-  const attempted = useRef(false);
-  useEffect(() => {
-    if (!box) return;
-    let active = true;
-    bindingFor(box)
-      .then((b) => {
-        if (active) setBound(b);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [box?.master.salt, box?.vault]);
-  const trusted =
-    bound && bound.master === box?.master.salt && bound.vault === box.vault;
-  useEffect(() => {
-    if (
-      !online ||
-      live ||
-      !slot ||
-      !box ||
-      !trusted ||
-      !bound ||
-      attempted.current ||
-      personalVault.epoch() !== 0
-    )
-      return;
-    attempted.current = true;
-    void run("Вход", async () => {
-      const keys = await claim(box, bound);
-      if (!keys) return;
-      try {
-        const journal = await unseal(keys, box);
-        guard();
-        personalVault.attach(keys);
-        if (localStorage.getItem("privacy") === null) hide(false);
-        setLive({ keys, slot, journal });
-      } catch (e) {
-        keys.lock();
-        throw e;
-      }
-    });
-  }, [online, trusted, live]);
   const syncLabel = rejected
     ? "Изменение не сохранено"
     : busy === "Синхронизация"
@@ -260,18 +206,6 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
             /поврежд|в другой вкладке|сегменты/i.test(e.message)))
       ) {
         lock();
-        return;
-      }
-      if (name === "Привязка" || name === "Вход") {
-        warn(
-          name === "Привязка"
-            ? "Не удалось привязать устройство. Проверьте пароль приложения и подключение."
-            : "Войдите заново или откройте данные мастер-фразой.",
-        );
-        return;
-      }
-      if (name === "Ключ устройства") {
-        warn("Не удалось использовать PRF. Используйте мастер-фразу.");
         return;
       }
       if (name === "Синхронизация") fail(true);
@@ -383,6 +317,16 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
             const journal = await unseal(keys, candidate);
             guard();
             if (mode === "local") {
+              if (paired) {
+                try {
+                  await connect(keys, true, guard);
+                } catch {
+                  guard();
+                  warn("Не удалось подключить синхронизацию. Проверьте сеть или активируйте браузер заново.");
+                  return;
+                }
+                guard();
+              }
               personalVault.attach(keys);
               setLive({ keys, slot: slot!, journal });
             } else {
@@ -418,7 +362,17 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
               );
             }
           }
+          const opened = keys;
           keys = undefined;
+          if (paired) window.dispatchEvent(new Event("capital-resumed"));
+          if (online && opened) {
+            try {
+              await connect(opened, false, guard);
+            } catch {
+              guard();
+              warn("Не удалось сохранить активацию браузера. При следующем входе может потребоваться повторная активация.");
+            }
+          }
           window.scrollTo(0, 0);
           setCode("");
           setMode("local");
@@ -689,15 +643,6 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
               </details>
             )}
             <fieldset disabled={!!busy}>
-              {trusted && online && (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => location.assign("/auth/login")}
-                >
-                  Войти по паролю приложения
-                </button>
-              )}
               <div className="chips accessOptions">
                 {[
                   ...(slot
@@ -724,33 +669,12 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
                   </button>
                 ))}
               </div>
-              {!online && !slot && (
+              {paired && (!slot || error) && (
+                <a href="/auth/login">Повторная активация браузера</a>
+              )}
+              {!paired && !online && !slot && (
                 <p>Для первичной настройки подключитесь к серверу.</p>
               )}
-              {mode === "local" &&
-                box &&
-                reg &&
-                reg.master === box.master.salt && (
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      void run("Ключ устройства", async () => {
-                        const keys = await quick(box, reg, guard);
-                        try {
-                          const journal = await unseal(keys, box);
-                          guard();
-                          personalVault.attach(keys);
-                          setLive({ keys, slot: slot!, journal });
-                        } catch (e) {
-                          keys.lock();
-                          throw e;
-                        }
-                      })
-                    }
-                  >
-                    Открыть ключом устройства
-                  </button>
-                )}
               {(mode !== "local" || !!slot) && (
                 <form
                   method="post"
@@ -971,57 +895,6 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
     <>
       <article>
         <h2>Безопасность</h2>
-        {trusted ? (
-          <button
-            disabled={!!busy}
-            onClick={() =>
-              void run("Отключение", async () => {
-                await untrust();
-                setBound(undefined);
-              })
-            }
-          >
-            Отключить вход одним паролем
-          </button>
-        ) : (
-          online && (
-            <details>
-              <summary>Вход одним паролем</summary>
-              <p>
-                Только для личного устройства. После входа с паролем приложения
-                этот браузер сможет открыть данные без второго секрета.
-                Сохраните мастер-фразу для восстановления, смены пароля и работы
-                офлайн.
-              </p>
-              <form
-                method="post"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const password = String(
-                    new FormData(e.currentTarget).get("password"),
-                  );
-                  e.currentTarget.reset();
-                  void run("Привязка", async () => {
-                    setBound(
-                      await trust(live.slot.box, live.keys, password, guard),
-                    );
-                  });
-                }}
-              >
-                <label>
-                  Пароль приложения
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                  />
-                </label>
-                <button disabled={!!busy}>Доверять этому устройству</button>
-              </form>
-            </details>
-          )
-        )}
         {(Object.keys(options) as Policy[]).map((kind) => (
           <label key={kind}>
             {kind === "idle" ? "Бездействие" : "После сворачивания"}
@@ -1048,44 +921,6 @@ export function Personal({ online, hidden, hide, about, exit }: Props) {
           Старые ключи открывают старые копии. После смены защиты войдите
           заново, синхронизируйте и сделайте новую копию.
         </p>
-        {reg ? (
-          <button
-            onClick={() =>
-              void run("Отключение", async () => {
-                await forget();
-                lock();
-              })
-            }
-          >
-            Отключить ключ устройства
-          </button>
-        ) : prf ? (
-          <form
-            method="post"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const phrase = String(
-                new FormData(e.currentTarget).get("password"),
-              );
-              e.currentTarget.reset();
-              void run("Ключ устройства", async () => {
-                await register(box!, phrase, guard);
-                guard();
-                setReg(await registration());
-              });
-            }}
-          >
-            <h3>Быстрое открытие</h3>
-            <p>
-              Потребуется проверка устройства. Подходит только ключ с PRF.
-              Системный диалог может запросить PIN вместо биометрии.
-            </p>
-            <Secret title="Мастер-фраза для регистрации" />
-            <button className="primary">Подключить ключ устройства</button>
-          </form>
-        ) : (
-          <p>Для быстрого открытия нужен браузер с поддержкой WebAuthn PRF.</p>
-        )}
         <form method="post" onSubmit={password}>
           <Secret title="Текущая фраза или ключ" />
           <label>

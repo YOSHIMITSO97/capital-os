@@ -221,6 +221,19 @@ export class Keys {
       throw e;
     }
   }
+  async protectResume(value: string) {
+    return seal(utf.encode(value), salt => derive(this.key(), salt, "browser-resume-v1"),
+      aad(this.header.vault, "browser-resume-v1"));
+  }
+  async openResume(value: Wrap) {
+    const data = await read(value, salt => derive(this.key(), salt, "browser-resume-v1"),
+      aad(this.header.vault, "browser-resume-v1"));
+    try {
+      return new TextDecoder().decode(data);
+    } finally {
+      data.fill(0);
+    }
+  }
   async wrapDevice(key: CryptoKey) {
     const iv = bytes(12);
     const data = await web.encrypt(
