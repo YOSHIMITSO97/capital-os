@@ -744,6 +744,7 @@ for (const engine of [chromium, webkit]) {
     .locator(".sync-chip")
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
+  await click("Главная");
   await p.getByText("В следующий раз — только пароль").waitFor();
   await p.getByText("Вход одним паролем", { exact: true }).click();
   await p.getByLabel("Пароль приложения").fill(password);
