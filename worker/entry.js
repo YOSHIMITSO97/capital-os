@@ -9,19 +9,19 @@ a{display:block;text-align:center;font-size:14px;text-decoration:none}
 [role=alert]{color:#a22439;font-size:14px}button:disabled{opacity:.6}
 `;
 
-export function entryPage(marker, status=200) {
+export function entryPage(marker, status=200, recovery=false) {
   const salt = /^[A-Za-z0-9+/]{22}==$/.test(marker) ? marker : "";
   return new Response(`<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Вход · CAPITAL OS</title><style>${entryStyle}</style>
 <script defer src="/auth/entry.js"></script></head><body>
-<form method="post" data-marker="${salt}">
+<form method="post" data-marker="${salt}" data-recovery="${recovery}">
 <h1>CAPITAL OS<span>.</span></h1>
-<label>Логин<input name="username" value="owner" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+${recovery ? (salt ? `<label>Ключ восстановления<input name="password" type="password" autocomplete="off" required maxlength="128" spellcheck="false"></label><p role="alert"></p><button disabled>Открыть журнал</button>` : `<p>Резервный ключ ещё не подключён для входа с нового устройства.</p><p>Откройте журнал на прежнем устройстве и подключите ключ в разделе «Ещё → Безопасность». Не очищайте данные браузера.</p>`) : salt ? `<label>Логин<input name="username" value="owner" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label>Пароль<input name="password" type="password" minlength="12" maxlength="512" required autocomplete="current-password"></label>
 <p role="alert"></p>
-<button disabled>Войти</button>
-<a href="/auth/login?activate=1">Восстановить доступ</a>
+<button disabled>Войти</button>` : `<p>Единый вход ещё не подключён</p><p>Откройте журнал в прежнем браузере с мастер-фразой и дождитесь синхронизации. Затем обновите эту страницу.</p><p>Если прежний браузер недоступен, используйте восстановление. Не создавайте новый журнал.</p>`}
+${recovery ? `<a href="/">Вернуться ко входу</a>` : `<a href="/auth/recover">Восстановить доступ</a>`}
 </form></body></html>`, {status, headers:{
     "Content-Type":"text/html; charset=utf-8",
     "Cache-Control":"private, no-store",
@@ -36,10 +36,11 @@ export function entryPage(marker, status=200) {
 export const entryScript = String.raw`
 (() => {
   const form=document.querySelector("form[data-marker]");
-  if (!form) return;
+  if (!form || !form.dataset.marker) return;
   const button=form.querySelector("button");
   const error=form.querySelector("[role=alert]");
   const marker=form.dataset.marker;
+  const recovery=form.dataset.recovery==="true";
   let generation=0;
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) generation++; });
   form.onsubmit=async event=>{
@@ -51,21 +52,23 @@ export const entryScript = String.raw`
     }
     const turn=++generation;
     const valid=()=>!document.hidden && turn===generation;
-    const password=form.elements.password.value;
+    const password=recovery ? form.elements.password.value.trim() : form.elements.password.value;
     form.elements.password.value="";
     button.disabled=true;
     error.textContent="";
     try {
-      if(form.elements.username.value.trim().toLowerCase()!=="owner") throw Error();
+      if(!recovery && form.elements.username.value.trim().toLowerCase()!=="owner"){error.textContent="Проверьте логин. Для личного журнала используется owner.";return;}
       const utf=new TextEncoder();
       const key=await crypto.subtle.importKey("raw",utf.encode(password),"PBKDF2",false,["deriveBits"]);
       const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",iterations:600000,
-        salt:utf.encode("CAPITAL-OS/account/v1/"+marker)},key,256);
+        salt:utf.encode((recovery?"CAPITAL-OS/recovery/v1/":"CAPITAL-OS/account/v1/")+marker)},key,256);
       const proof=Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,"0")).join("");
       if(!valid()) return;
-      const response=await fetch("/auth/account",{method:"POST",cache:"no-store",redirect:"error",
+      const response=await fetch(recovery?"/auth/recover":"/auth/account",{method:"POST",cache:"no-store",redirect:"error",
         headers:{"X-Capital-Proof":proof,"X-Capital-Marker":marker},signal:AbortSignal.timeout(12000)});
       if(response.status===429){error.textContent="Слишком много попыток. Попробуйте через минуту.";return;}
+      if(response.status===409){location.replace("/");return;}
+      if(response.status===401){error.textContent=recovery?"Проверьте ключ восстановления.":"Проверьте логин owner и мастер-фразу журнала.";return;}
       if(response.status!==204) throw Error();
       const html=await fetch("/",{cache:"no-store",redirect:"error"});
       if(!html.ok) throw Error();
@@ -89,7 +92,7 @@ export const entryScript = String.raw`
       };
       const handoff=()=>{
         drop();
-        if(valid()) document.dispatchEvent(new CustomEvent("capital-open",{detail:password}));
+        if(valid()) document.dispatchEvent(new CustomEvent("capital-open",{detail:{password,recovery}}));
       };
       const timer=setTimeout(()=>{drop();location.replace("/");},20000);
       document.addEventListener("visibilitychange",cancel);
@@ -98,7 +101,7 @@ export const entryScript = String.raw`
       navigator.serviceWorker?.register("/sw.js").catch(()=>{});
     } catch {
       if(!form.isConnected){ location.replace("/"); return; }
-      error.textContent="Не удалось войти. Проверьте логин и пароль. Для первого переноса откройте журнал на подключённом устройстве.";
+      error.textContent="Не удалось подключиться к серверу. Проверьте сеть и обновите страницу.";
     } finally { button.disabled=false; }
   };
   button.disabled=false;

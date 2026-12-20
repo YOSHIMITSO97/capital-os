@@ -124,7 +124,7 @@ test(
       }
     }
     const login = async () => {
-      const r = await api.post("/auth/login", {
+      const r = await api.post("/__fixture/session", {
         headers: { Origin: origin },
         form: { password },
         maxRedirects: 0,

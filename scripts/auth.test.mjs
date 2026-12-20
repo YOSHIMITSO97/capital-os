@@ -85,7 +85,7 @@ test(
     );
     assert.equal(
       (
-        await api.post("/auth/login", {
+        await api.post("/__fixture/session", {
           form: { password },
           headers: { Origin: "https://another.invalid" },
         })
@@ -95,9 +95,11 @@ test(
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
     await page.goto("/");
-    await page.getByText("Восстановить доступ").click();
-    await page.getByLabel("Пароль владельца").fill(password);
-    await page.getByText("Войти", { exact: true }).click();
+    assert.equal(await page.getByLabel("Пароль владельца").count(),0);
+    assert.equal((await api.post("/auth/login",{headers,form:{password},maxRedirects:0})).status(),410);
+    assert.equal((await api.get("/auth/session")).status(),401);
+    assert.equal((await api.post("/__fixture/session",{headers,form:{password},maxRedirects:0})).status(),303);
+    await page.goto("/");
     await page.getByText("Настройка защиты").waitFor();
     const cookie = (await context.cookies()).find(
       (c) => c.name === "__Host-capital",
@@ -139,7 +141,7 @@ test(
     await page.getByText("Выйти из аккаунта").click();
     await page.getByRole("alert").waitFor();
     await context.setOffline(false);
-    await page.getByLabel("Пароль", {exact:true}).waitFor();
+    await page.getByText("Единый вход ещё не подключён").waitFor();
     assert.equal((await api.get("/auth/session")).status(), 401);
     assert.equal(
       (
@@ -176,14 +178,14 @@ test(
     for (let i = 0; i < 5; i++)
       assert.equal(
         (
-          await api.post("/auth/login", {
+          await api.post("/__fixture/session", {
             headers,
             form: { password: random() },
           })
         ).status(),
         401,
       );
-    const limited = await api.post("/auth/login", {
+    const limited = await api.post("/__fixture/session", {
       headers,
       form: { password },
     });
@@ -200,7 +202,7 @@ test(
     const { context, api, baseURL } = await start(t, {
       OWNER_PASSWORD: password,
     });
-    const login = await api.post("/auth/login", {
+    const login = await api.post("/__fixture/session", {
       form: { password },
       headers: { Origin: baseURL },
       maxRedirects: 0,
@@ -221,7 +223,7 @@ test(
     await context.clearCookies();
     const response = await page.reload();
     assert.equal(response.status(), 401);
-    await page.getByLabel("Пароль", {exact:true}).waitFor();
+    await page.getByText("Единый вход ещё не подключён").waitFor();
     assert.equal(await page.locator("strong").count(), 0);
     assert.ok(
       !(await page.evaluate(() => caches.keys())).some((k) =>
@@ -239,7 +241,7 @@ test(
     const { context, api, baseURL } = await start(t, {
       OWNER_PASSWORD: password,
     });
-    const login = await api.post("/auth/login", {
+    const login = await api.post("/__fixture/session", {
       form: { password },
       headers: { Origin: baseURL },
       maxRedirects: 0,
@@ -342,7 +344,7 @@ test(
       }
     }
     await rejectAlias();
-    const login = await api.post("/auth/login", {
+    const login = await api.post("/__fixture/session", {
       form: { password },
       headers: { Origin: baseURL },
       maxRedirects: 0,
@@ -383,7 +385,7 @@ test(
     secure(await api.get("/"), 401);
     secure(await api.post("/auth/logout-all", { headers }), 401);
     const login = () =>
-      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+      api.post("/__fixture/session", { headers, form: { password }, maxRedirects: 0 });
     secure(await login(), 303);
     const first = (await context.cookies())[0];
     secure(await login(), 303);
@@ -417,7 +419,7 @@ test(
     });
     const headers = { Origin: baseURL };
     const login = () =>
-      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+      api.post("/__fixture/session", { headers, form: { password }, maxRedirects: 0 });
     await login();
     const prior = (await context.cookies())[0];
     await login();
@@ -433,7 +435,7 @@ test(
     await touched;
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Выйти на всех устройствах").click();
-    await page.getByLabel("Пароль", {exact:true}).waitFor();
+    await page.getByText("Единый вход ещё не подключён").waitFor();
     assert.equal(
       (
         await api.get("/auth/session", {
@@ -457,7 +459,7 @@ test(
       headers = { Origin: baseURL };
     assert.equal((await api.get(url)).status(), 401);
     const login = () =>
-      api.post("/auth/login", { headers, form: { password }, maxRedirects: 0 });
+      api.post("/__fixture/session", { headers, form: { password }, maxRedirects: 0 });
     await login();
     assert.equal((await api.get(url)).status(), 204);
     const b = (n) => randomBytes(n).toString("base64");
@@ -544,7 +546,7 @@ test(
     const open = async (ctx) => {
       assert.equal(
         (
-          await ctx.request.post("/auth/login", {
+          await ctx.request.post("/__fixture/session", {
             form: { password },
             headers: { Origin: baseURL },
             maxRedirects: 0,
@@ -573,6 +575,7 @@ test(
       await p.getByText(name, { exact: true }).waitFor();
     };
     const a = await open(context);
+    const connected = a.waitForResponse(r => r.url().endsWith("/auth/register-account") && r.status() === 204, {timeout:20000});
     await btn(a, "Создать").click();
     await a.getByLabel("Мастер-фраза").fill(phrase);
     await a.getByLabel("Повторите фразу").fill(phrase);
@@ -583,9 +586,13 @@ test(
     await wait(a, "Синхронизировано");
     const cipher = await (await api.get("/api/vault")).text();
     assert.ok(!cipher.includes("SyntheticFirst") && !cipher.includes(phrase));
-    const b = await open(laptop);
-    await btn(b, "С сервера").click();
-    await unlock(b, true);
+    await connected;
+    const b = await laptop.newPage();
+    b.setDefaultTimeout(15000);
+    b.on("dialog", d => d.accept());
+    await b.goto("/");
+    await unlock(b);
+    await b.waitForFunction(() => !!navigator.serviceWorker.controller);
     await b.getByLabel("Показать суммы").click();
     await b.getByText("100,01 ₽", { exact: true }).first().waitFor();
     await context.setOffline(true);
@@ -681,7 +688,7 @@ test("immutable segments and atomic publication survive interrupted staging", as
     ).status();
   assert.equal((await api.get(part)).status(), 401);
   assert.equal((await api.put(part, { headers, data: chunk })).status(), 401);
-  await api.post("/auth/login", {
+  await api.post("/__fixture/session", {
     headers,
     form: { password },
     maxRedirects: 0,
@@ -717,22 +724,28 @@ for (const engine of [chromium, webkit]) {
   test(`${engine.name()} returning browser unlocks with master phrase only`, async (t) => {
   const password = random(),
     phrase = random();
-  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password }, engine);
+  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password, TEST_LEGACY_ACCOUNT: "1" }, engine);
   const p = await context.newPage();
   p.setDefaultTimeout(7000);
   p.on("dialog", (d) => d.accept());
   const click = (name) => p.getByRole("button", { name, exact: true }).click();
   const login = async () => {
     await p.goto("/auth/login?activate=1");
-    await p.getByLabel("Пароль владельца").fill(password);
-    await click("Войти");
+    assert.equal(await p.getByLabel("Пароль владельца").count(),0);
+    assert.equal((await context.request.post("/__fixture/session", {
+      headers:{Origin:baseURL},form:{password},maxRedirects:0,
+    })).status(),303);
+    await p.goto("/");
   };
   await login();
   await click("Создать");
   await p.getByLabel("Мастер-фраза").fill(phrase);
   await p.getByLabel("Повторите фразу").fill(phrase);
   await p.getByLabel("Я сохранил").check();
-  const registered = p.waitForResponse(r => r.url().endsWith("/auth/register-account"), {timeout: 20000});
+  const backupKey = await p.locator(".recovery code").innerText();
+  // Simulate an existing paired vault created before account registration.
+  await context.addCookies([{name:"legacy_fixture",value:"1",url:baseURL}]);
+  const skipped = p.waitForResponse(r => r.url().endsWith("/auth/register-account"), {timeout:20000});
   await click("Создать хранилище");
   await p.getByLabel("Показать суммы").click();
   await click("Финансы");
@@ -746,7 +759,24 @@ for (const engine of [chromium, webkit]) {
     .locator(".sync-chip")
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
-  assert.equal((await registered).status(), 204);
+  assert.equal((await skipped).status(),503);
+  await context.clearCookies({name:"legacy_fixture"});
+  const prior = await context.browser().newContext({baseURL,ignoreHTTPSErrors:true});
+  const old = await prior.newPage();
+  await old.goto("/");
+  await old.getByText("Единый вход ещё не подключён").waitFor({timeout:8000});
+  assert.equal(await old.locator("input[type=password]").count(),0);
+  await old.getByText("Восстановить доступ").click();
+  await old.getByText(/Резервный ключ ещё не подключён/).waitFor({timeout:8000});
+  assert.equal(await old.getByLabel("Пароль владельца").count(),0);
+  await prior.close();
+  await context.clearCookies({name:"__Host-capital"});
+  await p.reload();
+  const registered = p.waitForResponse(r=>r.url().endsWith("/auth/register-account"),{timeout:15000});
+  await p.getByLabel("Пароль",{exact:true}).fill(phrase);
+  await click("Войти");
+  assert.equal((await registered).status(),204);
+  await p.locator(".plot strong").filter({hasText:/845/}).first().waitFor();
   const fresh = await context.browser().newContext({baseURL, ignoreHTTPSErrors:true});
   const q = await fresh.newPage();
   q.setDefaultTimeout(15000);
@@ -762,7 +792,7 @@ for (const engine of [chromium, webkit]) {
   const account = q.getByLabel("Пароль", {exact:true});
   await account.fill(random());
   await q.getByRole("button", {name:"Войти"}).click();
-  await q.getByText(/Не удалось войти/).waitFor();
+  await q.getByText(/Проверьте логин owner/).waitFor();
   assert.equal((await fresh.request.get("/api/vault")).status(), 401);
   await account.fill(phrase);
   await q.evaluate(() => {
@@ -786,7 +816,39 @@ for (const engine of [chromium, webkit]) {
   assert.equal(await q.evaluate(() => window.secondForm),false);
   assert.equal(await q.locator("input[type=password]").count(),0);
   await fresh.close();
-  await click("Главная");
+  await click("Ещё");
+  await click("Безопасность");
+  await p.getByText("Резервный ключ для нового устройства").click();
+  await p.getByLabel("Сохранённый резервный ключ").fill(random());
+  await click("Подключить резервный ключ");
+  await p.getByText("Ключ не подходит к текущему журналу.").waitFor();
+  const registration = p.waitForResponse(r=>r.url().endsWith("/auth/register-recovery"),{timeout:15000});
+  await p.getByLabel("Сохранённый резервный ключ").fill(backupKey);
+  await click("Подключить резервный ключ");
+  assert.equal((await registration).status(),204);
+  await p.getByText("Резервный ключ подключён для входа с нового устройства.").waitFor();
+  const recovered=await context.browser().newContext({baseURL,ignoreHTTPSErrors:true});
+  const restorePage=await recovered.newPage();
+  restorePage.setDefaultTimeout(15000);
+  restorePage.on("request",r=>{
+    if (JSON.stringify(r.headers()).includes(backupKey) || (r.postData()||"").includes(backupKey)
+        || r.url().includes(encodeURIComponent(backupKey))) errors.push("Recovery key left browser");
+  });
+  await restorePage.goto("/");
+  await restorePage.getByText("Восстановить доступ").click();
+  const codeField=restorePage.getByLabel("Ключ восстановления",{exact:true});
+  await codeField.fill(random());
+  await restorePage.getByRole("button",{name:"Открыть журнал"}).click();
+  await restorePage.getByText("Проверьте ключ восстановления.").waitFor();
+  assert.equal((await recovered.request.get("/api/vault")).status(),401);
+  await codeField.fill(backupKey);
+  await restorePage.getByRole("button",{name:"Открыть журнал"}).click();
+  await restorePage.getByText(/Журнал открыт ключом/).waitFor();
+  await restorePage.getByLabel("Показать суммы").click();
+  await restorePage.getByRole("button",{name:"Главная",exact:true}).click();
+  await restorePage.locator(".plot strong").filter({hasText:/845/}).first().waitFor();
+  assert.deepEqual(errors,[]);
+  await recovered.close();
   await click("Заблокировать");
   await p.getByLabel("Пароль", {exact:true}).waitFor();
   const cookies = await context.cookies();

@@ -237,6 +237,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     if (online) void enroll().catch(() => {});
   }
   const pendingAccount = useRef<ReturnType<typeof accountProof> | null>(null);
+  const [keyNotice, setKeyNotice] = useState("");
+  const [recovered, setRecovered] = useState(false);
   const [entering, setEntering] = useState(false);
   useEffect(() => {
     if (!online || !db || live) return;
@@ -246,10 +248,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       return;
     }
     function open(event: Event) {
-      const phrase = (event as CustomEvent).detail;
+      const {password: phrase, recovery: rescue} = (event as CustomEvent).detail ?? {};
       if (typeof phrase !== "string" || document.hidden || mutex.current) return;
       setEntering(true);
-      enter(new FormData(), phrase, slot ? "local" : "remote", true);
+      enter(new FormData(), phrase, slot ? "local" : "remote", true, rescue === true);
     }
     document.addEventListener("capital-open", open, { once: true });
     document.dispatchEvent(new Event("capital-ready"));
@@ -261,7 +263,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     const salt = live.slot.box.master.salt;
     pendingAccount.current = null;
     void pending.then(value => {
-      if (value.marker === salt) return registerAccount(value, guard);
+      if (value.marker === salt) return registerAccount(value, guard).then(() => {
+        guard();
+        say("Единый вход подключён. Для входа используйте мастер-фразу журнала.");
+      });
     }).catch(() => warn("Не удалось подключить вход на новых устройствах. Повторите вход здесь при наличии сети."));
   }, [live, online]);
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -276,7 +281,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     form.reset();
     enter(fields, password, mode, false);
   }
-  function enter(fields: FormData, password: string, mode: string, first: boolean) {
+  function enter(fields: FormData, password: string, mode: string, first: boolean, byKey = recovery) {
     void run(
       mode === "import"
         ? "Восстановление"
@@ -336,7 +341,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               const file = await readBackup(
                 fields.get("backup") as File,
                 password,
-                recovery,
+                byKey,
               );
               keys = file.keys;
               candidate = file.box;
@@ -352,11 +357,11 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               }
               if (!data) throw Error();
               candidate = data;
-              keys = await Keys.unlock(data, password, recovery);
+              keys = await Keys.unlock(data, password, byKey);
             }
             const journal = await unseal(keys, candidate);
             guard();
-            if (!first && !recovery && (paired || online) && mode !== "import")
+            if (!first && !byKey && (paired || online) && mode !== "import")
               pendingAccount.current = accountProof(password, candidate.master.salt);
             if (mode === "local") {
               if (paired) {
@@ -364,7 +369,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
                   await connect(keys, true, guard);
                 } catch {
                   guard();
-                  warn("Не удалось подключить синхронизацию. Проверьте сеть или активируйте браузер заново.");
+                  warn("Не удалось подключить синхронизацию. Проверьте сеть или выберите «Восстановить доступ → Войти через облако».");
                   return;
                 }
                 guard();
@@ -412,8 +417,12 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               await connect(opened, false, guard);
             } catch {
               guard();
-              warn("Не удалось сохранить активацию браузера. При следующем входе может потребоваться повторная активация.");
+              warn("Не удалось сохранить подключение. В следующий раз войдите через облако.");
             }
+          }
+          if (first && byKey) {
+            go("Безопасность");
+            setRecovered(true);
           }
           window.scrollTo(0, 0);
           setCode("");
@@ -630,7 +639,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         {status}
         {db && (
           <article>
-            {slot && paired && <a href="/auth/login?activate=1">Активировать браузер заново</a>}
+            {slot && paired && <a href="/auth/login?account=1">Войти через облако</a>}
             {slot && <button className="link" disabled={!!busy} onClick={() => {
               setMode("local");
               useCode(false);
@@ -705,7 +714,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
                 ))}
               </div>
               {paired && !slot && (
-                <a href="/auth/login?activate=1">Повторная активация браузера</a>
+                <a href="/auth/login?account=1">Войти через облако</a>
               )}
               {!paired && !online && !slot && (
                 <p>Для первичной настройки подключитесь к серверу.</p>
@@ -930,6 +939,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     <>
       <article>
         <h2>Безопасность</h2>
+        {recovered && <p role="status">Журнал открыт ключом. Чтобы задать новый пароль, выберите «Ключ восстановления» в форме смены пароля.</p>}
         {(Object.keys(options) as Policy[]).map((kind) => (
           <label key={kind}>
             {kind === "idle" ? "Бездействие" : "После сворачивания"}
@@ -956,6 +966,39 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           Старые ключи открывают старые копии. После смены защиты войдите
           заново, синхронизируйте и сделайте новую копию.
         </p>
+        <details>
+          <summary>Резервный ключ для нового устройства</summary>
+          <p>Один раз подтвердите сохранённый ключ для восстановления из облака. После замены ключа повторите подключение.</p>
+          <form method="post" onSubmit={event => {
+            event.preventDefault();
+            const input = String(new FormData(event.currentTarget).get("backupKey")).trim();
+            event.currentTarget.reset();
+            setKeyNotice("");
+            void run("Проверка ключа", async () => {
+              if (!online || !box || conflict || live.slot.dirty || !live.slot.synced) {
+                warn("Сначала завершите синхронизацию.");
+                return;
+              }
+              try {
+                const verified = await Keys.unlock(box, input, true);
+                verified.lock();
+              } catch {
+                setKeyNotice("Ключ не подходит к текущему журналу.");
+                return;
+              }
+              guard();
+              await registerAccount(await accountProof(input, box.rescue.salt, true), guard);
+              guard();
+              setKeyNotice("Резервный ключ подключён для входа с нового устройства.");
+            });
+          }}>
+            {keyNotice && <p role="status">{keyNotice}</p>}
+            <Secret title="Сохранённый резервный ключ" name="backupKey" />
+            <button type="submit" className="primary" disabled={!online || !!busy}>
+              Подключить резервный ключ
+            </button>
+          </form>
+        </details>
         <form method="post" onSubmit={password}>
           <Secret title="Текущая фраза или ключ" />
           <label>
