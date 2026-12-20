@@ -36,10 +36,10 @@ test("master phrase unlocks offline even on a PRF-capable device", async ({
   await expect(page.getByText("Подключить ключ устройства")).toHaveCount(0);
   await expect(page.getByText("Вход одним паролем")).toHaveCount(0);
   await context.setOffline(true);
-  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible();
   await expect(page.getByText("Открыть ключом устройства")).toHaveCount(0);
   await expect(page.getByLabel("Пароль приложения")).toHaveCount(0);
-  await page.getByLabel("Мастер-фраза").fill(phrase);
-  await click("Разблокировать");
+  await page.getByLabel("Пароль", {exact:true}).fill(phrase);
+  await click("Войти");
   await expect(page.getByText("Главная · Конфиденциальность")).toBeVisible();
 });

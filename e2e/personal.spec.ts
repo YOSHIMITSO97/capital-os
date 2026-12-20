@@ -84,12 +84,12 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await expect(page.getByText("Целостность копии подтверждена")).toBeVisible();
   await context.setOffline(true);
   await page.reload();
-  await page.getByLabel("Мастер-фраза").fill(phrase + "x");
-  await button(page, "Разблокировать").click();
+  await page.getByLabel("Пароль", { exact: true }).fill(phrase + "x");
+  await button(page, "Войти").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.locator("strong")).toHaveCount(0);
-  await page.getByLabel("Мастер-фраза").fill(phrase);
-  await button(page, "Разблокировать").click();
+  await page.getByLabel("Пароль", { exact: true }).fill(phrase);
+  await button(page, "Войти").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.locator("strong")).toBeHidden();
@@ -193,6 +193,7 @@ test("rekey and recover a previous generation without replacing a newer local le
   await page.getByLabel("Повторите фразу").fill(phrase + "2");
   await page.getByLabel("Я сохранил").check();
   await button(page, "Изменить защиту и заблокировать").click();
+  await button(page, "Восстановить доступ").click();
   await page.getByText("Аварийные снимки").click();
   const out = page.waitForEvent("download");
   await page.locator("details button").first().click();
@@ -239,15 +240,15 @@ test("failed encrypted commit rolls back data and auto-lock clears UI", async ({
   await button(page, "Сохранить").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.getByLabel("Заблокировать", { exact: true }).click();
-  await page.getByLabel("Мастер-фраза").fill(phrase);
-  await button(page, "Разблокировать").click();
+  await page.getByLabel("Пароль", { exact: true }).fill(phrase);
+  await button(page, "Войти").click();
   await expect(page.locator("strong")).toHaveText("0 ₽");
   await expect(page.locator("body")).not.toContainText("NotCommitted");
   await page.clock.install();
   await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await page.clock.fastForward(301000);
-  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible();
   await expect(page.locator(".record")).toHaveCount(0);
 });
 test("short background retains keys behind cover and elapsed absence locks", async ({
@@ -270,7 +271,7 @@ test("short background retains keys behind cover and elapsed absence locks", asy
   await event("pagehide");
   await page.clock.fastForward(61000);
   await event("pageshow");
-  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible();
 });
 test("immediate policy drops local access on blur", async ({ page }) => {
   await create(page);
@@ -281,7 +282,7 @@ test("immediate policy drops local access on blur", async ({ page }) => {
     window.dispatchEvent(new Event("blur"));
     window.dispatchEvent(new Event("focus"));
   });
-  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible();
 });
 for (const hint of [false, true])
   test(
@@ -336,9 +337,9 @@ for (const hint of [false, true])
         await select.selectOption("30");
         await select.selectOption("60");
         await page.clock.fastForward(61000);
-        await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
-        await page.getByLabel("Мастер-фраза").fill(phrase);
-        await button(page, "Разблокировать").click();
+        await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible();
+        await page.getByLabel("Пароль", { exact: true }).fill(phrase);
+        await button(page, "Войти").click();
         await expect(page.locator("strong")).toBeVisible();
 
         denied = true;
@@ -359,7 +360,7 @@ for (const hint of [false, true])
             .locator("#root")
             .evaluate((el) => el.hasAttribute("inert")),
         ).toBe(true);
-        await expect(page.getByText("Хранилище заблокировано")).toBeVisible({
+        await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible({
           timeout: 8000,
         });
         await expect(page.locator("strong")).toHaveCount(0);
@@ -773,7 +774,7 @@ test("one navigation and both forecast paths after unlock", async ({
   await expect(page.getByText("Финансовый стресс-тест")).toBeVisible();
   await button(page, "Заблокировать").click();
   await expect(page.locator("nav")).toHaveCount(0);
-  await expect(page.getByText("Хранилище заблокировано")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeVisible();
 });
 
 test("private dashboard, theme persistence and forecast shortcut", async ({
@@ -784,7 +785,7 @@ test("private dashboard, theme persistence and forecast shortcut", async ({
   await enter(page);
   const toggle = page.getByRole("switch", { name: "Тёмная тема" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(page.locator(".privateHome")).toBeVisible();
+  await expect(page.locator(".privateHome")).toHaveCount(0);
   await expect(page.locator(".plot strong, .plot [role=slider]")).toHaveCount(
     0,
   );
@@ -809,11 +810,12 @@ test("private dashboard, theme persistence and forecast shortcut", async ({
   await chart.press("Home");
   await expect(chart).toHaveAttribute("aria-valuenow", "0");
   await button(page, "Заблокировать").click();
-  await button(page, "Прогноз").click();
+  await expect(page.locator(".signIn input[type=password]")).toHaveCount(1);
+  await expect(page.locator(".privateHome, .shortcuts, .accessOptions")).toHaveCount(0);
   await expect(page.locator(".plot strong, .plot [role=slider]")).toHaveCount(
     0,
   );
-  await page.getByLabel("Мастер-фраза").fill(phrase);
-  await button(page, "Разблокировать").click();
-  await expect(page.getByText("Финансовый стресс-тест")).toBeVisible();
+  await page.getByLabel("Пароль", { exact: true }).fill(phrase);
+  await button(page, "Войти").click();
+  await expect(chart).toBeVisible();
 });

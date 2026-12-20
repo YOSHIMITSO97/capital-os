@@ -399,3 +399,34 @@ body[style] {
   background: #204cce;
   color: #fff;
 }
+
+#root .signIn {
+  width: min(100%, 400px);
+  margin: 0 auto;
+  padding-top: clamp(24px, 13svh, 140px);
+}
+#root .signIn article {
+  padding: clamp(18px, 6vw, 32px);
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 54px #07183412;
+}
+#root .signIn h1 {
+  margin: 0 0 28px;
+  font-size: 22px;
+  justify-content: center;
+}
+#root .signIn input {
+  font-size: 17px;
+  min-height: 52px;
+  width: 100%;
+  border-radius: 14px;
+}
+#root .signIn button {
+  width: 100%;
+  min-height: 50px;
+}
+#root .signIn .link {
+  text-align: center;
+  font-size: 14px;
+  margin-top: 8px;
+}

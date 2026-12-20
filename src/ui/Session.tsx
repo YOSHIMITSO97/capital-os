@@ -67,7 +67,7 @@ async function sendLogout(scope: Scope) {
 }
 
 const labels = {
-  paired: "Введите мастер-фразу",
+  paired: "В сети",
   online: "В сети",
   checking: "Подключение…",
   offline: "Офлайн",

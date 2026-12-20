@@ -208,6 +208,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         lock();
         return;
       }
+      if (name === "Разблокировка" && !restore && slot) {
+        warn("Не удалось войти. Проверьте пароль или воспользуйтесь восстановлением доступа.");
+        return;
+      }
       if (name === "Синхронизация") fail(true);
       warn(
         name === "Синхронизация"
@@ -236,6 +240,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     e.preventDefault();
     const form = e.currentTarget,
       fields = new FormData(form);
+    if (fields.has("username") && String(fields.get("username")).trim().toLowerCase() !== "owner") {
+      warn("Проверьте логин и пароль.");
+      return;
+    }
     const password = String(fields.get("password"));
     form.reset();
     void run(
@@ -376,6 +384,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           window.scrollTo(0, 0);
           setCode("");
           setMode("local");
+          setRestore(false);
           useCode(false);
         } finally {
           keys?.lock();
@@ -538,7 +547,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         <h1>
           CAPITAL OS<span>.</span>
         </h1>
-        <small>{live ? section : "Главная"}</small>
+        <small>{live ? section : "Доступ"}</small>
       </div>
       <div className="tools">
         <ThemeSwitch />
@@ -553,59 +562,48 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       {notice && <p className="ok">{notice}</p>}
     </div>
   );
-  const accessPanel = useRef<HTMLElement>(null);
+  const [restore, setRestore] = useState(false);
+  if (!live && !db && !error) return null;
+  if (!live && slot && !restore)
+    return (
+      <main className="pf narrow signIn">
+        <article>
+          <h1>CAPITAL OS<span>.</span></h1>
+          <form method="post" onSubmit={submit}>
+            <label>Логин
+              <input name="username" autoComplete="username" defaultValue="owner" required autoCapitalize="none" spellCheck={false} />
+            </label>
+            <label>Пароль
+              <input type="password" autoComplete="current-password" name="password"
+                required minLength={12} maxLength={512} spellCheck={false} />
+            </label>
+            {status}
+            <button disabled={!!busy} type="submit" className="primary">Войти</button>
+          </form>
+          <button type="button" className="link" disabled={!!busy} onClick={() => {
+            warn("");
+            setRestore(true);
+          }}>Восстановить доступ</button>
+        </article>
+      </main>
+    );
   if (!live)
     return (
       <div className="pf narrow welcome">
         {title}
-        <div className="plot privateHome">
-          <small>Чистый капитал</small>
-          <div className="mask" aria-label="Сумма скрыта">
-            •••••• ₽
-          </div>
-          <div>
-            <LockKeyhole size={15} /> Суммы и график скрыты
-          </div>
-        </div>
-        {db && (
-          <div className="shortcuts" aria-label="После разблокировки">
-            {(
-              [
-                ["Счета", WalletCards],
-                ["Операции", History],
-                ["Цели", Target],
-                ["Прогноз", TrendingUp],
-              ] as const
-            ).map(([name, Icon]) => (
-              <button
-                key={name}
-                disabled={!!busy}
-                aria-pressed={section === name}
-                onClick={() => {
-                  const target = section === name ? "Главная" : name;
-                  setParent("Главная");
-                  go(target);
-                  accessPanel.current?.scrollIntoView({ block: "nearest" });
-                }}
-              >
-                <Icon />
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
         {status}
         {db && (
-          <article ref={accessPanel}>
-            {section !== "Главная" && (
-              <p aria-live="polite">
-                После разблокировки откроется раздел «{section}».
-              </p>
-            )}
+          <article>
+            {slot && <button className="link" disabled={!!busy} onClick={() => {
+              setMode("local");
+              useCode(false);
+              setRestore(false);
+              warn("");
+            }}>Вернуться ко входу</button>}
             <ShieldCheck size={24} />
             <h2>
               {slot
-                ? "Хранилище заблокировано"
+                ? "Восстановление доступа"
                 : db.legacy
                   ? "Перенос журнала"
                   : "Настройка защиты"}
