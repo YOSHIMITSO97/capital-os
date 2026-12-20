@@ -509,6 +509,8 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await page.getByLabel("Списание").fill("20,05");
   await click("Сохранить");
   await expect(page.locator("form")).toHaveCount(0);
+  await click("Главная");
+  await expect(page.locator(".monthOverview .metric b")).toHaveText(/[-−]20,05\s*₽/);
   const total = page.locator(".finance-summary b");
   await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Счета");
@@ -522,6 +524,7 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await click("Ещё");
   await click("Аналитика");
   await expect(total).toContainText("20,05 ₽");
+  await expect(page.locator(".expense-insights .record b")).toHaveText("20,05 ₽");
   await expect(
     page.locator(".compare-row").filter({ hasText: "Расходы" }).locator("b"),
   ).toHaveText("20,05 ₽");
