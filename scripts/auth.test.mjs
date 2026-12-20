@@ -717,7 +717,7 @@ for (const engine of [chromium, webkit]) {
   test(`${engine.name()} returning browser unlocks with master phrase only`, async (t) => {
   const password = random(),
     phrase = random();
-  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password }, engine);
+  const { context, baseURL } = await start(t, { OWNER_PASSWORD: password, TEST_LEGACY_ACCOUNT: "1" }, engine);
   const p = await context.newPage();
   p.setDefaultTimeout(7000);
   p.on("dialog", (d) => d.accept());
@@ -733,7 +733,7 @@ for (const engine of [chromium, webkit]) {
   await p.getByLabel("Повторите фразу").fill(phrase);
   await p.getByLabel("Я сохранил").check();
   // Simulate an existing paired vault created before account registration.
-  await p.route("**/auth/register-account", route => route.fulfill({status:503}));
+  await context.addCookies([{name:"legacy_fixture",value:"1",url:baseURL}]);
   const skipped = p.waitForResponse(r => r.url().endsWith("/auth/register-account"), {timeout:20000});
   await click("Создать хранилище");
   await p.getByLabel("Показать суммы").click();
@@ -749,7 +749,7 @@ for (const engine of [chromium, webkit]) {
     .filter({ hasText: "Синхронизировано" })
     .waitFor();
   assert.equal((await skipped).status(),503);
-  await p.unroute("**/auth/register-account");
+  await context.clearCookies({name:"legacy_fixture"});
   const prior = await context.browser().newContext({baseURL,ignoreHTTPSErrors:true});
   const old = await prior.newPage();
   await old.goto("/");

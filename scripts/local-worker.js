@@ -18,6 +18,10 @@ export default {
     if (headers.get("Origin") === url.origin)
       headers.set("Origin", ownerOrigin);
     else if (headers.has("Origin")) headers.set("Origin", "null");
+    if (env.TEST_LEGACY_ACCOUNT === "1" && url.pathname === "/auth/register-account" &&
+        headers.get("Cookie")?.includes("legacy_fixture=1")) {
+      return new Response(null, {status:503});
+    }
     const target = new URL(ownerOrigin);
     target.pathname = url.pathname;
     target.search = url.search;
