@@ -17,10 +17,10 @@ export function entryPage(marker, status=200) {
 <script defer src="/auth/entry.js"></script></head><body>
 <form method="post" data-marker="${salt}">
 <h1>CAPITAL OS<span>.</span></h1>
-<label>Логин<input name="username" value="owner" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+${salt ? `<label>Логин<input name="username" value="owner" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label>Пароль<input name="password" type="password" minlength="12" maxlength="512" required autocomplete="current-password"></label>
 <p role="alert"></p>
-<button disabled>Войти</button>
+<button disabled>Войти</button>` : `<p>Единый вход ещё не подключён</p><p>Откройте журнал в прежнем браузере с мастер-фразой и дождитесь синхронизации. Затем обновите эту страницу.</p><p>Если прежний браузер недоступен, используйте восстановление. Не создавайте новый журнал.</p>`}
 <a href="/auth/login?activate=1">Восстановить доступ</a>
 </form></body></html>`, {status, headers:{
     "Content-Type":"text/html; charset=utf-8",
@@ -36,7 +36,7 @@ export function entryPage(marker, status=200) {
 export const entryScript = String.raw`
 (() => {
   const form=document.querySelector("form[data-marker]");
-  if (!form) return;
+  if (!form || !form.dataset.marker) return;
   const button=form.querySelector("button");
   const error=form.querySelector("[role=alert]");
   const marker=form.dataset.marker;
@@ -56,7 +56,7 @@ export const entryScript = String.raw`
     button.disabled=true;
     error.textContent="";
     try {
-      if(form.elements.username.value.trim().toLowerCase()!=="owner") throw Error();
+      if(form.elements.username.value.trim().toLowerCase()!=="owner"){error.textContent="Проверьте логин. Для личного журнала используется owner.";return;}
       const utf=new TextEncoder();
       const key=await crypto.subtle.importKey("raw",utf.encode(password),"PBKDF2",false,["deriveBits"]);
       const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",iterations:600000,
@@ -66,6 +66,8 @@ export const entryScript = String.raw`
       const response=await fetch("/auth/account",{method:"POST",cache:"no-store",redirect:"error",
         headers:{"X-Capital-Proof":proof,"X-Capital-Marker":marker},signal:AbortSignal.timeout(12000)});
       if(response.status===429){error.textContent="Слишком много попыток. Попробуйте через минуту.";return;}
+      if(response.status===409){location.replace("/");return;}
+      if(response.status===401){error.textContent="Проверьте логин owner и мастер-фразу журнала. Пароль владельца используется только для восстановления.";return;}
       if(response.status!==204) throw Error();
       const html=await fetch("/",{cache:"no-store",redirect:"error"});
       if(!html.ok) throw Error();
@@ -98,7 +100,7 @@ export const entryScript = String.raw`
       navigator.serviceWorker?.register("/sw.js").catch(()=>{});
     } catch {
       if(!form.isConnected){ location.replace("/"); return; }
-      error.textContent="Не удалось войти. Проверьте логин и пароль. Для первого переноса откройте журнал на подключённом устройстве.";
+      error.textContent="Не удалось подключиться к серверу. Проверьте сеть и обновите страницу.";
     } finally { button.disabled=false; }
   };
   button.disabled=false;

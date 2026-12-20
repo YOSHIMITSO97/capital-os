@@ -261,7 +261,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     const salt = live.slot.box.master.salt;
     pendingAccount.current = null;
     void pending.then(value => {
-      if (value.marker === salt) return registerAccount(value, guard);
+      if (value.marker === salt) return registerAccount(value, guard).then(() => {
+        guard();
+        say("Единый вход подключён. Для входа используйте мастер-фразу журнала.");
+      });
     }).catch(() => warn("Не удалось подключить вход на новых устройствах. Повторите вход здесь при наличии сети."));
   }, [live, online]);
   function submit(e: FormEvent<HTMLFormElement>) {

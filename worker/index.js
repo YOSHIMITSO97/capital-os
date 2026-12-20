@@ -76,6 +76,9 @@ export class OwnerSessions extends DurableObject {
   async disconnect(id) {
     this.sql.exec("DELETE FROM browser_resume WHERE name=?", await this.browserKey(id));
   }
+  hasAccount(marker) {
+    return !!this.sql.exec("SELECT 1 FROM account_login WHERE id=1 AND marker=?", marker).toArray()[0];
+  }
   async registerAccount(token, marker, proof) {
     const secret = this.env.OWNER_PASSWORD;
     const key = await sessionKey(secret, "v2:" + token);
@@ -186,6 +189,11 @@ async function handle(request, env) {
   )
     return reply(503, "Доступ закрыт");
   const owner = env.OWNER.getByName("owner");
+  async function signIn(status = 200) {
+    const marker = await env.FINANCE.getByName("owner").loginMarker();
+    const ready = marker && await owner.hasAccount(marker);
+    return entryPage(ready ? marker : null, status);
+  }
   const login = url.pathname === "/auth/login";
   const logout = url.pathname === "/auth/logout";
   const all = url.pathname === "/auth/logout-all";
@@ -204,6 +212,7 @@ async function handle(request, env) {
       if ((await replica.loginMarker()) !== marker) return reply(409);
       return reply(await owner.registerAccount(current, marker, proof) ? 204 : 403);
     }
+    if (!(await owner.hasAccount(marker))) return reply(409);
     const result = await owner.accountLogin(proof, marker, request.headers.get("CF-Connecting-IP") || "unknown");
     if (result.retry) return reply(429, null, { "Retry-After": String(result.retry) });
     if (!result.token || (await replica.loginMarker()) !== marker) return reply(401);
@@ -234,7 +243,7 @@ async function handle(request, env) {
         return reply(303, null, { Location: "/" });
     }
     if (url.searchParams.has("activate")) return loginPage();
-    return entryPage(await env.FINANCE.getByName("owner").loginMarker());
+    return signIn();
   }
   if (request.method === "POST" && (login || logout || all || activity)) {
     if (request.headers.get("Origin") !== url.origin) return reply(403);
@@ -345,7 +354,7 @@ async function handle(request, env) {
   }
   if (!expires && !paired)
     return request.method === "GET" && url.pathname === "/"
-      ? entryPage(await env.FINANCE.getByName("owner").loginMarker(), 401)
+      ? signIn(401)
       : reply(401);
   const headers = {
     "X-Capital-Until": String(expires),
