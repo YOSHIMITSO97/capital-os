@@ -1,3 +1,4 @@
+import type { Revision } from "./quests";
 import { summarize, type Book, type Item, movements } from "./ledger";
 import { today, monthAt } from "./time";
 export const types = {
@@ -63,6 +64,7 @@ export type Goal = {
 export type Limit = { month: string; category: string; amount: number };
 export type Journal = {
   version: 3;
+  questRevisions?: readonly Revision[];
   items: Position[];
   ops: Operation[];
   history: Operation[];

@@ -1,3 +1,4 @@
+import { QuestBoard } from "./QuestBoard";
 import { DebtFree } from "./DebtFree";
 import { CashCalendar } from "./CashCalendar";
 import { DebtMonth } from "./DebtMonth";
@@ -1235,6 +1236,7 @@ export function Finance({
           <p>Задайте сумму и срок, чтобы рассчитать ежемесячный взнос.</p>
         )}
         {add("Добавить цель")}
+        <QuestBoard journal={j} save={save} />
         <Allocation journal={j} asOf={asOf} />
         {goals}
       </>

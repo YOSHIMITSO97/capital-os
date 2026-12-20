@@ -1,0 +1,6 @@
+.pf .questBoard { overflow-wrap: anywhere; }
+.pf .questBoard .row { flex-wrap: wrap; gap: 6px; }
+.pf .questBoard .record { margin-top: 16px; }
+.pf .questBoard progress { width: 100%; accent-color: var(--accent); margin: 10px 0; }
+.pf .questBoard .link { display: block; }
+.pf .questBoard fieldset { min-inline-size: 0; }

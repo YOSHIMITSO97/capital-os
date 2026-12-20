@@ -582,6 +582,13 @@ test(
     await a.getByLabel("Я сохранил").check();
     await btn(a, "Создать хранилище").click();
     await a.getByLabel("Показать суммы").click();
+    await btn(a, "Цели").click();
+    await btn(a, "Добавить квест").click();
+    await a.getByLabel("Название квеста").fill("TestQuestSync");
+    await a.locator('.questBoard [name="target"]').fill("10");
+    await a.locator('.questBoard [name="deadline"]').fill("2090-10-10");
+    await btn(a, "Сохранить квест").click();
+    await a.getByText("TestQuestSync", {exact:true}).waitFor();
     await add(a, "SyntheticFirst");
     await wait(a, "Синхронизировано");
     const cipher = await (await api.get("/api/vault")).text();
@@ -598,6 +605,15 @@ test(
     await context.setOffline(true);
     await a.getByText("Офлайн", { exact: false }).first().waitFor();
     await unlock(a);
+    const updateQuest = async (p, value) => {
+      await btn(p, "Цели").click();
+      await btn(p, "Изменить квест").click();
+      await p.locator('.questBoard [name="actual"]').fill(value);
+      await btn(p, "Сохранить квест").click();
+      await p.locator(".questBoard").getByText(value+"0%", {exact:true}).waitFor();
+    };
+    await updateQuest(a, "2");
+    await updateQuest(b, "5");
     await add(a, "DeviceA");
     await add(b, "DeviceB");
     await wait(b, "Синхронизировано");
@@ -606,6 +622,9 @@ test(
     await a.getByRole("button", { name: "Войти", exact: true }).waitFor();
     await unlock(a);
     await wait(a, "Конфликт");
+    await btn(a, "Цели").click();
+    await a.locator(".questBoard").getByText("20%", {exact:true}).waitFor();
+    assert.ok(!before.includes("TestQuestSync"));
     assert.equal(await (await api.get("/api/vault")).text(), before);
     await btn(a, "Финансы").click();
     await btn(a, "Счета").click();
@@ -625,6 +644,8 @@ test(
     await btn(a, "Финансы").click();
     await btn(a, "Счета").click();
     await a.getByText("DeviceB").waitFor();
+    await btn(a, "Цели").click();
+    await a.locator(".questBoard").getByText("50%", {exact:true}).waitFor();
     await context.setOffline(true);
     await a.getByRole("button", { name: "Войти", exact: true }).waitFor();
     await unlock(a);
