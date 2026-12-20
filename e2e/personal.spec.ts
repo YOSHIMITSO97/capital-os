@@ -529,6 +529,8 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await page.getByLabel("Списание").fill("20,05");
   await click("Сохранить");
   await expect(page.locator("form")).toHaveCount(0);
+  await click("Главная");
+  await expect(page.locator(".monthOverview .metric b")).toHaveText(/[-−]20,05\s*₽/);
   const total = page.locator(".finance-summary b");
   await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Счета");
@@ -542,6 +544,7 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await click("Ещё");
   await click("Аналитика");
   await expect(total).toContainText("20,05 ₽");
+  await expect(page.locator(".expense-insights .record b")).toHaveText("20,05 ₽");
   await expect(
     page.locator(".compare-row").filter({ hasText: "Расходы" }).locator("b"),
   ).toHaveText("20,05 ₽");
@@ -891,4 +894,29 @@ test("home debt summary leads to calendar and respects privacy", async ({page}) 
   await click("Главная");
   await click("Скрыть суммы");
   await expect(card).toHaveCount(0);
+});
+
+test("quest quick updates earn XP once and filters respect privacy", async ({page}) => {
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  await button(page,"Цели").click();
+  await button(page,"Добавить квест").click();
+  const panel = page.locator(".questBoard");
+  await panel.locator('[name="kpi"]').fill("SyntheticSteps");
+  await panel.locator('[name="target"]').fill("10");
+  await panel.locator('[name="deadline"]').fill("2090-10-10");
+  await button(page,"Сохранить квест").click();
+  for (const n of [10,4,10]) {
+    await button(page,"Обновить факт").click();
+    await panel.locator('[name="value"]').fill(String(n));
+    await button(page,"Записать результат").click();
+    await expect(panel.locator(".record progress")).toHaveJSProperty("value",n/10);
+    await expect(panel.locator(".questScore span")).toHaveText("100 XP");
+  }
+  await panel.getByRole("button",{name:"Активные",exact:true}).click();
+  await expect(panel.locator(".record")).toHaveCount(0);
+  await panel.getByRole("button",{name:"Готово",exact:true}).click();
+  await expect(panel.locator(".record")).toHaveCount(1);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(panel).toHaveCount(0);
 });

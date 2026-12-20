@@ -1,3 +1,4 @@
+import type { Reward } from "./questRewards";
 import type { Revision } from "./quests";
 import { summarize, type Book, type Item, movements } from "./ledger";
 import { today, monthAt } from "./time";
@@ -64,6 +65,7 @@ export type Goal = {
 export type Limit = { month: string; category: string; amount: number };
 export type Journal = {
   version: 3;
+  questRewards?: readonly Reward[];
   questRevisions?: readonly Revision[];
   items: Position[];
   ops: Operation[];

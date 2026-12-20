@@ -305,3 +305,14 @@ html[data-theme="light"] .pf .record[data-flow="expense"] b { color: #ab3524; }
   padding-inline-start: 12px;
 }
 .pf .debtMonth .link { display: block; margin-top: 8px; }
+
+.pf .monthOverview {
+  border: 1px solid var(--line);
+  padding: 2px 14px 14px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  overflow-wrap: anywhere;
+}
+.pf .monthOverview .metric { border: 0; flex-wrap: wrap; }
+.pf .monthOverview .metric b { font-size: 21px; }
+.pf .monthOverview .flow > article { min-width: 0; }

@@ -1,0 +1,19 @@
+.pf .expense-insights .row {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.pf .expense-insights .row > b { margin-inline-start: auto; }
+.pf .expense-insights .expense-track {
+  height: 6px;
+  margin-block: 8px;
+  border-radius: 6px;
+  background: var(--line);
+  overflow: hidden;
+}
+.pf .expense-insights .expense-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.pf .expense-insights .expense-track > div[data-credit="true"] { background: #15937c; }

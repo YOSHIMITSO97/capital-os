@@ -1,4 +1,5 @@
 import { QuestBoard } from "./QuestBoard";
+import { ExpenseInsights } from "./ExpenseInsights";
 import { DebtFree } from "./DebtFree";
 import { CashCalendar } from "./CashCalendar";
 import { DebtMonth } from "./DebtMonth";
@@ -1002,7 +1003,7 @@ export function Finance({
       const d = delta(x, y);
       return typeof d === "number" ? (d > 0 ? "+" : "") + money(d) : d;
     };
-    const categories = [...selected.breakdown].sort((a, b) => b[1] - a[1]);
+
     return (
       <>
         {filterMonth}
@@ -1044,16 +1045,7 @@ export function Finance({
                 части основного долга. Текущий месяц может быть неполным.
               </small>
             </article>
-            <article>
-              <h2>Расходы по категориям</h2>
-              {categories.length ? (
-                categories.map(([name, total]) =>
-                  metric(name || "Без категории", total),
-                )
-              ) : (
-                <p>Расходов нет</p>
-              )}
-            </article>
+            <ExpenseInsights j={j} month={month} />
           </>
         )}
         <article>
@@ -1410,6 +1402,30 @@ export function Finance({
       {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
       <CashCalendar j={j} asOf={asOf} />
       {filterMonth}
+      <section className="monthOverview" aria-label="Итоги месяца">
+          <div className="pair flow">
+            <article>
+              <small>
+                <Plus />
+                Доходы
+              </small>
+              <b>{money(report.income)}</b>
+            </article>
+            <article>
+              <small>
+                <Minus />
+                Расходы
+              </small>
+              <b>{money(report.expenses)}</b>
+            </article>
+          </div>
+
+        <div className="row metric">
+          <span>Свободный денежный поток</span>
+          <b>{money(report.free)}</b>
+        </div>
+        <small>После расходов и погашения основного долга</small>
+      </section>
       <div className="cards">
         <div>
           <article className="hero">
@@ -1442,27 +1458,11 @@ export function Finance({
               )}
             </details>
           </article>
-          <div className="pair flow">
-            <article>
-              <small>
-                <Plus />
-                Доходы
-              </small>
-              <b>{money(report.income)}</b>
-            </article>
-            <article>
-              <small>
-                <Minus />
-                Расходы
-              </small>
-              <b>{money(report.expenses)}</b>
-            </article>
-          </div>
         </div>
         <div>
           <article>
             <h2>Денежный поток · {period(month)}</h2>
-            {metric("Свободный денежный поток", report.free)}
+
             {metric("Норма сбережений", pct(report.income - report.expenses, report.income))}
             <details>
               <summary>Как сложился денежный поток</summary>

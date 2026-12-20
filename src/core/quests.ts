@@ -11,6 +11,8 @@ export interface Quest {
   readonly area: typeof areas[number];
   readonly kpi: string;
   readonly unit: string;
+  readonly rewardTier?: "Daily" | "Weekly" | "Side" | "Main" | "Boss";
+  readonly rewardXP?: number;
   readonly direction: "up" | "down";
   readonly baseline: number;
   readonly target: number;
