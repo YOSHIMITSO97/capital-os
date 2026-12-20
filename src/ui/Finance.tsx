@@ -1591,6 +1591,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
   }, [raw, journal, asOf, ids, loss]);
   const a = variants?.[choice];
   const names = ["По сроку", "По меньшему остатку", "Мой порядок"];
+  if (typeof safety !== "string" && safety.unknown.length) return <article role="alert">Чтобы рассчитать резерв и распределить деньги, уточните даты и суммы платежей — {safety.unknown.join(", ")}.</article>;
   if (typeof safety === "string")
     return <article role="alert">{safety}</article>;
   return (
