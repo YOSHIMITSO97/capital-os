@@ -146,6 +146,7 @@ export function Finance({
   const [once, setOnce] = useState("");
   const [calculator, toggleCalculator] = useState(false);
   const [range, zoom] = useState(6);
+  const [direction, setDirection] = useState("all");
   const [past, history] = useState(false);
   const [limit, more] = useState(40);
   const report = useMemo(() => project(j, month), [j, month]);
@@ -158,6 +159,7 @@ export function Finance({
             .filter(
               (o) =>
                 (past || !o.void) &&
+                (direction === "all" || direction === o.kind) &&
                 (!account || [o.from, o.to].includes(account)) &&
                 [
                   types[o.kind],
@@ -165,13 +167,14 @@ export function Finance({
                   o.note,
                   dateLabel(o.date),
                   report.items.get(o.from)?.name,
+                  o.to && report.items.get(o.to)?.name,
                 ]
                   .join(" ")
                   .toLowerCase()
-                  .includes(text.toLowerCase()),
+                  .includes(text.trim().toLowerCase()),
             )
         : [],
-    [j, report, section, text, past, account],
+    [j, report, section, text, past, account, direction],
   );
   const asOf = today();
   const outlook = useMemo(() => {
@@ -201,6 +204,7 @@ export function Finance({
   const pos = items.get(edit);
   const op = j.ops.find((x) => x.id === edit);
   const goal = j.goals.find((x) => x.id === edit);
+  const editingGoal = section === "Цели" || (section === "Главная" && !!goal);
   const current = today();
   const money = (n: number) => (hidden ? "•••••" : rubles(n));
   const delta = (a: number, b: number) => {
@@ -293,7 +297,7 @@ export function Finance({
           next.history.push(op);
           next.ops[next.ops.findIndex((x) => x.id === edit)] = event;
         } else next.ops.push(event);
-      } else if (section === "Цели") {
+      } else if (editingGoal) {
         const g = {
           id: goal?.id ?? uuid(),
           name: get("name"),
@@ -302,13 +306,14 @@ export function Finance({
           linked: get("linked"),
           saved: val("saved"),
         };
-        next.goals = next.goals.filter((x) => x.id !== edit).concat(g);
-      } else {
+        if (goal) next.goals = next.goals.map((x) => x.id === edit ? g : x);
+        else next.goals.push(g);
+      } else if (section === "Бюджет") {
         const category = get("category");
         next.limits = next.limits
           .filter((x) => x.month !== month || x.category !== category)
           .concat({ month, category, amount: val("limit") });
-      }
+      } else throw Error("Откройте форму заново");
       save(next, () => (pending ? navigate("Операции", pending) : start("")));
     } catch (e) {
       warn(e instanceof Error ? e.message : "Не удалось сохранить");
@@ -451,7 +456,7 @@ export function Finance({
           <h2>
             {category
               ? kinds[category]
-              : section === "Цели"
+              : editingGoal
                 ? "Цель"
                 : section === "Бюджет"
                   ? "Лимит"
@@ -616,7 +621,7 @@ export function Finance({
                 Ежемесячно (повторяются только планы доходов и расходов)
               </label>
             </>
-          ) : section === "Цели" ? (
+          ) : editingGoal ? (
             <>
               {field("Название", "name", goal?.name, "text", true)}
               {cash("Цель, ₽", "target", goal?.target)}
@@ -715,12 +720,12 @@ export function Finance({
   function row(o: Operation) {
     const costs = o.interest + o.fee + o.fine;
     return (
-      <div key={o.id} className="record">
+      <div key={o.id} className="record" data-flow={o.void ? "void" : o.kind}>
         <div className="row">
           <span>
             {types[o.kind]} {o.early ? "· досрочно" : ""}
           </span>
-          <b>{money(o.amount + costs)}</b>
+          <b>{!o.void && (o.kind === "income" ? "+" : o.kind === "expense" ? "−" : "")}{money(o.amount + costs)}</b>
         </div>
         <small>
           {dateLabel(o.date)} · {items.get(o.from)?.name}{" "}
@@ -1254,6 +1259,13 @@ export function Finance({
           </button>
         )}
         <article>
+          <div className="chips" role="group" aria-label="Тип операции">
+            {Object.entries({all: "Все", income: "Доходы", expense: "Расходы"}).map(([key, title]) => (
+              <button key={key} aria-pressed={direction === key} onClick={() => { setDirection(key); more(40); }}>
+                {title}
+              </button>
+            ))}
+          </div>
           <label>
             Поиск
             <input
@@ -1598,9 +1610,8 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
       <details>
         <summary>Резерв при потере дохода</summary>
         <small>
-          Без поступлений с сегодняшнего дня до конца выбранного числа полных
-          месяцев. Учитываем все доступные деньги до распределения на цели,
-          плановые расходы и платежи по долгам.
+          Считаем оставшиеся расходы и платежи по долгам с {dateLabel(asOf)} до конца месяца.
+          Затем добавляем полные месяцы без дохода. Уже оплаченные части связанных планов вычтены.
         </small>
         <div className="chips">
           {[1, 3, 6, 12].map((n) => (
@@ -1619,6 +1630,17 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
           </p>
         )}
         <p>Нужно на выбранный срок · {rubles(safety.required)}</p>
+        <p>До конца текущего месяца · {rubles(safety.remainder)}</p>
+        <p>Следующие {months} мес. · {rubles(safety.required - safety.remainder)}</p>
+        <details>
+          <summary>Расчёт по месяцам</summary>
+          {safety.breakdown.slice(0, months + 1).map((r, i) => (
+            <p key={r.m}><b>{period(r.m)}{!i && " · остаток месяца"}</b><br />
+              Расходы {rubles(r.expenses)} · Долги {rubles(r.loans)}
+            </p>
+          ))}
+        </details>
+        <p>Доступно до распределения на цели · {rubles(safety.available)}</p>
         <p>Не хватает · {rubles(safety.missing)}</p>
         {!safety.noExpenses && (
           <p>

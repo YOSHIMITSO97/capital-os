@@ -261,7 +261,7 @@ function App() {
       <header className="row">
         <div>
           <h1>
-            CAPITAL OS<span>.</span>
+            CAPITAL OS
           </h1>
           <small>Founder Edition · {build.version} candidate</small>
         </div>
