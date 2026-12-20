@@ -1,3 +1,4 @@
+import { DebtMonth } from "./DebtMonth";
 import { Month } from "./Month";
 import { compareAllocation, runway } from "../core/allocation";
 import { savingPath } from "../core/targets";
@@ -1095,10 +1096,6 @@ export function Finance({
       </>
     );
   }
-  const outstanding = debts.filter((d) => d.balance || d.accrued);
-  const nearest = outstanding
-    .filter((d) => d.due)
-    .sort((a, b) => a.due.localeCompare(b.due))[0];
   const progress = j.goals.map((g) => ({
     ...goalProgress(g, goalItems, asOf),
     due: g.due,
@@ -1121,7 +1118,7 @@ export function Finance({
             ? summary(
                 "Всего долгов",
                 money(report.debt),
-                "Платёж в месяц · " + money(report.monthly),
+                "По договорам в месяц · " + money(report.monthly),
               )
             : summary(
                 "Прочие активы",
@@ -1145,29 +1142,20 @@ export function Finance({
             <small>
               Обязательства — основной долг и начисленные непогашенные проценты.
             </small>
-            {nearest &&
-              metric(
-                (nearest.due < current
-                  ? "Проверьте дату платежа"
-                  : "Ближайший платёж") +
-                  " · " +
-                  dateLabel(nearest.due),
-                nearest.name,
-              )}
-            {outstanding.some((d) => !d.due) && (
-              <p>
-                Без даты платежа · {outstanding.filter((d) => !d.due).length}
-              </p>
-            )}
-            <h2>Календарь</h2>
-            {!debts.some((d) => d.due && (d.balance || d.accrued)) && (
-              <p>Нет запланированных платежей</p>
-            )}
-            {debts
-              .filter((x) => x.due && (x.balance || x.accrued))
-              .sort((a, b) => a.due.localeCompare(b.due))
-              .map((x) => metric(dateLabel(x.due) + " · " + x.name, x.payment))}
           </article>
+        )}
+        {category === "debt" && (
+          <>
+            <DebtMonth j={j} asOf={asOf} navigate={navigate} />
+            {debts.some(d => (d.balance || d.accrued) && d.due > asOf.slice(0,7) + "-31") && (
+              <article>
+                <h2>После текущего месяца</h2>
+                {debts.filter(d => (d.balance || d.accrued) && d.due > asOf.slice(0,7) + "-31")
+                  .sort((a,b) => a.due.localeCompare(b.due))
+                  .map(d => metric(dateLabel(d.due) + " · " + d.name, d.payment || "Уточните сумму"))}
+              </article>
+            )}
+          </>
         )}
         {!list.some((x) => x.kind === category) && (
           <article>Пока нет записей. Добавьте первую.</article>
@@ -1414,6 +1402,7 @@ export function Finance({
         </button>
       </div>
       {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
+      {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
       {filterMonth}
       <div className="cards">
         <div>

@@ -840,3 +840,30 @@ test("private dashboard, theme persistence and forecast shortcut", async ({
   await button(page, "Войти").click();
   await expect(chart).toBeVisible();
 });
+
+test("home debt summary leads to calendar and respects privacy", async ({page}) => {
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  const click = async (name:string) => button(page, name).click();
+  await click("Финансы");
+  await click("Долги");
+  await click("Добавить обязательство");
+  await page.getByLabel("Кредитор").fill("Банк Север");
+  await page.getByLabel("Годовая ставка").fill("12");
+  await page.getByLabel("Начальный долг").fill("100");
+  await page.getByLabel("Обязательный платёж").fill("60");
+  await page.getByLabel("Следующий платёж").fill(new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow"}).format(new Date()));
+  await click("Сохранить");
+  const card = page.locator(".debtMonth");
+  await expect(card).toContainText("60 ₽");
+  await click("Главная");
+  await expect(card).toContainText("Банк Север");
+  await expect(card).toContainText("нехватка");
+  await click("К платежам по долгам →");
+  await expect(card).toContainText("Зачтено");
+  await click("Сверить с бюджетом →");
+  await expect(page.getByText("Сверка планов")).toBeVisible();
+  await click("Главная");
+  await click("Скрыть суммы");
+  await expect(card).toHaveCount(0);
+});
