@@ -1,3 +1,4 @@
+import { QuestPace } from "./QuestPace";
 import { award, stats } from "../core/questRewards";
 import { today } from "../core/time";
 import { useState } from "react";
@@ -68,6 +69,7 @@ export function QuestBoard({journal, save}: {
           <div className="row"><span>{g.actual} из {g.target} {g.unit}</span><small>До {dateLabel(g.deadline)}</small></div>
           <p>{r.completed ? "Выполнено" : r.overdue ? "Срок прошёл" : r.blockedBy.length ? "Заблокировано" : "В работе"} · Приоритет {g.priority}</p>
           {r.blockedBy.length > 0 && <p>Сначала завершите {r.blockedBy.map(id => byId.get(id)!.kpi).join(", ")}</p>}
+          {!r.completed && !r.blockedBy.length && <QuestPace past={past} day={day}/>}
           {r.nextMilestone !== undefined && <p>Следующий этап · {r.nextMilestone} {g.unit}</p>}
           {g.parent && <small>Часть цели «{byId.get(g.parent)!.kpi}»</small>}
           {reward && <small className="earned">Получено {reward.xp} XP · {dateLabel(reward.day)}</small>}

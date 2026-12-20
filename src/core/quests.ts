@@ -17,6 +17,8 @@ export interface Quest {
   readonly baseline: number;
   readonly target: number;
   readonly actual: number;
+  readonly startOn?: string;
+  readonly reviewDays?: number;
   readonly measuredOn: string;
   readonly deadline: string;
   readonly zone: string;
@@ -49,6 +51,8 @@ export function evaluateQuests(owner: string, goals: readonly Quest[], now: Date
     check(periods.includes(g.period) && Number.isSafeInteger(g.priority), "Invalid order");
     check(validDay(g.deadline) && validDay(g.measuredOn)
       && g.measuredOn <= localDay(g.zone, now), "Invalid date");
+    if(g.startOn !== undefined) check(validDay(g.startOn) && g.startOn <= g.measuredOn && g.startOn <= g.deadline, "Invalid start");
+    if(g.reviewDays !== undefined) check(Number.isSafeInteger(g.reviewDays) && g.reviewDays>0 && g.reviewDays<=365, "Invalid interval");
     const sign = g.direction === "up" ? 1 : g.direction === "down" ? -1 : 0;
     let previous = g.baseline;
     for (const value of [...g.milestones, g.target]) {

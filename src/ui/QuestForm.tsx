@@ -41,6 +41,8 @@ export function QuestForm({goal, goals, onSave, onCancel}: {
     }
     const q: Quest = {
       rewardTier:tier, rewardXP:Number(get("xp")),
+      ...(get("startOn") ? {startOn:get("startOn")} : {}),
+      ...(get("reviewDays") ? {reviewDays:Number(get("reviewDays"))} : {}),
       id, owner: "personal", zone: "Europe/Moscow", period,
       ...(parent ? {parent} : {}),
       kpi: get("kpi"), kind: get("kind"), unit: get("unit"),
@@ -58,6 +60,7 @@ export function QuestForm({goal, goals, onSave, onCancel}: {
       const messages: Record<string, string> = {
         "Invalid identity": "Заполните название, тип и единицу измерения.",
         "Invalid target": "Проверьте направление. Этапы должны идти по порядку от старта к цели без повторов.",
+        "Invalid start": "Старт должен быть не позже замера и срока.",
         "Invalid date": "Проверьте даты. Факт можно указать только по сегодняшний день.",
         "Invalid parent": "Проверьте период родительского и дочерних квестов.",
         "Missing or cyclic link": "Проверьте связи. Квест не может зависеть от самого себя через другие квесты.",
@@ -86,6 +89,9 @@ export function QuestForm({goal, goals, onSave, onCancel}: {
             {parents.map(q => <option value={q.id} key={q.id}>{q.kpi}</option>)}
           </select></label>
         )}
+        <label>Дата старта<input type="date" name="startOn" max={day} defaultValue={goal?.startOn}/></label>
+        <small>Если оставить пустой, отсчёт пойдёт с первого замера.</small>
+        <label>Проверять факт каждые N дней<input name="reviewDays" type="number" step="1" min="1" max="365" placeholder={period==="day"?"1":"7"} defaultValue={goal?.reviewDays}/></label>
         <label>Срок<input type="date" name="deadline" required defaultValue={goal?.deadline} /></label>
         <label>Единица измерения<input name="unit" required maxLength={24} defaultValue={goal?.unit ?? "шт."} /></label>
         <label>Как меняется показатель<select name="direction" defaultValue={goal?.direction ?? "up"}>
