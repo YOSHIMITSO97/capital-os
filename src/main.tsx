@@ -188,7 +188,7 @@ function About() {
   );
 }
 function App() {
-  const { checking, active, offline, indicator, banner, logout, canExit } =
+  const { checking, paired, active, offline, indicator, banner, logout, canExit } =
     useSession();
   const [page, go] = useState("Главная");
   const [range, set] = useState(12);
@@ -220,17 +220,18 @@ function App() {
     go(name);
     window.scrollTo(0, 0);
   }
-  if (!fixture && (active || offline || checking))
+  if (!fixture && (active || paired || offline || checking))
     return (
       <>
         {indicator}
-        {!active && banner}
+        {!active && !paired && banner}
         <div
           style={checking ? { visibility: "hidden" } : undefined}
           inert={checking}
         >
           <Personal
             key={epoch}
+            paired={paired}
             online={active}
             hidden={hidden}
             hide={hide}

@@ -713,7 +713,7 @@ test("immutable segments and atomic publication survive interrupted staging", as
 });
 
 for (const engine of [chromium, webkit]) {
-  test(`${engine.name()} trusted browser requires a fresh password and consumes the grant once`, async (t) => {
+  test(`${engine.name()} returning browser unlocks with master phrase only`, async (t) => {
   const password = random(),
     phrase = random();
   const { context, baseURL } = await start(t, { OWNER_PASSWORD: password }, engine);
@@ -771,12 +771,30 @@ for (const engine of [chromium, webkit]) {
   await p.getByLabel("Мастер-фраза").fill(phrase);
   await click("Разблокировать");
   await p.locator(".plot strong").first().waitFor();
-  await click("Ещё");
-  await click("Безопасность");
-  await click("Отключить вход одним паролем");
-  await p.getByText("Вход одним паролем", { exact: true }).waitFor();
-  await login();
+  await click("Заблокировать");
+  const cookies = await context.cookies();
+  assert.ok(cookies.some(c => c.name === "__Host-capital-shell" && c.httpOnly && c.secure));
+  await context.clearCookies({ name: "__Host-capital" });
+  assert.equal((await context.request.get("/api/vault")).status(), 401);
+  assert.equal((await context.request.post("/auth/resume", {
+    headers: { Origin: baseURL, "X-Capital-Proof": random() },
+  })).status(), 401);
+  await p.reload();
   await p.getByLabel("Мастер-фраза").waitFor();
-  assert.equal(await p.locator(".plot strong").count(), 0);
+  assert.equal(await p.getByLabel("Пароль владельца").count(), 0);
+  assert.equal(await p.getByLabel("Пароль приложения").count(), 0);
+  await p.getByLabel("Мастер-фраза").fill(random());
+  await click("Разблокировать");
+  await p.getByRole("alert").first().waitFor();
+  assert.equal((await context.request.get("/api/vault")).status(), 401);
+  await p.getByLabel("Мастер-фраза").fill(phrase);
+  await click("Разблокировать");
+  await p.locator(".plot strong").first().waitFor();
+  assert.match(await p.locator(".plot strong").first().innerText(), /845/);
+  assert.equal((await context.request.get("/api/vault")).status(), 200);
+  assert.equal((await context.request.post("/auth/logout-all", {
+    headers: { Origin: baseURL },
+  })).status(), 204);
+  assert.equal((await context.request.get("/")).status(), 401);
 });
 }

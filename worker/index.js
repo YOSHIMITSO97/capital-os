@@ -5,6 +5,10 @@ import { isOwnerOrigin } from "./origin.js";
 import { SessionPolicy, lifetime } from "./policy.js";
 
 const cookie = "__Host-capital";
+const browserCookie = "__Host-capital-shell";
+const pairingAge = 90 * 86400;
+const opaque = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),
+  n => n.toString(16).padStart(2, "0")).join("");
 const encoder = new TextEncoder();
 const digest = (value) =>
   crypto.subtle.digest("SHA-256", encoder.encode(value));
@@ -25,29 +29,52 @@ async function sessionKey(secret, token) {
 export class OwnerSessions extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS browser_resume (name TEXT PRIMARY KEY, hash BLOB NOT NULL, expires INTEGER NOT NULL)");
     this.policy = new SessionPolicy(ctx.storage, env.WORKER_VERSION?.id);
   }
   // An anonymous session probe also exercises the transactional constructor.
   ready() {
     return true;
   }
-  grants = new Map();
-  async claim(token, id) {
-    const secret = this.env.OWNER_PASSWORD;
-    const key = await sessionKey(secret, "v2:" + token);
-    const index = Array.from(new Uint8Array(key)).join(".");
-    const grant = this.grants.get(index);
-    this.grants.delete(index);
-    if (
-      !grant ||
-      grant.id !== id ||
-      grant.until <= Date.now() ||
-      !this.policy.check(key, "read", Date.now())
-    )
-      return null;
-    return sessionKey(secret, "device-wrap-v1:" + id);
+  // This cookie grants static files only. A second, random credential
+  // is sealed locally by the vault and never stored in a cookie.
+  async browserKey(id) {
+    return "browser:" + Array.from(new Uint8Array(
+      await sessionKey(this.env.OWNER_PASSWORD, "shell:" + id))).join(".");
   }
-  async login(password, ip, device, bind) {
+  async shell(id) {
+    const row = this.sql.exec("SELECT hash, expires AS expiry FROM browser_resume WHERE name=?", await this.browserKey(id)).toArray()[0];
+    return !!row && row.expiry > Date.now();
+  }
+  async pair(token, previous, proof) {
+    const id = opaque();
+    const name = await this.browserKey(id);
+    const old = previous && await this.browserKey(previous);
+    const hash = await sessionKey(this.env.OWNER_PASSWORD, "resume:" + id + ":" + proof);
+    const key = await sessionKey(this.env.OWNER_PASSWORD, "v2:" + token);
+    if (!this.policy.check(key, "read", Date.now())) return null;
+    this.sql.exec("DELETE FROM browser_resume WHERE expires<=? OR name=?", Date.now(), old || "");
+    this.sql.exec("INSERT INTO browser_resume VALUES(?,?,?)", name, hash, Date.now() + pairingAge * 1000);
+    return id;
+  }
+  async resume(id, proof, ip) {
+    const secret = this.env.OWNER_PASSWORD;
+    const token = opaque();
+    const key = await sessionKey(secret, "v2:" + token);
+    const hash = await sessionKey(secret, "resume:" + id + ":" + proof);
+    const source = await sessionKey(secret, "source:" + ip);
+    const row = this.sql.exec("SELECT hash, expires AS expiry FROM browser_resume WHERE name=?", await this.browserKey(id)).toArray()[0];
+    const slot = this.policy.reserve(source, Date.now());
+    if (slot.retry || !row || row.expiry <= Date.now() ||
+        !crypto.subtle.timingSafeEqual(row.hash, hash)) return null;
+    this.policy.issue(slot, key, Date.now());
+    return token;
+  }
+  async disconnect(id) {
+    this.sql.exec("DELETE FROM browser_resume WHERE name=?", await this.browserKey(id));
+  }
+  async login(password, ip) {
     const secret = this.env.OWNER_PASSWORD;
     const source = await sessionKey(secret, "source:" + ip);
     const slot = this.policy.reserve(source, Date.now());
@@ -64,24 +91,15 @@ export class OwnerSessions extends DurableObject {
     ).join("");
     const key = await sessionKey(secret, "v2:" + token);
     this.policy.issue(slot, key, Date.now());
-    if (bind) {
-      this.policy.check(key, "logout", Date.now());
-      return { binding: await sessionKey(secret, "device-wrap-v1:" + bind) };
-    }
-    if (device) {
-      for (const [index, g] of this.grants)
-        if (g.until <= Date.now()) this.grants.delete(index);
-      if (this.grants.size < 64)
-        this.grants.set(Array.from(new Uint8Array(key)).join("."), {
-          id: device,
-          until: Date.now() + 30000,
-        });
-    }
     return { token };
   }
   async check(token, action = "read") {
     const key = await sessionKey(this.env.OWNER_PASSWORD, "v2:" + token);
-    return this.policy.check(key, action, Date.now());
+    const valid = this.policy.check(key, action, Date.now());
+    if (valid && action === "all") {
+      this.sql.exec("DELETE FROM browser_resume");
+    }
+    return valid;
   }
 }
 
@@ -148,19 +166,23 @@ async function handle(request, env) {
   const logout = url.pathname === "/auth/logout";
   const all = url.pathname === "/auth/logout-all";
   const activity = url.pathname === "/auth/activity";
-  const device = getToken(request, "__Host-capital-device");
-  const binary = { "Content-Type": "application/octet-stream" };
-  if (url.pathname === "/auth/device") {
-    if (
-      request.method !== "POST" ||
-      request.headers.get("Origin") !== url.origin
-    )
+  const browser = getToken(request, browserCookie);
+  if (url.pathname === "/auth/device") return reply(410);
+  if (url.pathname === "/auth/pair" || url.pathname === "/auth/resume") {
+    if (request.method !== "POST" || request.headers.get("Origin") !== url.origin)
       return reply(403);
-    const token = getToken(request);
-    if (!device || !token || request.headers.get("X-Capital-Device") !== device)
-      return reply(204);
-    const data = await owner.claim(token, device);
-    return data ? reply(200, data, binary) : reply(204);
+    const proof = request.headers.get("X-Capital-Proof");
+    if (!proof || !/^[a-f0-9]{64}$/.test(proof)) return reply(400);
+    if (url.pathname === "/auth/pair") {
+      const current = getToken(request);
+      const id = current && await owner.pair(current, browser, proof);
+      return id ? reply(204, null, {
+        "Set-Cookie": setCookie(id, pairingAge).replace(cookie + "=", browserCookie + "="),
+      }) : reply(401);
+    }
+    const session = browser && await owner.resume(browser, proof,
+      request.headers.get("CF-Connecting-IP") || "unknown");
+    return session ? reply(204, null, { "Set-Cookie": setCookie(session, lifetime) }) : reply(401);
   }
   if (login && request.method === "GET") return loginPage();
   if (request.method === "POST" && (login || logout || all || activity)) {
@@ -175,6 +197,7 @@ async function handle(request, env) {
     }
     if (logout || all) {
       const token = getToken(request);
+      if (browser && !all) await owner.disconnect(browser);
       if (token && !all) await owner.check(token, "logout");
       return reply(204, null, {
         "Set-Cookie": setCookie("", 0),
@@ -191,27 +214,14 @@ async function handle(request, env) {
       return reply(400);
     const form = new URLSearchParams(await request.text());
     if (form.getAll("password").length !== 1) return reply(400);
-    const bind = request.headers.get("X-Capital-Bind");
-    if (bind !== null) {
-      const current = getToken(request);
-      if (
-        !/^[a-f0-9]{64}$/.test(bind) ||
-        !current ||
-        !(await owner.check(current))
-      )
-        return reply(403);
-    }
-    const { token, retry, binding } = await owner.login(
-      form.get("password"),
-      request.headers.get("CF-Connecting-IP") || "unknown",
-      device,
-      bind,
+    if (request.headers.has("X-Capital-Bind")) return reply(410);
+    const { token, retry } = await owner.login(
+      form.get("password"), request.headers.get("CF-Connecting-IP") || "unknown",
     );
     if (retry)
       return loginPage(429, "Слишком много попыток. Повторите через минуту.", {
         "Retry-After": String(retry),
       });
-    if (binding) return reply(200, binding, binary);
     if (!token) return loginPage(401, "Не удалось войти");
     return reply(303, null, {
       "Set-Cookie": setCookie(token, lifetime),
@@ -275,12 +285,14 @@ async function handle(request, env) {
   )
     return reply(405);
   const token = getToken(request);
-  if (!token && url.pathname === "/auth/session") {
+  const expires = token ? await owner.check(token) : 0;
+  const paired = !expires && browser && await owner.shell(browser);
+  if (!expires && url.pathname === "/auth/session") {
+    if (paired) return reply(204, null, { "X-Capital-Locked": "1" });
     if (!(await owner.ready())) return reply(503);
     return reply(401, null, { "X-Capital-Session-Schema": "2" });
   }
-  const expires = token ? await owner.check(token) : 0;
-  if (!expires)
+  if (!expires && !paired)
     return request.method === "GET" && url.pathname === "/"
       ? loginPage(401)
       : reply(401);
