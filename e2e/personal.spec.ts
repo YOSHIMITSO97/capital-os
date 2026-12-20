@@ -906,6 +906,14 @@ test("quest quick updates earn XP once and filters respect privacy", async ({pag
   await panel.locator('[name="target"]').fill("10");
   await panel.locator('[name="deadline"]').fill("2090-10-10");
   await button(page,"Сохранить квест").click();
+  await expect(panel.locator(".questPace")).toContainText("Нет старта");
+  await button(page,"Главная").click();
+  await expect(page.locator(".questFocus")).toContainText("SyntheticSteps");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".questFocus")).toHaveCount(0);
+  await page.getByLabel("Показать суммы").click();
+  await button(page,"К квестам →").click();
   for (const n of [10,4,10]) {
     await button(page,"Обновить факт").click();
     await panel.locator('[name="value"]').fill(String(n));

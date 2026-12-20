@@ -1,0 +1,116 @@
+.pf {
+  --panel: #151f36;
+  --panel-muted: #202e49;
+  --panel-border: #b6d6ff24;
+  --panel-shadow: 0 6px 22px #0000001c;
+  --panel-radius: 22px;
+  --panel-pad: clamp(14px, 4vw, 22px);
+  --panel-blue: #9fdaff;
+  --cash-in: #75eac0;
+  --cash-out: #ffb39e;
+  --cash-in-bg: #163836;
+  --cash-out-bg: #392634;
+}
+html[data-theme="light"] .pf {
+  --panel: #fff;
+  --panel-muted: #edf3fd;
+  --panel-border: #283d6414;
+  --panel-shadow: 0 5px 20px #11295c09;
+  --panel-blue: #244fbf;
+  --cash-in: #00684f;
+  --cash-out: #a23325;
+  --cash-in-bg: #e4f7ef;
+  --cash-out-bg: #fff0ec;
+}
+
+#root .pf :is(.cards > div > article:not(.finance-summary), .debtMonth, .cashCalendar, .questFocus, .questBoard, .monthOverview) {
+  min-width: 0;
+  margin-block: 12px;
+  padding: var(--panel-pad);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pf :is(.cards, .cashCalendar, .debtMonth, .questFocus, .questBoard) h2 {
+  margin-block: 4px 10px;
+  font-size: clamp(18px, 4.7vw, 21px);
+  letter-spacing: -.025em;
+  line-height: 1.28;
+}
+.pf fieldset > .shortcuts {
+  margin-block: 12px;
+  gap: clamp(4px, 1vw, 10px);
+}
+.pf fieldset > .shortcuts button {
+  min-width: 0;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.pf fieldset > .shortcuts button svg {
+  background: var(--panel-muted);
+  color: var(--panel-blue);
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  margin-bottom: 7px;
+  stroke-width: 1.85;
+}
+.pf fieldset > .shortcuts button:first-child svg {
+  color: var(--cash-in);
+  background: var(--cash-in-bg);
+}
+.pf fieldset > .shortcuts button:nth-child(2) svg {
+  color: var(--cash-out);
+  background: var(--cash-out-bg);
+}
+.pf fieldset > .shortcuts button:active svg {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.pf .monthOverview .pair.flow {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: 8px;
+}
+#root .pf .monthOverview .flow > article {
+  padding: clamp(8px, 2.5vw, 14px);
+  border-radius: 15px;
+  margin: 0;
+  box-shadow: none;
+  background: var(--cash-in-bg);
+  color: var(--cash-in);
+}
+#root .pf .monthOverview .flow > article:nth-child(2) {
+  background: var(--cash-out-bg);
+  color: var(--cash-out);
+}
+#root .pf .monthOverview .flow article :is(small, svg, b) { color: inherit; }
+.pf .monthOverview .flow small { gap: 4px; font-size: 13px; font-weight: 600; }
+.pf .monthOverview .flow b { font-size: clamp(16px, 4.2vw, 23px); }
+.pf .monthOverview .metric { padding: 14px 0 4px; }
+.pf .monthOverview .metric b { font-size: clamp(21px, 5.4vw, 27px); }
+.pf .monthOverview > small { font-size: 13px; }
+
+#root .pf .questFocus {
+  background: linear-gradient(120deg, var(--panel-muted), var(--panel) 76%);
+  min-inline-size: 0;
+}
+.pf .questFocus progress { accent-color: var(--panel-blue); }
+.pf .questPace {
+  background: var(--panel-muted);
+  padding: 12px;
+  border-radius: 14px;
+  margin-block: 10px;
+  line-height: 1.5;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.pf .questPace p { margin: 4px 0; font-size: inherit; }
+.pf .questPace b { font-size: 15px; letter-spacing: -.01em; }
+.pf :is(.questPace, .questFocus, .monthOverview) .row > * { min-width: 0; }
+
+.pf .questFocus {overflow-wrap:anywhere}
+.pf .questFocus .row {flex-wrap:wrap}
+.pf .questFocus progress {display:block;width:100%;margin-block:10px}

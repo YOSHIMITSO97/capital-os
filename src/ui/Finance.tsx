@@ -1,3 +1,5 @@
+import { QuestFocus } from "./QuestPace";
+import "./SprintTheme.css";
 import { QuestBoard } from "./QuestBoard";
 import { ExpenseInsights } from "./ExpenseInsights";
 import { DebtFree } from "./DebtFree";
@@ -1401,6 +1403,7 @@ export function Finance({
       {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
       {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
       <CashCalendar j={j} asOf={asOf} />
+      <QuestFocus history={j.questRevisions} day={asOf} open={()=>navigate("Цели")} />
       {filterMonth}
       <section className="monthOverview" aria-label="Итоги месяца">
           <div className="pair flow">
