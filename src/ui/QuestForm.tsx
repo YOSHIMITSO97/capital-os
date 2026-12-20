@@ -1,3 +1,4 @@
+import { ranges } from "../core/questRewards";
 import { useState, type FormEvent } from "react";
 import { evaluateQuests, type Quest } from "../core/quests";
 import { today } from "../core/time";
@@ -22,6 +23,8 @@ export function QuestForm({goal, goals, onSave, onCancel}: {
   const [id] = useState(() => goal?.id ?? crypto.randomUUID());
   const [error, warn] = useState("");
   const [period, choose] = useState<Quest["period"]>(goal?.period ?? "year");
+  const [tier, setTier] = useState<keyof typeof ranges>(goal?.rewardTier ?? "Side");
+  const [minXP, maxXP] = ranges[tier];
   const levels = Object.keys(periods);
   const others = goals.filter(q => q.id !== id && q.owner === "personal");
   const parents = others.filter(q => q.period === levels[levels.indexOf(period) - 1]);
@@ -37,6 +40,7 @@ export function QuestForm({goal, goals, onSave, onCancel}: {
       return;
     }
     const q: Quest = {
+      rewardTier:tier, rewardXP:Number(get("xp")),
       id, owner: "personal", zone: "Europe/Moscow", period,
       ...(parent ? {parent} : {}),
       kpi: get("kpi"), kind: get("kind"), unit: get("unit"),
@@ -95,6 +99,15 @@ export function QuestForm({goal, goals, onSave, onCancel}: {
         <label>Приоритет<input name="priority" type="number" step="1" required defaultValue={goal?.priority ?? goals.length + 1} /></label>
         <small>Чем меньше число, тем выше квест в списке.</small>
         <label>Тип квеста<input name="kind" required maxLength={48} defaultValue={goal?.kind ?? "Результат"} /></label>
+        <details>
+          <summary>Награда за выполнение</summary>
+          <label>Сложность<select value={tier} onChange={e=>setTier(e.target.value as keyof typeof ranges)}>
+            {choices({Daily:"Ежедневный",Weekly:"Еженедельный",Side:"Дополнительный",Main:"Основной",Boss:"Большая цель"})}
+          </select></label>
+          <label>Опыт, XP<input key={tier} name="xp" type="number" step="1" min={minXP} max={maxXP} required
+            defaultValue={tier === goal?.rewardTier ? goal.rewardXP ?? minXP : minXP}/></label>
+          <small>От {minXP} до {maxXP} XP. После первого выполнения награда фиксируется.</small>
+        </details>
         <label>Этапы через запятую<input name="milestones" placeholder="25, 50, 75" defaultValue={goal?.milestones.join(", ")} /></label>
         {others.length > 0 && <fieldset>
           <legend>Сначала завершить</legend>

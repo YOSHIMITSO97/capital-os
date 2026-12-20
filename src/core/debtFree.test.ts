@@ -45,5 +45,5 @@ it("blocks incomplete terms and carries final current payments", () => {
     d.payment = d.opening;
     d.due = "2026-03-20";
   }
-  expect(debtFree(j, asOf, 0).state).toBe("clear");
+  expect(debtFree(j, asOf, 0)).toMatchObject({state:"clear",gap:"2026-03-20"});
 });

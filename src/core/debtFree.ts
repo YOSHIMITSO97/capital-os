@@ -6,8 +6,9 @@ import { calendar, type CashEvent } from "./calendar";
 export function debtFree(j: Journal, asOf: string, extra: number) {
   const p = plan(j, 12, asOf, true);
   if (p.missing || p.current?.unknown.length) return { state: "missing" } as const;
+  const currentGap = p.current?.timeline.entries.find(d => d.low < 0)?.date;
   if (!p.debts.some(d => d.balance || d.accrued))
-    return { state: "clear" } as const;
+    return { state: "clear", gap: currentGap } as const;
 
   const original = forecast(p.debts, 0, "rate", p.first, 0, "original");
   const candidates = (["rate", "small"] as const).map(method => ({
@@ -22,7 +23,7 @@ export function debtFree(j: Journal, asOf: string, extra: number) {
 
   // Replace only loan events. A month-end surplus can conceal a mid-month gap.
   let cash = p.opening.liquid;
-  let gap = p.current?.timeline.entries.find(d => d.low < 0)?.date;
+  let gap = currentGap;
   for (const row of p.rows) {
     const payments = result.schedule.find(s => s.month === row.m)?.payments ?? [];
     const events: CashEvent[] = row.events.filter(e => e.kind !== "loan");
