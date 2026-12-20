@@ -26,20 +26,20 @@ export async function connect(keys: Keys, resume: boolean, guard: () => void) {
   }
 }
 
-export async function accountProof(password: string, marker: string) {
+export async function accountProof(password: string, marker: string, recovery = false) {
   const utf = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", utf.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({
     name: "PBKDF2", hash: "SHA-256", iterations: 600000,
-    salt: utf.encode("CAPITAL-OS/account/v1/" + marker),
+    salt: utf.encode((recovery ? "CAPITAL-OS/recovery/v1/" : "CAPITAL-OS/account/v1/") + marker),
   }, key, 256);
   const proof = Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2, "0")).join("");
-  return { marker, proof };
+  return { marker, proof, recovery };
 }
 
 export async function registerAccount(value: Awaited<ReturnType<typeof accountProof>>, guard: () => void) {
   guard();
-  const res = await fetch("/auth/register-account", {
+  const res = await fetch(value.recovery ? "/auth/register-recovery" : "/auth/register-account", {
     method: "POST", cache: "no-store", redirect: "error",
     headers: { "X-Capital-Proof": value.proof, "X-Capital-Marker": value.marker },
     signal: AbortSignal.timeout(10000),

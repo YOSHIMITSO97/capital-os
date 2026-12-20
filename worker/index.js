@@ -1,4 +1,4 @@
-import {entryPage, entryScript, entryStyle} from "./entry.js";
+import {entryPage, entryScript} from "./entry.js";
 import { validPacket, wrap } from "./replica.js";
 export { FinanceReplica } from "./replica.js";
 import { DurableObject } from "cloudflare:workers";
@@ -33,6 +33,7 @@ export class OwnerSessions extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS browser_resume (name TEXT PRIMARY KEY, hash BLOB NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS account_login (id INTEGER PRIMARY KEY CHECK(id=1), marker TEXT NOT NULL, verifier BLOB NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS recovery_login (id INTEGER PRIMARY KEY CHECK(id=1), marker TEXT NOT NULL, verifier BLOB NOT NULL)");
     this.policy = new SessionPolicy(ctx.storage, env.WORKER_VERSION?.id);
   }
   // An anonymous session probe also exercises the transactional constructor.
@@ -76,47 +77,28 @@ export class OwnerSessions extends DurableObject {
   async disconnect(id) {
     this.sql.exec("DELETE FROM browser_resume WHERE name=?", await this.browserKey(id));
   }
-  hasAccount(marker) {
-    return !!this.sql.exec("SELECT 1 FROM account_login WHERE id=1 AND marker=?", marker).toArray()[0];
+  hasAccount(marker, recovery = false) {
+    return !!this.sql.exec(`SELECT 1 FROM ${recovery ? "recovery_login" : "account_login"} WHERE id=1 AND marker=?`, marker).toArray()[0];
   }
-  async registerAccount(token, marker, proof) {
+  async registerAccount(token, marker, proof, recovery = false) {
     const secret = this.env.OWNER_PASSWORD;
     const key = await sessionKey(secret, "v2:" + token);
-    const verifier = await sessionKey(secret, "account-v1:" + marker + ":" + proof);
+    const verifier = await sessionKey(secret, (recovery ? "recovery-v1:" : "account-v1:") + marker + ":" + proof);
     if (!this.policy.check(key, "read", Date.now())) return false;
-    this.sql.exec("INSERT INTO account_login VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET marker=excluded.marker, verifier=excluded.verifier WHERE account_login.marker<>excluded.marker", marker, verifier);
-    const row = this.sql.exec("SELECT verifier FROM account_login WHERE id=1").one();
+    this.sql.exec(`INSERT INTO ${recovery ? "recovery_login" : "account_login"} VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET marker=excluded.marker, verifier=excluded.verifier WHERE ${recovery ? "recovery_login" : "account_login"}.marker<>excluded.marker`, marker, verifier);
+    const row = this.sql.exec(`SELECT verifier FROM ${recovery ? "recovery_login" : "account_login"} WHERE id=1`).one();
     return crypto.subtle.timingSafeEqual(row.verifier, verifier);
   }
-  async accountLogin(proof, marker, ip) {
+  async accountLogin(proof, marker, ip, recovery = false) {
     const secret = this.env.OWNER_PASSWORD;
     const source = await sessionKey(secret, "source:" + ip);
-    const candidate = await sessionKey(secret, "account-v1:" + marker + ":" + proof);
+    const candidate = await sessionKey(secret, (recovery ? "recovery-v1:" : "account-v1:") + marker + ":" + proof);
     const token = opaque();
     const key = await sessionKey(secret, "v2:" + token);
     const slot = this.policy.reserve(source, Date.now());
     if (slot.retry) return { retry: slot.retry };
-    const row = this.sql.exec("SELECT verifier FROM account_login WHERE marker=?", marker).toArray()[0];
+    const row = this.sql.exec(`SELECT verifier FROM ${recovery ? "recovery_login" : "account_login"} WHERE marker=?`, marker).toArray()[0];
     if (!row || !crypto.subtle.timingSafeEqual(row.verifier, candidate)) return {};
-    this.policy.issue(slot, key, Date.now());
-    return { token };
-  }
-  async login(password, ip) {
-    const secret = this.env.OWNER_PASSWORD;
-    const source = await sessionKey(secret, "source:" + ip);
-    const slot = this.policy.reserve(source, Date.now());
-    if (slot.retry) return { retry: slot.retry };
-    if (
-      !crypto.subtle.timingSafeEqual(
-        await digest(password),
-        await digest(secret),
-      )
-    )
-      return {};
-    const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("");
-    const key = await sessionKey(secret, "v2:" + token);
     this.policy.issue(slot, key, Date.now());
     return { token };
   }
@@ -143,21 +125,6 @@ function reply(status, body = null, headers = {}) {
       ...headers,
     },
   });
-}
-function loginPage(status = 200, message = "", headers = {}) {
-  return reply(
-    status,
-    `<!doctype html><html lang="ru"><meta charset="utf-8">
- <meta name="viewport" content="width=device-width, initial-scale=1">
- <title>Вход · CAPITAL OS</title>
- <style>${entryStyle}</style>
- <form action="/auth/login" method="post">
- <h1>CAPITAL OS<span>.</span></h1><p>Восстановление облачного доступа</p>
- <label>Пароль владельца<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
- ${message ? '<p role="alert">' + message + "</p>" : ""}
- <button>Войти</button></form></html>`,
-    { "Content-Type": "text/html; charset=utf-8", ...headers },
-  );
 }
 function setCookie(value, age) {
   return (
@@ -189,33 +156,35 @@ async function handle(request, env) {
   )
     return reply(503, "Доступ закрыт");
   const owner = env.OWNER.getByName("owner");
-  async function signIn(status = 200) {
-    const marker = await env.FINANCE.getByName("owner").loginMarker();
-    const ready = marker && await owner.hasAccount(marker);
-    return entryPage(ready ? marker : null, status);
+  async function signIn(status = 200, recovery = false) {
+    const marker = await env.FINANCE.getByName("owner").loginMarker(recovery);
+    const ready = marker && await owner.hasAccount(marker, recovery);
+    return entryPage(ready ? marker : null, status, recovery);
   }
+  if (url.pathname === "/auth/recover" && request.method === "GET") return signIn(200, true);
   const login = url.pathname === "/auth/login";
   const logout = url.pathname === "/auth/logout";
   const all = url.pathname === "/auth/logout-all";
   const activity = url.pathname === "/auth/activity";
   if (url.pathname === "/auth/entry.js" && request.method === "GET")
     return reply(200, entryScript, { "Content-Type": "text/javascript; charset=utf-8" });
-  if (url.pathname === "/auth/account" || url.pathname === "/auth/register-account") {
+  const recovery = url.pathname === "/auth/recover" || url.pathname === "/auth/register-recovery";
+  if (recovery || url.pathname === "/auth/account" || url.pathname === "/auth/register-account") {
     if (request.method !== "POST" || request.headers.get("Origin") !== url.origin) return reply(403);
     const proof = request.headers.get("X-Capital-Proof");
     const marker = request.headers.get("X-Capital-Marker");
     if (!proof || !/^[a-f0-9]{64}$/.test(proof) || !marker || !/^[A-Za-z0-9+/]{22}==$/.test(marker)) return reply(400);
     const replica = env.FINANCE.getByName("owner");
-    if (url.pathname === "/auth/register-account") {
+    if (url.pathname === "/auth/register-account" || url.pathname === "/auth/register-recovery") {
       const current = getToken(request);
       if (!current || !(await owner.check(current))) return reply(401);
-      if ((await replica.loginMarker()) !== marker) return reply(409);
-      return reply(await owner.registerAccount(current, marker, proof) ? 204 : 403);
+      if ((await replica.loginMarker(recovery)) !== marker) return reply(409);
+      return reply(await owner.registerAccount(current, marker, proof, recovery) ? 204 : 403);
     }
-    if (!(await owner.hasAccount(marker))) return reply(409);
-    const result = await owner.accountLogin(proof, marker, request.headers.get("CF-Connecting-IP") || "unknown");
+    if (!(await owner.hasAccount(marker, recovery))) return reply(409);
+    const result = await owner.accountLogin(proof, marker, request.headers.get("CF-Connecting-IP") || "unknown", recovery);
     if (result.retry) return reply(429, null, { "Retry-After": String(result.retry) });
-    if (!result.token || (await replica.loginMarker()) !== marker) return reply(401);
+    if (!result.token || (await replica.loginMarker(recovery)) !== marker) return reply(401);
     return reply(204, null, { "Set-Cookie": setCookie(result.token, lifetime) });
   }
   const browser = getToken(request, browserCookie);
@@ -237,16 +206,13 @@ async function handle(request, env) {
     return session ? reply(204, null, { "Set-Cookie": setCookie(session, lifetime) }) : reply(401);
   }
   if (login && request.method === "GET") {
-    // Older home-screen shortcuts may point directly to the activation page.
-    if (!url.searchParams.has("activate")) {
-      if (browser && await owner.shell(browser))
-        return reply(303, null, { Location: "/" });
-    }
-    if (url.searchParams.has("activate")) return loginPage();
+    if (!url.searchParams.has("account") && browser && await owner.shell(browser))
+      return reply(303, null, { Location: "/" });
     return signIn();
   }
   if (request.method === "POST" && (login || logout || all || activity)) {
     if (request.headers.get("Origin") !== url.origin) return reply(403);
+    if (login) return reply(410);
     if (activity || all) {
       const token = getToken(request);
       const until =
@@ -264,29 +230,6 @@ async function handle(request, env) {
         "Clear-Site-Data": '"cache"',
       });
     }
-    if (
-      request.headers.get("Content-Type")?.split(";")[0] !==
-      "application/x-www-form-urlencoded"
-    )
-      return reply(415);
-    const length = Number(request.headers.get("Content-Length"));
-    if (!Number.isInteger(length) || length < 1 || length > 4096)
-      return reply(400);
-    const form = new URLSearchParams(await request.text());
-    if (form.getAll("password").length !== 1) return reply(400);
-    if (request.headers.has("X-Capital-Bind")) return reply(410);
-    const { token, retry } = await owner.login(
-      form.get("password"), request.headers.get("CF-Connecting-IP") || "unknown",
-    );
-    if (retry)
-      return loginPage(429, "Слишком много попыток. Повторите через минуту.", {
-        "Retry-After": String(retry),
-      });
-    if (!token) return loginPage(401, "Не удалось войти");
-    return reply(303, null, {
-      "Set-Cookie": setCookie(token, lifetime),
-      Location: "/",
-    });
   }
   const chunk = /^\/api\/vault\/v1\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
   if (url.pathname === "/api/vault" || chunk) {
