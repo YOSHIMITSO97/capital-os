@@ -32,3 +32,10 @@
 .pf .invest svg[role="img"]{display:block;color:var(--panel-blue);width:100%;margin-block:12px}
 #root .pf .invest .chips button:not([aria-pressed=true]){background:var(--panel-muted);color:var(--panel-blue);padding:9px 13px;border-radius:15px}
 .pf .invest.desk .primary{margin-top:15px}
+
+#root .pf button.marketTile{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:var(--panel-pad);background:var(--panel);border:1px solid var(--panel-border);border-radius:22px;box-shadow:var(--panel-shadow);color:inherit;text-align:left;width:100%;font-weight:600;white-space:normal}
+.pf .marketTile>span:first-child{display:flex;justify-content:space-between;font-size:18px}
+.pf .marketTile b{font-size:clamp(22px,6vw,29px);letter-spacing:-.03em}
+.pf .marketTile .mix{display:flex;height:7px;gap:2px;overflow:hidden;border-radius:8px;margin-top:8px}
+.pf .marketTile .up{color:var(--cash-in)}
+.pf .marketTile .down{color:var(--cash-out)}

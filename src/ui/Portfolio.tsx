@@ -98,3 +98,14 @@ function HistoryLine({journal,id,month}:{journal:Journal;id:string;month:string}
     </svg>
   </div>
 }
+
+export function PortfolioTile({journal,day,open}:{journal:Journal;day:string;open:()=>void}){
+  const p=useMemo(()=>{try{return portfolio(journal,day.slice(0,7),day)}catch{return null}},[journal,day]);
+  if(!p)return <button className="link" onClick={open}>Проверить портфель →</button>;
+  return <button className="marketTile" onClick={open} aria-label="Открыть портфель">
+    <span>Инвестиции <span>↗</span></span>
+    <b>{rubles(p.value)}</b>
+    <span className={p.change<0?"down":"up"}>{signed(p.change)} за месяц</span>
+    {p.value>0&&<span className="mix">{p.rows.filter(r=>r.value).map((r,i)=><span key={r.key} style={{width:r.share*100+"%",background:["#0fb295","#5888ef","#dd962b","#ae77df"][i%4]}}/>)}</span>}
+  </button>
+}

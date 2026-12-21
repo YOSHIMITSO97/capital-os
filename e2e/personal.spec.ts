@@ -1033,7 +1033,8 @@ test("catalog adds a fractional holding and preserves it across navigation",asyn
   await click("Добавить в портфель");
   await expect(page.locator(".invest .hero strong")).toContainText("250");
   await click("Главная");await expect(page.locator(".plot strong")).toContainText("250");
-  await click("Рынки");await page.locator(".holding summary").click();
+  await expect(page.locator(".marketTile")).toContainText("250");
+  await click("Открыть портфель");await page.locator(".holding summary").click();
   await click("Открыть карточку · сегодня");
   await expect(page.locator(".desk")).toContainText("0,25 шт.");
   await page.getByLabel("Цена за единицу").fill("1200");

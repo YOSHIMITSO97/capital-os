@@ -1,6 +1,6 @@
 import { Home } from "./Home";
 import { Daily } from "./Daily";
-import { Portfolio } from "./Portfolio";
+import { Portfolio, PortfolioTile } from "./Portfolio";
 import { QuestFocus } from "./QuestPace";
 import "./SprintTheme.css";
 import { QuestBoard } from "./QuestBoard";
@@ -1416,6 +1416,7 @@ export function Finance({
         <button className="primary" onClick={()=>navigate("Счета")}>Создать первый счёт</button>
         {preview && <button className="link" onClick={preview}>Открыть пример</button>}
       </article>,
+    portfolio:assets.some(a=>a.type==="Инвестиции") && <PortfolioTile journal={j} day={asOf} open={()=>navigate("Рынки")}/>,
     daily:!!accounts.length && <Daily j={j} day={asOf}/>,
     payments:!!accounts.length && <Daily j={j} day={asOf} paymentsOnly/>,
     debt:debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />,
