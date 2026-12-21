@@ -1,3 +1,4 @@
+import { Portfolio } from "./Portfolio";
 import { QuestFocus } from "./QuestPace";
 import "./SprintTheme.css";
 import { QuestBoard } from "./QuestBoard";
@@ -43,8 +44,8 @@ import { today, dateLabel, monthAt } from "../core/time";
 type Props = {
   journal: Journal;
   section: string;
-  navigate: (s: string, movement?: "income" | "expense") => void;
-  quick?: "income" | "expense";
+  navigate: (s: string, movement?: "income" | "expense" | "buy" | "sell" | "value") => void;
+  quick?: "income" | "expense" | "buy" | "sell" | "value";
   hidden: boolean;
   save: (journal: Journal, done: () => void) => void;
 };
@@ -145,6 +146,7 @@ export function Finance({
   const [month, select] = useState(today().slice(0, 7));
   const [pending, resume] = useState(section === "Счета" ? quick : undefined);
   const [edit, change] = useState(quick ? "new" : "");
+  const [fromMarkets] = useState(quick==="buy" || quick==="sell" || quick==="value");
   const [type, choose] = useState<Movement>(quick ?? "expense");
   const [text, search] = useState("");
   const [account, filter] = useState("");
@@ -209,6 +211,7 @@ export function Finance({
   const { items, list, debts } = report;
   const accounts = list.filter((x) => x.kind === "account");
   const assets = list.filter((x) => x.kind === "asset");
+  const tradeAssets = fromMarkets && edit==="new" ? assets.filter(a=>a.type==="Инвестиции") : assets;
   const category = pages[section];
   const pos = items.get(edit);
   const op = j.ops.find((x) => x.id === edit);
@@ -353,7 +356,7 @@ export function Finance({
         <button
           type="button"
           aria-label="Следующий месяц"
-          disabled={section === "Аналитика" && month >= current.slice(0, 7)}
+          disabled={(section === "Аналитика" || section === "Рынки") && month >= current.slice(0, 7)}
           onClick={() => select(monthAt(month, 1))}
         >
           ›
@@ -361,7 +364,7 @@ export function Finance({
       </div>
     </div>
   );
-  if (section === "Рынки" || section === "Бизнес")
+  if (section === "Бизнес")
     return (
       <article>
         <h2>{section}</h2>
@@ -433,6 +436,7 @@ export function Finance({
         </p>
       </article>
     );
+  if (section === "Рынки") return <Portfolio journal={j} month={month} picker={filterMonth} navigate={navigate} />;
   if (section === "Прогноз") return <Plan journal={j} />;
   const suggestions = edit && (
     <datalist id="categories">
@@ -574,12 +578,12 @@ export function Finance({
               {cash(entryFields[type] + ", ₽", "amount", op?.amount)}
               <div key={type}>
                 {type === "value"
-                  ? options("Актив", "from", assets, op?.from)
+                  ? options("Актив", "from", tradeAssets, op?.from)
                   : type === "accrue"
                     ? options("Обязательство", "from", debts, op?.from)
                     : options("Счёт", "from", accounts, op?.from)}
                 {(type === "buy" || type === "sell") &&
-                  options("Актив", "to", assets, op?.to)}
+                  options("Актив", "to", tradeAssets, op?.to)}
                 {type === "sell" &&
                   cash(
                     "Оценка выбывающей части до продажи, ₽",

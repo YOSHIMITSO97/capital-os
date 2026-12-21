@@ -1,0 +1,71 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { portfolio } from "../core/portfolio";
+import type { Journal } from "../core/journal";
+import { rubles } from "../core/ledger";
+import { dateLabel } from "../core/time";
+import "./portfolio.css";
+
+const signed=(n:number)=>(n>0?"+":"")+rubles(n);
+const pct=(n:number)=>n.toLocaleString("ru-RU",{style:"percent",maximumFractionDigits:2});
+const roi=(n:number,b:number)=> b ? pct(n/b) : "Нет базы";
+export function Portfolio({journal,month,picker,navigate}:{
+  journal:Journal; month:string; picker:ReactNode;
+  navigate:(page:string,action?:"buy"|"sell"|"value")=>void;
+}) {
+  const [filter,set]=useState("Все");
+  const p=useMemo(()=>{try{return portfolio(journal,month)}catch{return null}},[journal,month]);
+  if(!p) return <article>{picker}<p role="alert">Не удалось рассчитать портфель. Проверьте период и суммы операций.</p></article>;
+  const account=journal.items.some(i=>i.kind==="account"&&!i.archived);
+  const active=p.rows.some(r=>!r.archived);
+  const visible=p.rows.filter(r=>filter==="Все" || (filter==="С остатком"?r.value>0:!r.value));
+  return <section className="invest" aria-label="Инвестиционный портфель">
+    {picker}
+    <article className="hero">
+      <small>Стоимость портфеля</small>
+      <strong>{rubles(p.value)}</strong>
+      <p>Результат за месяц · {signed(p.change)}</p>
+      <small>С начала учёта · {signed(p.result)}{p.basis>0 && " · "+roi(p.result,p.basis)}</small>
+    </article>
+    <article>
+      <h2>Инвестиции</h2>
+      {!p.rows.length && <p>Добавьте актив с типом «Инвестиции». Для новой покупки укажите нулевой остаток. Для уже купленного актива укажите оценку на дату начала учёта.</p>}
+      <div className="chips">
+        <button onClick={()=>navigate("Активы")}>Мои активы</button>
+        {active && !account && <button onClick={()=>navigate("Счета")}>Добавить счёт</button>}
+        {active && account && <>
+          <button onClick={()=>navigate("Операции","buy")}>Записать покупку</button>
+          <button onClick={()=>navigate("Операции","sell")}>Записать продажу</button>
+        </>}
+        {active && <button onClick={()=>navigate("Операции","value")}>Переоценить</button>}
+      </div>
+      <small>Ручной учёт в рублях. Покупки и продажи только записываются в журнал. Для переоценки укажите полную новую стоимость позиции.</small>
+    </article>
+    {!!p.rows.length && <>
+      <article>
+        <h2>Структура портфеля</h2>
+        <div className="chips">{["Все","С остатком","Без остатка"].map(t=>
+          <button key={t} aria-pressed={filter===t} onClick={()=>set(t)}>{t}</button>)}</div>
+        {!visible.length && <p>Нет позиций по этому фильтру.</p>}
+        {visible.map(r=><details key={r.key} className="holding">
+          <summary><b>{r.name}{r.archived && " · архив"}</b> · {pct(r.share)}
+            <div className="hold-bar"><span style={{width:(100*r.share)+"%"}} /></div>
+            {rubles(r.value)} · за месяц {signed(r.change)}
+          </summary>
+          <p>Последняя запись · {dateLabel(r.last)}</p>
+          <p>На старте · {rubles(r.opening)}<br/>Покупки · {rubles(r.purchases)}<br/>Продажи · {rubles(r.sales)}</p>
+          <b>С начала учёта · {signed(r.result)} · {roi(r.result,r.basis)}</b>
+        </details>)}
+      </article>
+      <article>
+        <h2>Результат за месяц</h2>
+        <p>На начало · {rubles(p.start)}<br/>Начальные остатки новых позиций · {rubles(p.added)}<br/>Покупки · {rubles(p.bought)}<br/>Продажи · {rubles(p.sold)}</p>
+        <b>Итого за месяц · {signed(p.change)}</b>
+        <details><summary>Как считаем результат</summary>
+          <p>Из конечной оценки вычитаем начальную, новые остатки и покупки. Прибавляем выручку от продаж. Учитываем только проведённые операции по выбранный месяц включительно, в текущем месяце — по сегодня.</p>
+          <p>С начала учёта вложено {rubles(p.basis)}, получено от продаж {rubles(p.sales)}. Простой ROI равен результату с начала учёта, делённому на начальные оценки и все покупки. Это совокупный показатель без пересчёта на год.</p>
+          <small>Котировки автоматически не обновляются. Дивиденды, отдельные комиссии и налоги за пределами сделок в расчёт не входят.</small>
+        </details>
+      </article>
+    </>}
+  </section>;
+}

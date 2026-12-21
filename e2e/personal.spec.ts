@@ -932,3 +932,29 @@ test("quest quick updates earn XP once and filters respect privacy", async ({pag
   await page.getByLabel("Скрыть суммы").click();
   await expect(panel).toHaveCount(0);
 });
+
+test("portfolio on a narrow phone supports revaluation and privacy",async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  await create(page);
+  const click=(name:string)=>button(page,name).click();
+  await click("Рынки");
+  await click("Мои активы");
+  await click("Добавить актив");
+  await page.getByLabel("Название").fill("Тестовый фонд");
+  await page.locator('form [name="opening"]').fill("100");
+  await click("Сохранить");
+  await expect(page.getByText("Тестовый фонд",{exact:true}).first()).toBeVisible();
+  await click("Рынки");
+  await click("Переоценить");
+  await expect(page.getByLabel("Вид операции")).toHaveValue("value");
+  await page.locator('form [name="amount"]').fill("125");
+  await click("Сохранить");
+  await expect(page.locator('form [name="amount"]')).toHaveCount(0);
+  await click("Рынки");
+  await expect(page.locator(".invest .hero")).toContainText("+25");
+  await expect(page.locator(".holding")).toContainText("Тестовый фонд");
+  await page.locator(".holding summary").click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".invest")).toHaveCount(0);
+});

@@ -1,0 +1,9 @@
+.pf .invest {display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere}
+.pf .invest article {margin:0}
+.pf .invest .holding {padding:14px 0; border-bottom:1px solid #8794b544}
+.pf .invest .holding summary {cursor:pointer;line-height:1.55}
+.pf .invest .hold-bar {height:7px; background:#8295bc35; border-radius:8px; overflow:hidden; margin:9px 0}
+.pf .invest .hold-bar span {display:block; height:100%; background:linear-gradient(90deg,#335be4,#19b8ca);border-radius:8px}
+.pf .invest .chips {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.pf .invest .chips button {min-height:44px;white-space:normal;max-width:100%}
+.pf .invest .chips [aria-pressed=true] {color:white;background:#2949bd}
