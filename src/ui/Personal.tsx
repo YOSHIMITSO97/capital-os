@@ -623,6 +623,14 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   if (!live && slot && !restore)
     return (
       <main className="pf narrow signIn">
+        {/* Static illustration only. Never copy user input into the app switcher. */}
+        <article className="loginRest" aria-hidden="true" inert>
+          <h1>CAPITAL OS</h1>
+          <div className="restLabel">Логин<div /></div>
+          <div className="restLabel">Пароль<div /></div>
+          <div className="primary">Войти</div>
+          <div className="link">Восстановить доступ</div>
+        </article>
         <article>
           <h1>CAPITAL OS</h1>
           <form method="post" onSubmit={submit}>
