@@ -47,3 +47,15 @@ it("blocks incomplete terms and carries final current payments", () => {
   }
   expect(debtFree(j, asOf, 0)).toMatchObject({state:"clear",gap:"2026-03-20"});
 });
+
+it("custom order changes only extra payments under the same budget",()=>{
+  const j=sample();
+  const x=debtFree(j,asOf,5000,["b","a"]);
+  if(x.state!=="ready") throw Error();
+  expect(x.method).toBe("custom");
+  expect(x.firstExtra?.extraPayments[0].key).toBe("b");
+  expect(x.result.schedule[0].paid).toBe(25000);
+  expect(x.result.total).toBe(140000+x.result.cost);
+  expect(x.alternatives).toHaveLength(2);
+  expect(()=>debtFree(j,asOf,5000,["b","b"])).toThrow();
+});

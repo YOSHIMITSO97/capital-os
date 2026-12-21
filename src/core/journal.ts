@@ -380,7 +380,7 @@ export function goalProgress(
 export function forecast(
   input: Balance[],
   extra: number,
-  order: "rate" | "small",
+  order: "rate" | "small" | readonly string[],
   start = today().slice(0, 7),
   once = 0,
   mode: "term" | "payment" | "original" | "once" = "term",
@@ -390,6 +390,7 @@ export function forecast(
   const debts = input
     .filter((x) => x.balance || x.accrued)
     .map((x) => ({ ...x }));
+  const rank = typeof order === "string" ? null : new Map(order.map((id,i)=>[id,i]));
   const opening = sum(debts.map((d) => safe(d.balance + d.accrued)));
   const closed: string[] = [];
   const now = today();
@@ -463,6 +464,7 @@ export function forecast(
     }
     cost = safe(cost + interest);
     active.sort((a, b) =>
+      rank ? (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size) :
       order === "rate" ? b.rate - a.rate : a.balance - b.balance,
     );
     if (mode === "once")
