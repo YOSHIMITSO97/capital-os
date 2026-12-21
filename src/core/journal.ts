@@ -135,7 +135,7 @@ function safe(n: number) {
 const amount = (n: number) => safe(n) >= 0;
 export const sum = (values: number[]) =>
   values.reduce((s, n) => safe(s + n), 0);
-export type Balance = Position & { balance: number; accrued: number };
+export type Balance = Position & { balance: number; accrued: number; scheduledDay?: number };
 export function project(
   j: Journal,
   month = today().slice(0, 7),
@@ -445,7 +445,7 @@ export function forecast(
         const date =
           month +
           "-" +
-          String(Math.min(maxDay, +first(d).slice(-2))).padStart(2, "0");
+          String(Math.min(maxDay, d.scheduledDay ?? +first(d).slice(-2))).padStart(2, "0");
         paidOn.push(date);
         payments.push({ date, amount: paid });
         if (!d.balance && !d.accrued) closed.push(date + " " + d.name);

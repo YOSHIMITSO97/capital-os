@@ -5,7 +5,8 @@ import { calendar, type CashEvent } from "./calendar";
 // Carry remaining payments for this month before simulating full months.
 export function debtFree(j: Journal, asOf: string, extra: number, custom?: readonly string[]) {
   const p = plan(j, 12, asOf, true);
-  if (p.missing || p.current?.unknown.length) return { state: "missing" } as const;
+  if (j.ops.some(o=>o.plan && !o.void && o.kind==="payment" && o.date.slice(0,7)>=p.first)) return {state:"manual"} as const;
+  if (p.undated || p.missing || p.current?.unknown.length) return { state: "missing" } as const;
   const currentGap = p.current?.timeline.entries.find(d => d.low < 0)?.date;
   if (!p.debts.some(d => d.balance || d.accrued))
     return { state: "clear", gap: currentGap } as const;

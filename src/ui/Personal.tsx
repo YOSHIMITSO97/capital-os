@@ -50,6 +50,7 @@ import { blank, migrate, project, type Journal } from "../core/journal";
 import { moscow } from "../core/time";
 import { Finance } from "./Finance";
 import "./personal.css";
+import "./Alpha.css";
 type Props = {
   online: boolean;
   paired: boolean;

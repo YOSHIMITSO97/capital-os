@@ -13,9 +13,15 @@ export function plan(
   const base = project(j, month, asOf);
   const current = carry ? reconcile(j, asOf) : undefined;
   const opening = current?.closing ?? base;
+  const lastDay = new Date(Date.parse(monthAt(first,1)+"-01")-86400000).getUTCDate();
+  const undated = opening.debts.some(d=>(d.balance || d.accrued) && !d.due);
+  const futurePayment = j.ops.some(o=>o.plan && !o.void && o.kind==="payment" &&
+    o.date.slice(0,7)>=first && o.date.slice(0,7)<=monthAt(month,horizon));
   const debts = opening.debts.map((d) => ({
     ...d,
-    due: d.due.slice(0, 7) > month ? d.due : first + "-01",
+    due: d.due.slice(0, 7) > month ? d.due : first + "-" +
+      String(Math.min(lastDay,Number(d.due.slice(-2)) || 1)).padStart(2,"0"),
+    scheduledDay: Number(d.due.slice(-2)) || 1,
   }));
   const schedule = forecast(
     debts,
@@ -79,6 +85,7 @@ export function plan(
     debts,
     first,
     rows,
+    undated, futurePayment,
     empty: !rows.some((r) => r.income || r.expenses),
     missing: debts.some((d) => (d.balance || d.accrued) && !d.payment),
   };
@@ -121,10 +128,15 @@ export function debtImpact(
   const months = baseline.rows.map((r) => {
     const loan = schedule.find((s) => s.month === r.m);
     const paid = loan?.paid ?? 0;
-    liquid = sum([liquid, r.income, -r.expenses, -paid]);
+    const daily = calendar(r.m, liquid, [
+      ...r.events.filter(e=>e.kind!=="loan"),
+      ...(loan?.payments ?? []).map(x=>({...x,kind:"loan" as const}))
+    ]);
+    liquid = daily.closing;
     wealth = sum([wealth, r.income, -r.expenses, -(loan?.interest ?? 0)]);
     return {
       month: r.m,
+      dayGap: daily.entries.find(e=>e.low<0),
       liquid,
       wealth,
       freed: sum([r.paid, -paid]),
@@ -133,6 +145,7 @@ export function debtImpact(
   });
   return {
     end: months[months.length - 1],
+    dayGap: baseline.current?.timeline.entries.find(e=>e.low<0) ?? months.find(m=>m.dayGap)?.dayGap,
     gap: months.find((r) => r.liquid < 0),
     months,
   };
@@ -240,10 +253,10 @@ export function compareDecisions(
       });
     }
   }
-  const incomplete = p.missing || !!p.current?.unknown.length;
+  const incomplete = p.futurePayment || p.undated || p.missing || !!p.current?.unknown.length;
   const eligible = options.filter(o=>!o.shortfall && !incomplete && before>=reserve);
   const best = Math.max(...eligible.map(o=>o.wealth));
-  return options.map(o=>({...o,before,reserve,incomplete,unallocated:cash-o.used,
+  return options.map(o=>({...o,before,reserve,incomplete,unallocated:cash-o.used,afterDecision:sum([start.liquid,-o.used]),
     alternative: !o.shortfall && eligible.length ? sum([best,-o.wealth]) : null,
   }));
 }

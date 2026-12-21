@@ -178,6 +178,7 @@ export function Plan({ journal }: { journal: Journal }) {
             ))}
         </article>
       )}
+      {result.futurePayment && <p role="alert">Прогноз учитывает договорный график. Ручные платежи будущих месяцев не включены. Рейтинг сценариев отключён.</p>}
       <BudgetHealth p={result} />
       <Stress p={result} />
       {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}
@@ -280,7 +281,7 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
           </small>
           <section aria-label="Сравнение с резервом">
             <h3>Сравнение с резервом</h3>
-            {results[0].incomplete ? <p>Уточните даты и суммы платежей. Рейтинг недоступен.</p> :
+            {results[0].incomplete ? <p>Проверьте сроки и ручные планы платежей. Рейтинг недоступен.</p> :
               results[0].before < results[0].reserve ?
                 <p>Ещё до решения остаток опускается до {rubles(results[0].before)}. Сначала восстановите резерв.</p> :
               results.some(r=>r.alternative===0) ?
@@ -298,10 +299,11 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
                   {rubles(r.gain)}
                 </b>
               </summary>
+              <p>Доступно сразу после решения · {rubles(r.afterDecision)}</p>
               <p>Минимум после решения · {rubles(r.minimum)}</p>
               {r.breach && <p>Резерв нарушен · {dateLabel(r.breach)}. Максимальная нехватка до резерва · {rubles(r.shortfall)}</p>}
               {r.alternative !== null && <p>Разница с лидером · {rubles(r.alternative)}</p>}
-              {r.unallocated>0 && <p>Из суммы останется на счёте · {rubles(r.unallocated)}</p>}
+              {r.unallocated>0 && <p>Не распределено из запрошенной суммы · {rubles(r.unallocated)}</p>}
               {i > 0 && (
                 <div className="row metric">
                   <span>Направлено</span>

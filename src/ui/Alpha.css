@@ -1,0 +1,247 @@
+/* Only the unlocked workspace. Theme surfaces come from SprintTheme.css. */
+.pf:not(.narrow) > fieldset {
+  --field-bg: #10192c;
+  --field-edge: #879fca66;
+  --quiet: #becbe1;
+  --action-bg: #2549b8;
+  --focus-ink: #a5eaff;
+  --round: 14px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+html[data-theme="light"] .pf:not(.narrow) > fieldset {
+  --field-bg: #f5f7fc;
+  --field-edge: #cbd4e4;
+  --quiet: #50607b;
+  --action-bg: #1d46b8;
+  --focus-ink: #1642b1;
+}
+
+/* Subpages and grouped settings. */
+#root .pf:not(.narrow) > fieldset > article:not([class]),
+#root .pf:not(.narrow) > fieldset > article:is(.narrow, .expense-insights),
+#root .pf .personal-menu article {
+  min-inline-size: 0;
+  margin-block: 12px;
+  padding: var(--panel-pad);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+  font-variant-numeric: tabular-nums;
+}
+.pf .personal-menu article h2,
+.pf:not(.narrow) > fieldset > article > h2:first-child {
+  margin: 0 0 10px;
+  font-size: clamp(18px, 4.6vw, 21px);
+  line-height: 1.32;
+}
+.pf .personal-menu article button.row.link {
+  gap: 12px;
+  padding-block: 8px;
+  color: inherit;
+  font-weight: 600;
+  min-height: 56px;
+}
+.pf .personal-menu .row.link > svg:first-child {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 7px;
+  background: var(--panel-muted);
+  color: var(--panel-blue);
+  border-radius: 11px;
+}
+.pf .personal-menu .row.link > svg:last-child {
+  color: var(--quiet);
+  flex: none;
+  width: 16px;
+}
+.pf:not(.narrow) > fieldset article .row > * { min-width: 0; max-width: 100%; }
+.pf:not(.narrow) > fieldset :is(form, label, details) { min-width: 0; }
+.pf:not(.narrow) > fieldset label {
+  line-height: 1.45;
+  font-weight: 600;
+  font-size: 14px;
+}
+.pf:not(.narrow) > fieldset label:has(> input[type="checkbox"]) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin-block: 6px;
+}
+.pf:not(.narrow) > fieldset input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 21px;
+  height: 21px;
+  accent-color: var(--action-bg);
+}
+.pf:not(.narrow) > fieldset :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) {
+  border-radius: var(--round);
+  border-color: var(--field-edge);
+  min-height: 48px;
+  padding: 11px 12px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--field-bg);
+  scroll-margin-block: 72px 140px;
+}
+.pf:not(.narrow) > fieldset input::placeholder { color: var(--quiet); opacity: 1; }
+.pf:not(.narrow) > fieldset :is(input, select, summary, button):focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+#root .pf:not(.narrow) > fieldset .primary {
+  min-height: 50px;
+  padding: 12px 14px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  background: linear-gradient(165deg, #275add, var(--action-bg));
+  box-shadow: inset 0 1px 0 #ffffff35, 0 4px 10px #0e358119;
+}
+.pf:not(.narrow) > fieldset .primary:active { filter: brightness(.9); }
+.pf:not(.narrow) > fieldset article > form[method="post"] {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.pf:not(.narrow) > fieldset article p[role="alert"] {
+  border-inline-start: 3px solid currentColor;
+  padding: 6px 12px;
+}
+
+/* Filters and transaction rows. */
+.pf:not(.narrow) > fieldset article .chips {
+  background: var(--field-bg);
+  border-radius: 16px;
+  padding: 4px;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.pf:not(.narrow) > fieldset article .chips button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 8px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.pf:not(.narrow) > fieldset article .chips button[aria-pressed="true"] {
+  color: white;
+  background: var(--action-bg);
+}
+.pf:not(.narrow) > fieldset article > .record[data-flow]:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.pf .record[data-flow] > .row { font-weight: 650; }
+.pf .record[data-flow] > .row b {
+  font-size: clamp(18px, 4.8vw, 21px);
+  margin-left: auto;
+  text-align: right;
+}
+.pf .record[data-flow] > .row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pf .record[data-flow] > .row span::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+.pf .record[data-flow="income"] > .row span::before { background: var(--cash-in); }
+.pf .record[data-flow="expense"] > .row span::before { background: var(--cash-out); }
+.pf .record[data-flow] + .row {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.pf .record[data-flow] + .row button {
+  font-size: 14px;
+  font-weight: 600;
+}
+.pf article .record[data-flow] + .row button:last-child { color: var(--cash-out); }
+
+/* Goals and projections. */
+.pf:not(.narrow) > fieldset article > progress {
+  display: block;
+  margin: 12px 0;
+  height: 10px;
+  accent-color: var(--panel-blue);
+}
+.pf:not(.narrow) > fieldset article > progress + small {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--quiet);
+}
+.pf:not(.narrow) > fieldset article summary {
+  font-weight: 650;
+  line-height: 1.45;
+}
+.pf:not(.narrow) > fieldset article summary::marker { color: var(--panel-blue); }
+.pf:not(.narrow) > fieldset article > details + details { border-top: 1px solid var(--line); }
+.pf:not(.narrow) > fieldset .metric > b { margin-inline-start: auto; text-align: end; }
+.pf:not(.narrow) > fieldset .metric > button.link {
+  width: auto;
+  padding-inline: 12px;
+  margin-inline-start: auto;
+  background: var(--panel-muted);
+  border-radius: var(--round);
+  text-align: center;
+}
+#root .pf:not(.narrow) > fieldset article > article:not(.narrow) {
+  margin-inline: 0;
+  border-radius: 16px;
+  padding: clamp(10px, 3vw, 16px);
+  background: var(--panel-muted);
+  box-shadow: none;
+}
+.pf:not(.narrow) > fieldset article h3 {
+  font-size: 16px;
+  letter-spacing: -.018em;
+  margin: 20px 0 10px;
+}
+.pf:not(.narrow) > fieldset details[open] > summary + p {
+  color: var(--quiet);
+  font-size: 14px;
+}
+.pf:not(.narrow) > fieldset details[open] > summary + p[role="alert"] {
+  color: var(--cash-out);
+}
+
+/* Month-over-month comparison, including 320 px layouts. */
+.pf .comparison {
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+  gap: 0;
+  font-size: clamp(12px, 3.3vw, 15px);
+}
+.pf .comparison > small {
+  background: var(--panel-muted);
+  color: var(--quiet);
+  padding: 10px 5px;
+  font-weight: 650;
+  font-size: inherit;
+}
+.pf .comparison > small:first-child { border-radius: 10px 0 0 10px; }
+.pf .comparison > small:nth-child(3) { border-radius: 0 10px 10px 0; }
+.pf .compare-row > * { padding: 12px 5px; line-height: 1.45; }
+.pf .compare-row > span:nth-child(2) { color: var(--quiet); }
+.pf .compare-row > b { color: var(--panel-blue); margin-top: 0; }
+@media (max-width: 360px) {
+  .pf .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pf .comparison > small:first-child,
+  .pf .compare-row > span:first-child { grid-column: 1 / -1; }
+  .pf .comparison > small:first-child { border-radius: 10px 10px 0 0; padding-bottom: 0; }
+  .pf .comparison > small:nth-child(2) { border-radius: 0 0 0 10px; text-align: start; }
+  .pf .comparison > small:nth-child(3) { border-radius: 0 0 10px 0; }
+  .pf .compare-row > span:first-child { padding-bottom: 3px; border-bottom: 0; font-weight: 650; }
+  .pf .compare-row > span:nth-child(2) { text-align: start; }
+  .pf .compare-row > :not(:first-child) { padding-top: 2px; font-size: 14px; }
+}

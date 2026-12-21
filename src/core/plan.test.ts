@@ -600,3 +600,22 @@ it("compares eligible alternatives on equal capital and excludes unknown debt te
   j.items.push({...debt,payment:0});
   expect(compareDecisions(plan(j,3,now,true),5000,10,0,0).every(o=>o.alternative===null)).toBe(true);
 });
+
+it("retains the contractual day after February and pays December once",()=>{
+  const j=blank(); j.items.push(account,{...debt,rate:0,opening:30000,due:"2026-12-31"});
+  const p=plan(j,3,now,true);
+  expect(p.opening.liquid).toBe(14000);
+  expect(p.rows.map(r=>r.events[0].date)).toEqual(["2027-01-31","2027-02-28","2027-03-31"]);
+});
+it("detects a shortfall before payday despite positive closing cash",()=>{
+  const j=blank(); j.items.push({...account,opening:0},{...debt,rate:0,due:"2027-01-10"});
+  j.ops.push({...defaults,kind:"income",from:"a",to:"",plan:true,date:"2027-01-20",id:"x",amount:10000});
+  const p=plan(j,1,now,true);
+  expect(p.rows[0].liquid).toBe(4000);
+  expect(debtImpact(p,forecast(p.debts,0,"rate",p.first,0,"original").schedule).dayGap).toMatchObject({date:"2027-01-10",low:-6000});
+});
+it("avoids ranking overlapping manual loan plans",()=>{
+  const j=blank(); j.items.push(account,{...debt,due:"2027-01-10"});
+  j.ops.push({...defaults,kind:"payment",from:"a",to:"d",plan:true,early:true,date:"2027-01-15",id:"x",amount:1000});
+  expect(compareDecisions(plan(j,3,now,true),1000,10,0,0).every(o=>o.alternative===null)).toBe(true);
+});
