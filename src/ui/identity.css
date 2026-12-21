@@ -430,3 +430,31 @@ body[style] {
   font-size: 14px;
   margin-top: 8px;
 }
+
+#root .loginRest { display:none }
+@supports selector(body:has(.signIn)) {
+  /* Keep the original root inert and the real form hidden during the probe. */
+  body:has(#root .signIn .loginRest) #privacy:not([hidden]) {
+    background:transparent;
+    place-content:end center;
+    padding-bottom:calc(18px + env(safe-area-inset-bottom));
+  }
+  body:has(#root .signIn .loginRest) #privacy :is(b,p) {display:none}
+  body:has(#root .signIn .loginRest) #privacy:not([hidden]) button {
+    background:#162549;color:white;padding:8px 18px;border-radius:16px;
+    animation:show-retry 0s 2s backwards;
+  }
+  #privacy:not([hidden]) ~ #root .signIn {position:relative}
+  #privacy:not([hidden]) ~ #root .signIn .loginRest {
+    display:block;position:absolute;inset-inline:0;visibility:visible;
+    pointer-events:none;user-select:none;
+  }
+  #root .loginRest .restLabel {font-size:14px;line-height:1.55;margin:14px 0}
+  #root .loginRest .restLabel div {
+    height:52px;margin-top:6px;border-radius:14px;
+    border:1px solid var(--line);background:var(--surface);
+  }
+  #root .loginRest :is(.primary,.link) {
+    display:flex;width:100%;min-height:50px;justify-content:center;align-items:center;
+  }
+}

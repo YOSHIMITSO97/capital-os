@@ -1042,3 +1042,24 @@ test("catalog adds a fractional holding and preserves it across navigation",asyn
   await expect(page.locator(".invest .hero strong")).toContainText("300");
   await expect(page.locator(".holding")).toHaveCount(1);
 });
+
+test("switching at sign-in keeps only a blank sign-in illustration",async({page})=>{
+  await create(page);
+  await page.reload();
+  const password=page.getByLabel("Пароль",{exact:true});
+  await password.fill("not-a-real-password");
+  await page.evaluate(()=>window.dispatchEvent(new Event("blur")));
+  await expect(page.locator("#privacy p")).toBeHidden();
+  await expect(page.locator(".loginRest")).toBeVisible();
+  await expect(page.locator(".loginRest")).not.toContainText("not-a-real-password");
+  await expect(page.locator('input[name="password"]')).toBeHidden();
+  await expect(page.locator("#root")).toHaveJSProperty("inert",true);
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(password).toBeVisible();
+  await expect(page.locator(".loginRest")).toBeHidden();
+  await password.fill(phrase);
+  await button(page,"Войти").click();
+  await expect(page.locator(".signIn")).toHaveCount(0);
+  await page.evaluate(()=>window.dispatchEvent(new Event("blur")));
+  await expect(page.locator("#privacy p")).toBeVisible();
+});
