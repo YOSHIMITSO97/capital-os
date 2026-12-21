@@ -1,0 +1,11 @@
+.pf .demoBar,.pf .dayBudget .dailyPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:12px}
+.pf .demoBar{padding:10px 12px;border:1px solid #718fee77;background:#6287f51c;border-radius:18px;margin-block:12px;font-size:14px}
+.pf .demoBar button,.pf .dayBudget summary,.pf .extraHome>summary{white-space:normal;min-height:44px;cursor:pointer;padding:10px 0}
+.pf .dayBudget .dailyPair b{display:block;font-size:clamp(16px,4.7vw,22px);font-variant-numeric:tabular-nums}
+.pf .dayBudget .dailyPair>div{border-inline-start:3px solid #459eac;padding-left:9px}
+.pf .dayBudget .dailyPair>div+div{border-color:#6184fa}
+.pf .dayBudget,.pf .demoBar,.pf.example header{overflow-wrap:anywhere;min-width:0}
+.pf .dayBudget h3{margin:8px 0;font-size:1rem}
+.pf .extraHome{padding:10px 14px;border:1px solid #8295bc44;border-radius:20px;margin-block:12px}
+.pf .extraHome>summary{font-weight:600}
+.pf.example fieldset{min-width:0}

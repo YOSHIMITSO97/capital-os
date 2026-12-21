@@ -38,7 +38,7 @@ export function Portfolio({journal,month,picker,navigate}:{
         </>}
         {active && <button onClick={()=>navigate("Операции","value")}>Переоценить</button>}
       </div>
-      <small>Ручной учёт в рублях. Покупки и продажи только записываются в журнал. Для переоценки укажите полную новую стоимость позиции.</small>
+      <details><summary>Как вести портфель</summary><small>Ручной учёт в рублях. Покупки и продажи только записываются в журнал. Для переоценки укажите полную новую стоимость позиции.</small></details>
     </article>
     {!!p.rows.length && <>
       <article>

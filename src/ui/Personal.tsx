@@ -1,3 +1,4 @@
+import { Example } from "./Example";
 import { connect, accountProof, registerAccount } from "../storage/trusted";
 import { forget } from "../storage/passkey";
 import { seconds, options, type Policy } from "../storage/idle";
@@ -539,12 +540,12 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     });
   }
   const [movementPreset, setQuick] = useState<
-    "income" | "expense" | "buy" | "sell" | "value" | undefined
+    "income" | "expense" | "buy" | "sell" | "value" | "transfer" | undefined
   >();
   useEffect(() => {
     if (movementPreset) setQuick(undefined);
   }, [movementPreset]);
-  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value") {
+  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer") {
     setParent(
       tabs.includes(page)
         ? "Главная"
@@ -614,6 +615,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       {notice && <p className="ok">{notice}</p>}
     </div>
   );
+  const [example,showExample]=useState(false);
+  useEffect(()=>{if(!live) showExample(false)},[live]);
   const [restore, setRestore] = useState(false);
   if (!live && (entering || (db && !db.legacy && document.body.dataset.accountOpening))) return <p role="status">Открываем журнал…</p>;
   if (!live && !db && !error) return null;
@@ -1034,6 +1037,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       {about}
     </>
   );
+  if(example && !conflict && !rejected) return <Example controls={controls} hidden={hidden} exit={()=>{showExample(false);navigate("Главная")}}/>;
   return (
     <div className="pf">
       {title}
@@ -1070,6 +1074,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             key={section + box!.change}
             {...{
               journal,
+              preview:()=>{showExample(true);window.scrollTo(0,0)},
               section,
               navigate,
               hidden,
