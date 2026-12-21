@@ -742,6 +742,7 @@ test("allocation protects reserve on mobile without writing", async ({
   await page.getByLabel("Без доходов все 12 месяцев").check();
   await page.getByText("Резерв при потере дохода").click();
   await expect(page.getByText(/Расходы не запланированы/)).toBeVisible();
+  await expect(page.getByText(/Полных месяцев без дохода по плану/)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );

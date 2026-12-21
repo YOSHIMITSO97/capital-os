@@ -619,3 +619,18 @@ it("avoids ranking overlapping manual loan plans",()=>{
   j.ops.push({...defaults,kind:"payment",from:"a",to:"d",plan:true,early:true,date:"2027-01-15",id:"x",amount:1000});
   expect(compareDecisions(plan(j,3,now,true),1000,10,0,0).every(o=>o.alternative===null)).toBe(true);
 });
+
+it("limits reserve coverage and the first cash gap to the selected months", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push({...bill, date:"2027-01-05"}, {...bill, id:"later", date:"2027-03-08", amount:18000});
+  expect(runway(j,1,now)).toMatchObject({selectedCoverage:1, required:5000, firstShortfall:undefined});
+  expect(runway(j,3,now)).toMatchObject({selectedCoverage:null, uncoveredMonths:["2027-02"], required:23000, firstShortfall:{date:"2027-03-08",low:-3000}});
+  expect(runway(j,12,now).uncoveredMonths).toHaveLength(10);
+});
+it("does not use a later expense to infer spending in the selected month", () => {
+  const j = blank();
+  j.items.push(account);
+  j.ops.push({...bill,date:"2027-02-01"});
+  expect(runway(j,1,now)).toMatchObject({selectedCoverage:null,noExpenses:true});
+});

@@ -1616,10 +1616,13 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
         </div>
         {safety.noExpenses && (
           <p role="alert">
-            Расходы не запланированы. Резерв может быть занижен.
+            Расходы не запланированы на выбранные полные месяцы. Резерв может быть занижен.
           </p>
         )}
-        <p>Нужно на выбранный срок · {rubles(safety.required)}</p>
+        {!safety.noExpenses && safety.uncoveredMonths.length > 0 && (
+          <p role="alert">Нет расходов в плане за {safety.uncoveredMonths.map(m => period(m)).join(", ")}. Проверьте сумму резерва.</p>
+        )}
+        <p>Нужно по внесённым данным · {rubles(safety.required)}</p>
         <p>До конца текущего месяца · {rubles(safety.remainder)}</p>
         <p>Следующие {months} мес. · {rubles(safety.required - safety.remainder)}</p>
         <details>
@@ -1632,13 +1635,10 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
         </details>
         <p>Доступно до распределения на цели · {rubles(safety.available)}</p>
         <p>Не хватает · {rubles(safety.missing)}</p>
-        {!safety.noExpenses && (
-          <p>
-            Полных месяцев без дохода ·{" "}
-            {safety.covered === 12 ? "не менее 12" : safety.covered}
-          </p>
+        {safety.selectedCoverage !== null && (
+          <p>Полных месяцев без дохода по плану · {safety.selectedCoverage} из {months}</p>
         )}
-        {safety.firstGap && <p>Первый дефицит · {period(safety.firstGap)}</p>}
+        {safety.firstShortfall && <p>Первый дефицит · {dateLabel(safety.firstShortfall.date)} · не хватает {rubles(-safety.firstShortfall.low)}</p>}
         {ids.length > 0 && (
           <button
             className="link"
