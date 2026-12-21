@@ -42,7 +42,7 @@ export function CapitalTrend({
 }) {
   const [range, set] = useState(2);
   const [cursor, pick] = useState<number | null>(null);
-  const { summary, points } = useMemo(() => {
+  const { points } = useMemo(() => {
     const first = j.items.reduce((v, p) => (p.date < v ? p.date : v), end);
     const cache = new Map<string, number>([[end, value]]);
     function at(date: string) {
@@ -52,7 +52,7 @@ export function CapitalTrend({
       return cache.get(date)!;
     }
     const starts = periods.map((_, i) => baseline(end, i));
-    const summary = starts.map((d) => difference(at(d), value));
+
     const start = starts[range] < first ? first : starts[range];
     const days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000);
     const steps = Math.min(12, days);
@@ -64,7 +64,7 @@ export function CapitalTrend({
         .slice(0, 10);
       return { date, n: at(date)! };
     });
-    return { summary, points };
+    return { points };
   }, [j, end, value, range]);
   const last = points.length - 1,
     index = cursor ?? last;
@@ -175,8 +175,6 @@ export function CapitalTrend({
             }}
           >
             {text}
-            <b>{summary[i].split(" · ")[0]}</b>
-            {summary[i].split(" · ")[1]}
           </button>
         ))}
       </div>

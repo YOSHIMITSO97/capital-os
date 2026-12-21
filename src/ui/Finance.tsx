@@ -1,3 +1,4 @@
+import { Home } from "./Home";
 import { Daily } from "./Daily";
 import { Portfolio } from "./Portfolio";
 import { QuestFocus } from "./QuestPace";
@@ -1383,10 +1384,10 @@ export function Finance({
       </>
     );
   }
-  return (
-    <>
-      <CapitalTrend key={current} j={j} end={current} value={report.wealth} />
-      <div className="shortcuts">
+  return <Home goals={j.goals.map(g=>({...g,...goalProgress(g,currentItems,asOf)}))}
+    edit={id=>start(id)} open={()=>navigate("Цели")} blocks={{
+    capital:<CapitalTrend key={current} j={j} end={current} value={report.wealth} />,
+    actions:<div className="shortcuts">
         {(["income", "expense"] as const).map((kind, i) => (
           <button
             key={kind}
@@ -1406,18 +1407,17 @@ export function Finance({
           <History />
           История
         </button>
-      </div>
-      {!accounts.length && <article>
+      </div>,
+    setup:!accounts.length && <article>
         <button className="primary" onClick={()=>navigate("Счета")}>Создать первый счёт</button>
         {preview && <button className="link" onClick={preview}>Открыть пример</button>}
-      </article>}
-      {!!accounts.length && <Daily j={j} day={asOf}/>}
-      {goals[0]}
-      {goals.length>1 && <button className="link" onClick={()=>navigate("Цели")}>Все цели · {goals.length}</button>}
-      {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
-      <CashCalendar j={j} asOf={asOf} />
-      <QuestFocus history={j.questRevisions} day={asOf} open={()=>navigate("Цели")} />
-      <details className="extraHome"><summary>Итоги месяца и структура капитала</summary>
+      </article>,
+    daily:!!accounts.length && <Daily j={j} day={asOf}/>,
+    payments:!!accounts.length && <Daily j={j} day={asOf} paymentsOnly/>,
+    debt:debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />,
+    calendar:<CashCalendar j={j} asOf={asOf} />,
+    quests:<QuestFocus history={j.questRevisions} day={asOf} open={()=>navigate("Цели")} />,
+    month:<details className="extraHome"><summary>Итоги месяца и структура капитала</summary>
       {filterMonth}
       <section className="monthOverview" aria-label="Итоги месяца">
           <div className="pair flow">
@@ -1497,15 +1497,14 @@ export function Finance({
           </article>
         </div>
       </div>
-      </details>
-      <button className="link" onClick={() => navigate("Аналитика")}>
+      </details>,
+    analysis:<button className="link" onClick={() => navigate("Аналитика")}>
         Подробная аналитика →
-      </button>
-      <button className="link" onClick={() => navigate("Прогноз")}>
+      </button>,
+    forecast:<button className="link" onClick={() => navigate("Прогноз")}>
         Прогноз капитала →
       </button>
-    </>
-  );
+  }}/>;
 }
 
 function GoalCheck({
