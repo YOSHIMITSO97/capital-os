@@ -1,3 +1,4 @@
+import { Daily } from "./Daily";
 import { Portfolio } from "./Portfolio";
 import { QuestFocus } from "./QuestPace";
 import "./SprintTheme.css";
@@ -25,7 +26,7 @@ import {
   Plus,
   Minus,
   History,
-  Target,
+  ArrowLeftRight,
 } from "lucide-react";
 import {
   sum,
@@ -42,10 +43,12 @@ import { decimal, parseMoney, rubles, kinds, type Kind } from "../core/ledger";
 import { today, dateLabel, monthAt } from "../core/time";
 
 type Props = {
+  example?:boolean;
+  preview?:()=>void;
   journal: Journal;
   section: string;
-  navigate: (s: string, movement?: "income" | "expense" | "buy" | "sell" | "value") => void;
-  quick?: "income" | "expense" | "buy" | "sell" | "value";
+  navigate: (s: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer") => void;
+  quick?: "income" | "expense" | "buy" | "sell" | "value" | "transfer";
   hidden: boolean;
   save: (journal: Journal, done: () => void) => void;
 };
@@ -137,6 +140,7 @@ function options(
 
 export function Finance({
   journal: j,
+  example,preview,
   quick,
   section,
   navigate,
@@ -406,7 +410,7 @@ export function Finance({
           ] as const);
     return (
       <div className="personal-menu">
-        {groups.map((group) => (
+        {groups.filter(group=>!example||group.title!=="Настройки").map((group) => (
           <article key={group.title}>
             <h2>{group.title}</h2>
             {group.rows.map(([name, Icon]) => (
@@ -422,6 +426,7 @@ export function Finance({
             ))}
           </article>
         ))}
+        {preview && section==="Ещё" && <button className="link" onClick={preview}>Открыть пример</button>}
       </div>
     );
   }
@@ -486,8 +491,8 @@ export function Finance({
         </div>
         {pending && (
           <p>
-            Сначала добавьте счёт. После сохранения откроется форма{" "}
-            {pending === "income" ? "дохода" : "расхода"}.
+            Сначала добавьте счёт. После сохранения откроется форма{" " }
+            {pending === "income" ? "дохода" : pending==="transfer"?"перевода":"расхода"}.
           </p>
         )}
         <form
@@ -620,7 +625,7 @@ export function Finance({
                 />
               </label>
               {suggestions}
-              {field("Комментарий", "note", op?.note)}
+              <details open={!!op?.note||undefined}><summary>Комментарий</summary>{field("Комментарий", "note", op?.note)}</details>
               <label>
                 <input type="checkbox" name="plan" defaultChecked={op?.plan} />{" "}
                 План без движения денег
@@ -631,7 +636,7 @@ export function Finance({
                   name="regular"
                   defaultChecked={op?.regular}
                 />{" "}
-                Ежемесячно (повторяются только планы доходов и расходов)
+                Повторять план ежемесячно
               </label>
             </>
           ) : editingGoal ? (
@@ -680,8 +685,10 @@ export function Finance({
         <p>
           {money(saved)} из {money(g.target)} · {pct(saved, g.target)}
         </p>
-        {metric("Осталось накопить", Math.max(0, g.target - saved))}
+        {section==="Главная" && first && <b>{money(pace)} в месяц</b>}
+        {section!=="Главная" && metric("Осталось накопить", Math.max(0, g.target - saved))}
         <progress max={g.target} value={Math.min(g.target, saved)} />
+        {section!=="Главная" && <>
         <small>
           {status} · до {dateLabel(g.due)}
           {first && (
@@ -707,6 +714,7 @@ export function Finance({
             {months > 120 && <small>Показаны первые 120 месяцев</small>}
           </details>
         )}
+        </>}
       </article>
     );
   });
@@ -1390,19 +1398,26 @@ export function Finance({
             {i ? "Расход" : "Доход"}
           </button>
         ))}
-        <button onClick={() => navigate("Цели")}>
-          <Target />
-          Мои цели
+        <button onClick={() => navigate(accounts.length>1?"Операции":"Счета",accounts.length?"transfer":undefined)}>
+          <ArrowLeftRight />
+          Перевод
         </button>
         <button onClick={() => navigate("Операции")}>
           <History />
           История
         </button>
       </div>
-      {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
+      {!accounts.length && <article>
+        <button className="primary" onClick={()=>navigate("Счета")}>Создать первый счёт</button>
+        {preview && <button className="link" onClick={preview}>Открыть пример</button>}
+      </article>}
+      {!!accounts.length && <Daily j={j} day={asOf}/>}
+      {goals[0]}
+      {goals.length>1 && <button className="link" onClick={()=>navigate("Цели")}>Все цели · {goals.length}</button>}
       {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
       <CashCalendar j={j} asOf={asOf} />
       <QuestFocus history={j.questRevisions} day={asOf} open={()=>navigate("Цели")} />
+      <details className="extraHome"><summary>Итоги месяца и структура капитала</summary>
       {filterMonth}
       <section className="monthOverview" aria-label="Итоги месяца">
           <div className="pair flow">
@@ -1426,7 +1441,7 @@ export function Finance({
           <span>Свободный денежный поток</span>
           <b>{money(report.free)}</b>
         </div>
-        <small>После расходов и погашения основного долга</small>
+        <details><summary>Как рассчитано</summary>Доходы за вычетом расходов и погашенного основного долга.</details>
       </section>
       <div className="cards">
         <div>
@@ -1480,14 +1495,9 @@ export function Finance({
             )}
             </details>
           </article>
-          {!j.items.length && (
-            <button className="primary" onClick={() => navigate("Счета")}>
-              Создать первый счёт
-            </button>
-          )}
-          {goals}
         </div>
       </div>
+      </details>
       <button className="link" onClick={() => navigate("Аналитика")}>
         Подробная аналитика →
       </button>

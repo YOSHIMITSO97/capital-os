@@ -429,6 +429,7 @@ test("warm return keeps period, search, draft and scroll behind a neutral cover"
   await resume();
   await expect(page.getByLabel("Поиск")).toHaveValue("Тест");
   await button(page, "Главная").click();
+  await page.locator(".extraHome > summary").click();
   await page.getByLabel("Предыдущий месяц").first().click();
   const month = page.getByLabel("Вернуться к текущему месяцу").first();
   const before = await month.innerText();
@@ -957,4 +958,31 @@ test("portfolio on a narrow phone supports revaluation and privacy",async({page}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator(".invest")).toHaveCount(0);
+});
+
+test("sample edits never reach the personal vault",async({page})=>{
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  const click=(name:string)=>button(page,name).click();
+  const before=await inspect(page);
+  await click("Открыть пример");
+  await expect(page.locator(".dayBudget")).toContainText("До зарплаты");
+  await expect(page.locator(".dayBudget .dailyPair")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  const start=await page.locator(".plot strong").innerText();
+  await click("Расход");
+  await page.getByLabel("Списание").fill("123");
+  await click("Сохранить");
+  await expect(page.locator("form")).toHaveCount(0);
+  await click("Главная");
+  await expect(page.locator(".plot strong")).not.toHaveText(start);
+  await click("Перевод");
+  await expect(page.getByLabel("Вид операции")).toHaveValue("transfer");
+  await click("Ещё");
+  await expect(button(page,"Копии")).toHaveCount(0);
+  await click("Выйти из примера");
+  await expect(page.locator(".dayBudget")).toHaveCount(0);
+  expect(await inspect(page)).toEqual(before);
+  await click("Открыть пример");
+  await expect(page.locator(".plot strong")).toHaveText(start);
 });

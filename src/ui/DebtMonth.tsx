@@ -18,6 +18,8 @@ export function DebtMonth({j, asOf, home, navigate}: {
   const {loans, pending, unknown, remaining, dueNow, shortfall, firstGap} = data;
   const next = pending[0];
   if (home && !next && !unknown.length) return null;
+  if(home && next && !shortfall && !unknown.length && !next.overdue && j.items.some(i=>i.kind==="account"))
+    return <button className="link" onClick={()=>navigate("Долги")}>Долги до конца месяца · {rubles(remaining)} →</button>;
   return (
     <article className="debtMonth" aria-label="Платежи текущего месяца">
       <h2>Платежи до конца месяца</h2>
