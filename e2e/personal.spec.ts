@@ -1011,7 +1011,7 @@ test("home layout survives navigation and isolates trial goals",async({page})=>{
   await click("Выйти из примера");
   await expect(page.locator(".homeBlock").first()).toHaveAttribute("data-block","capital");
   await click("Настроить главную");
-  await page.getByLabel("Капитал и график").uncheck();
+  await page.getByRole("checkbox",{name:"Капитал и график",exact:true}).uncheck();
   await click("Готово");await click("Ещё");await click("Главная");
   await expect(page.locator(".capitalTrend")).toHaveCount(0);
   await click("Настроить главную");await click("Вернуть стандартный вид");await click("Готово");
