@@ -1,3 +1,4 @@
+import {units,formatUnits,instruments} from "./instruments";
 import type { Reward } from "./questRewards";
 import type { Revision } from "./quests";
 import { summarize, type Book, type Item, movements } from "./ledger";
@@ -26,6 +27,8 @@ export const classes = {
   debt: ["Кредит", "Кредитная карта", "Рассрочка", "Ипотека", "Прочий долг"],
 };
 export type Position = Item & {
+  instrument?:string;
+  quantity?:string;
   type: string;
   date: string;
   archived: boolean;
@@ -46,6 +49,7 @@ export type Operation = {
   fee: number;
   fine: number;
   bookValue?: number;
+  quantity?:string;
   category: string;
   note: string;
   plan: boolean;
@@ -151,8 +155,14 @@ export function project(
     ids.add(value);
   }
   const items = new Map<string, Balance>();
+  const catalogIds=new Set<string>();
   for (const p of j.items) {
     unique(p.key);
+    if(p.instrument!==undefined){
+      assert(p.kind==="asset" && p.type==="Инвестиции" && instruments.has(p.instrument) && !catalogIds.has(p.instrument),"Позиция уже существует или недоступна");
+      catalogIds.add(p.instrument);
+      assert(units(p.instrument,p.quantity??"")>0n || p.opening===0,"Проверьте начальное количество");
+    }else assert(p.quantity===undefined);
     assert(
       Object.hasOwn(classes, p.kind) &&
         classes[p.kind].includes(p.type) &&
@@ -238,7 +248,7 @@ export function project(
     );
     if (kind === "sell")
       assert(
-        op.bookValue !== undefined && amount(op.bookValue) && op.bookValue > 0,
+        op.bookValue !== undefined && amount(op.bookValue) && (op.bookValue > 0 || !!b?.instrument),
         "Укажите стоимость выбывающей части до продажи",
       );
     else assert(op.bookValue === undefined);
@@ -266,6 +276,7 @@ export function project(
     }
     if (date > cutoff) continue;
     if (kind === "value") {
+      if(a.instrument)assert(units(a.instrument,a.quantity!)>0n||!total,"Нет единиц для оценки");
       a.balance = total;
       continue;
     }
@@ -284,6 +295,14 @@ export function project(
     if (kind === "buy" || kind === "sell") {
       b!.balance = safe(b!.balance + (kind === "buy" ? total : -op.bookValue!));
       assert(b!.balance >= 0, "Списание превышает оценку актива");
+      if(b!.instrument){
+        const id=b!.instrument, n=units(id,op.quantity??"");
+        assert(n>0n,"Укажите количество");
+        const left=units(id,b!.quantity!)+(kind==="buy"?n:-n);
+        assert(left>=0n,"Недостаточно единиц для продажи");
+        assert(left!==0n||b!.balance===0,"При полной продаже спишите всю оценку");
+        b!.quantity=formatUnits(left);
+      }
       if (date.startsWith(month))
         investments = safe(investments + sign * total);
     }

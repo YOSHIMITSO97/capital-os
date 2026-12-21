@@ -1017,3 +1017,28 @@ test("home layout survives navigation and isolates trial goals",async({page})=>{
   await click("Настроить главную");await click("Вернуть стандартный вид");await click("Готово");
   await expect(page.locator(".capitalTrend")).toBeVisible();
 });
+
+test("catalog adds a fractional holding and preserves it across navigation",async({page})=>{
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  const click=(n:string)=>button(page,n).click();
+  await click("Рынки"); await click("Каталог");
+  await click("CS2");await page.getByLabel("Найти актив").fill("AK-47 Redline");
+  await expect(page.locator(".assetPick")).toHaveCount(3);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await click("Крипто"); await page.getByLabel("Найти актив").fill("BTC");
+  await page.locator(".assetPick").click();
+  await page.getByLabel("Количество",{exact:true}).fill("0,25");
+  await page.getByLabel("Цена за единицу").fill("1000");
+  await click("Добавить в портфель");
+  await expect(page.locator(".invest .hero strong")).toContainText("250");
+  await click("Главная");await expect(page.locator(".plot strong")).toContainText("250");
+  await expect(page.locator(".marketTile")).toContainText("250");
+  await click("Открыть портфель");await page.locator(".holding summary").click();
+  await click("Открыть карточку · сегодня");
+  await expect(page.locator(".desk")).toContainText("0,25 шт.");
+  await page.getByLabel("Цена за единицу").fill("1200");
+  await click("Записать в журнал");
+  await expect(page.locator(".invest .hero strong")).toContainText("300");
+  await expect(page.locator(".holding")).toHaveCount(1);
+});

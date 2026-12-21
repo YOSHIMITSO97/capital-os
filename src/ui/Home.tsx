@@ -6,7 +6,7 @@ import "./home.css";
 
 const titles={
   capital:"Капитал и график",actions:"Быстрые действия",setup:"Добавление счёта",
-  daily:"До зарплаты",payments:"Ближайшие платежи",goals:"Мои цели",debt:"Долги",
+  daily:"До зарплаты",payments:"Ближайшие платежи",portfolio:"Инвестиции",goals:"Мои цели",debt:"Долги",
   calendar:"Календарь",quests:"Квесты",month:"Итоги месяца",analysis:"Аналитика",forecast:"Прогноз"
 };
 type Key=keyof typeof titles;
