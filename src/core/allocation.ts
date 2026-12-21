@@ -150,6 +150,9 @@ export function runway(j: Journal, months: number, asOf = today()) {
     cost: sum([p.base.liquid, -r.closing]),
     left: r.closing,
   }));
+  const selected = future.slice(0, months);
+  const uncoveredMonths = selected.filter(t => !t.entries.some(d => d.expense > 0)).map(t => t.m);
+  const firstShortfall = [current, ...selected].flatMap(t => t.entries).find(d => d.low < 0);
   const gap = rows.findIndex((r) => r.left < 0);
   return {
     rows,
@@ -165,6 +168,9 @@ export function runway(j: Journal, months: number, asOf = today()) {
     missing: Math.max(0, -rows[months - 1].left),
     covered: gap < 0 ? 12 : gap,
     firstGap: current.minimum < 0 ? current.m : rows[gap]?.month,
-    noExpenses: !p.rows.some((r) => r.expenses),
+    uncoveredMonths,
+    firstShortfall,
+    selectedCoverage: uncoveredMonths.length ? null : Math.min(months, gap < 0 ? 12 : gap),
+    noExpenses: uncoveredMonths.length === months,
   };
 }

@@ -539,12 +539,12 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     });
   }
   const [movementPreset, setQuick] = useState<
-    "income" | "expense" | undefined
+    "income" | "expense" | "buy" | "sell" | "value" | undefined
   >();
   useEffect(() => {
     if (movementPreset) setQuick(undefined);
   }, [movementPreset]);
-  function navigate(page: string, movement?: "income" | "expense") {
+  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value") {
     setParent(
       tabs.includes(page)
         ? "Главная"
