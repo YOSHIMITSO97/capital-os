@@ -14,6 +14,7 @@ export function Daily({j,day}:{j:Journal;day:string}){
       {p.left<0?<p role="alert">Не хватает {rubles(-p.left)}</p>:<div className="dailyPair"><div><small>После платежей</small><b>{rubles(p.left)}</b></div><div><small>В день по плану</small><b>{rubles(p.daily)}</b></div></div>}
       {!p.reserved && <small>До этой даты платежи не запланированы.</small>}
     </>}
+    {date && (date<=day || date>p.end) && <p role="alert">Выберите дату после сегодняшней до {dateLabel(p.end)} включительно.</p>}
     {p.uncertain && <p role="alert">Уточните график долгов для расчёта.</p>}
     <details key={p.until?"set":"empty"}>
       <summary>{p.until?"Как рассчитано · изменить дату":"Выбрать дату зарплаты"}</summary>

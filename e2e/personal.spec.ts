@@ -429,6 +429,7 @@ test("warm return keeps period, search, draft and scroll behind a neutral cover"
   await resume();
   await expect(page.getByLabel("Поиск")).toHaveValue("Тест");
   await button(page, "Главная").click();
+  await page.locator(".extraHome > summary").click();
   await page.getByLabel("Предыдущий месяц").first().click();
   const month = page.getByLabel("Вернуться к текущему месяцу").first();
   const before = await month.innerText();

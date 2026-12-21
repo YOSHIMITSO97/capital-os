@@ -491,8 +491,8 @@ export function Finance({
         </div>
         {pending && (
           <p>
-            Сначала добавьте счёт. После сохранения откроется форма{" "}
-            {pending === "income" ? "дохода" : "расхода"}.
+            Сначала добавьте счёт. После сохранения откроется форма{" " }
+            {pending === "income" ? "дохода" : pending==="transfer"?"перевода":"расхода"}.
           </p>
         )}
         <form
@@ -1398,7 +1398,7 @@ export function Finance({
             {i ? "Расход" : "Доход"}
           </button>
         ))}
-        <button onClick={() => navigate(accounts.length>1?"Операции":"Счета",accounts.length>1?"transfer":undefined)}>
+        <button onClick={() => navigate(accounts.length>1?"Операции":"Счета",accounts.length?"transfer":undefined)}>
           <ArrowLeftRight />
           Перевод
         </button>
