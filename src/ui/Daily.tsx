@@ -4,10 +4,11 @@ import type { Journal } from "../core/journal";
 import { rubles } from "../core/ledger";
 import { dateLabel } from "../core/time";
 
-export function Daily({j,day}:{j:Journal;day:string}){
+export function Daily({j,day,paymentsOnly=false}:{j:Journal;day:string;paymentsOnly?:boolean}){
   const [date,set]=useState("");
   const p=useMemo(()=>{try{return payday(j,day,date)}catch{return null}},[j,day,date]);
-  if(!p) return <p role="alert">Проверьте суммы в плане платежей.</p>;
+  if(!p) return paymentsOnly?null:<p role="alert">Проверьте суммы в плане платежей.</p>;
+  if(paymentsOnly) return p.payments.length?<article className="payList">{!!p.payments.length && <><h3>Ближайшие платежи</h3>{p.payments.map((r,i)=><div className="row metric" key={i}><span>{r.name}<br/><small>{dateLabel(r.date)}{r.date<day?" · проверьте оплату":""}</small></span><b>{rubles(r.amount)}</b></div>)}</>}</article>:null;
   return <article className="dayBudget">
     <h2>До зарплаты{p.until && " · "+dateLabel(p.until)}</h2>
     {p.daily!==null && <>
@@ -23,6 +24,5 @@ export function Daily({j,day}:{j:Journal;day:string}){
       {p.until && <p>Доступно {rubles(p.available)} · платежи {rubles(p.reserved)}</p>}
       <small>Учитываем доступные деньги и внесённые расходы и долги по день выплаты включительно. Остаток делим на дни до выплаты, начиная с сегодняшнего. Будущие доходы не прибавляем. Дату берём из планов «Зарплата» или «Аванс». Ручная дата действует до ухода с экрана.</small>
     </details>
-    {!!p.payments.length && <><h3>Ближайшие платежи</h3>{p.payments.map((r,i)=><div className="row metric" key={i}><span>{r.name}<br/><small>{dateLabel(r.date)}{r.date<day?" · проверьте оплату":""}</small></span><b>{rubles(r.amount)}</b></div>)}</>}
   </article>
 }

@@ -1,0 +1,37 @@
+.pf .homeView{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pf .homeBlock:empty{display:none}
+.pf .homeTools{display:flex;justify-content:flex-end}
+#root .pf .homeTools button{display:inline-flex;align-items:center;gap:7px;min-height:44px;background:transparent;color:var(--panel-blue);font-size:14px;font-weight:600;padding:6px}
+#root .pf .homeView :is(.homeBlock>article,.homePrefs,.extraHome,.cashCalendar){margin:0;padding:var(--panel-pad);border-radius:22px;background:var(--panel);box-shadow:var(--panel-shadow);border:1px solid var(--panel-border);min-width:0}
+#root .pf .homeView .capitalTrend{padding:0;background:linear-gradient(145deg,#102649,#103893 58%,#1755b9);border-radius:25px;overflow:hidden;color:white;box-shadow:0 10px 24px #102e751c}
+#root .pf .homeView .plot{padding:18px 18px 6px;background:none;color:white;text-align:left;border:0;box-shadow:none}
+#root .pf .homeView .plot strong{font-size:clamp(24px,6.8vw,36px);line-height:1.26;letter-spacing:-.04em;margin-block:6px}
+#root .pf .homeView .plot small{color:#d8eaff}
+#root .pf .homeView .plot svg{max-height:136px}
+#root .pf .homeView .windows{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:#081e563d;border-radius:16px;padding:3px;margin:6px 12px 14px}
+#root .pf .homeView .windows button{display:block;min-width:0;min-height:44px;padding:3px 1px;color:#e3edff;border:0;border-radius:13px;background:none;font-size:13px;font-weight:600;white-space:normal}
+#root .pf .homeView .windows button[aria-pressed=true]{background:white;color:#163d93}
+#root .pf .homeView .shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:0;padding:4px 0}
+#root .pf .homeView .shortcuts button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:clamp(12px,3.2vw,15px);font-weight:600;padding:2px 0;background:none;color:inherit;min-width:0}
+#root .pf .homeView .shortcuts svg{width:48px;height:48px;padding:12px;border-radius:17px;background:var(--panel);color:var(--panel-blue);box-shadow:var(--panel-shadow);margin:0}
+#root .pf .homeView .shortcuts button:first-child svg{background:var(--cash-in-bg);color:var(--cash-in)}
+#root .pf .homeView .shortcuts button:nth-child(2) svg{background:var(--cash-out-bg);color:var(--cash-out)}
+.pf .homeView :is(h2,h3){font-size:19px;letter-spacing:-.025em;line-height:1.25;margin:0 0 12px}
+.pf .homeHeading,.pf .goalData,.pf .prefLine{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pf .homeHeading h2{margin:0}
+#root .pf .homeView :is(.homeHeading,.prefLine) button{padding:0;display:grid;place-items:center;flex:none;width:44px;height:44px;background:var(--panel-muted);color:var(--panel-blue);border-radius:15px}
+#root .pf .homeView .homeHeading .goalName{flex:1;min-width:0;height:auto;min-height:44px;display:block;text-align:left;background:none;color:inherit;font-weight:650;font-size:17px;white-space:normal}
+.pf .goalLine{margin-top:12px;border-top:1px solid var(--panel-border);padding-top:12px}
+.pf .goalLine[data-pin=true] .goalRail span{background:#12998d}
+.pf .goalRail{height:7px;border-radius:10px;background:var(--panel-muted);overflow:hidden;margin:9px 0}
+.pf .goalRail span{display:block;height:100%;border-radius:inherit;background:#5276f5}
+.pf .goalData{font-size:15px;flex-wrap:wrap;margin-top:6px}
+#root .pf .goalData small{font-size:13px;color:var(--quiet)}
+.pf .prefLine{padding:8px 0;border-bottom:1px solid var(--panel-border)}
+#root .pf .prefLine label{display:flex;align-items:center;gap:9px;margin:0;flex:1;min-width:0;font-size:15px;min-height:44px}
+#root .pf .prefLine input{appearance:auto;flex:none;width:21px;height:21px;min-height:0;margin:0;accent-color:#3154c5}
+.pf .homeView .prefLine button:disabled{opacity:.35}
+.pf .homeView .dayBudget .dailyPair>div{background:var(--panel-muted);padding:12px 9px;border:0;border-radius:15px}
+.pf .homeView .dayBudget .dailyPair>div+div{background:var(--cash-in-bg);color:var(--cash-in)}
+.pf .homeView .dailyPair b{margin-top:6px}
+.pf .homeView .payList .metric:last-child{border-bottom:0}

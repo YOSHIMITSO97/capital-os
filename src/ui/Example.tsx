@@ -1,3 +1,4 @@
+import { PreviewLayout } from "./Home";
 import { useState, type ReactNode, type ComponentProps } from "react";
 import { Finance } from "./Finance";
 import { sample } from "../core/sample";
@@ -13,7 +14,7 @@ export function Example({exit,controls,hidden}:{exit:()=>void;controls:ReactNode
   const navigate:ComponentProps<typeof Finance>["navigate"]=(page,quick)=>{
     warn(""); set(r=>({page,quick,id:r.id+1})); window.scrollTo(0,0);
   };
-  return <div className="pf example">
+  return <PreviewLayout><div className="pf example">
     <header className="row"><b>Пример · {route.page}</b><div className="tools">{controls}</div></header>
     <div className="demoBar"><span>Пробные изменения сбросятся при выходе</span><button onClick={exit}>Выйти из примера</button></div>
     {error&&<p role="alert">{error}</p>}
@@ -28,5 +29,5 @@ export function Example({exit,controls,hidden}:{exit:()=>void;controls:ReactNode
       const Icon=[LayoutDashboard,WalletCards,Target,ChartCandlestick,Menu][i];
       return <button key={name} aria-current={route.page===name?"page":undefined} onClick={()=>navigate(name)}><Icon size={20}/>{name}</button>;
     })}</nav>
-  </div>;
+  </div></PreviewLayout>;
 }

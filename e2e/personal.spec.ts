@@ -986,3 +986,34 @@ test("sample edits never reach the personal vault",async({page})=>{
   await click("Открыть пример");
   await expect(page.locator(".plot strong")).toHaveText(start);
 });
+
+test("home layout survives navigation and isolates trial goals",async({page})=>{
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  const click=(n:string)=>button(page,n).click();
+  await click("Открыть пример");
+  const rows=page.locator(".goalLine");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText("Обучение");
+  await click("Закрепить Отпуск");
+  await expect(rows.first()).toContainText("Закреплена");
+  await expect(rows.first()).toContainText("Отпуск");
+  await click("Настроить главную");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.getByLabel("До зарплаты",{exact:true}).uncheck();
+  await click("Выше · Быстрые действия");
+  await click("Готово");
+  await expect(page.locator(".homeBlock").first()).toHaveAttribute("data-block","actions");
+  await expect(page.locator(".dayBudget")).toHaveCount(0);
+  await expect(page.locator(".payList")).toBeVisible();
+  await click("Цели");await click("Главная");
+  await expect(rows.first()).toContainText("Отпуск");
+  await click("Выйти из примера");
+  await expect(page.locator(".homeBlock").first()).toHaveAttribute("data-block","capital");
+  await click("Настроить главную");
+  await page.getByLabel("Капитал и график").uncheck();
+  await click("Готово");await click("Ещё");await click("Главная");
+  await expect(page.locator(".capitalTrend")).toHaveCount(0);
+  await click("Настроить главную");await click("Вернуть стандартный вид");await click("Готово");
+  await expect(page.locator(".capitalTrend")).toBeVisible();
+});
