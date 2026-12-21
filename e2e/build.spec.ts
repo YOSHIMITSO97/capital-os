@@ -22,7 +22,7 @@ test("installed build identity is available offline on a narrow screen", async (
   const about = page.getByRole("article", { name: "О приложении" });
   await expect(about).toBeVisible();
   await expect(about.locator("code")).toHaveText(sha.slice(0, 7));
-  await expect(about).toContainText(version + " candidate");
+  await expect(about).toContainText(version + " · закрытая альфа");
   const time = about.locator("time");
   const iso = await time.getAttribute("datetime");
   expect(new Date(iso!).toISOString()).toBe(iso);

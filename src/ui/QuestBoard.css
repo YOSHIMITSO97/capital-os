@@ -1,0 +1,14 @@
+.pf .questBoard { overflow-wrap: anywhere; }
+.pf .questBoard .row { flex-wrap: wrap; gap: 6px; }
+.pf .questBoard .record { margin-top: 16px; }
+.pf .questBoard progress { width: 100%; accent-color: var(--accent); margin: 10px 0; }
+.pf .questBoard .link { display: block; }
+.pf .questBoard fieldset { min-inline-size: 0; }
+
+.pf .questBoard .record { padding: 14px; border: 1px solid var(--line); border-radius: 18px; }
+.pf .questBoard .record[data-status="done"] progress { accent-color: #15937c; }
+.pf .questBoard .record[data-status="late"] progress { accent-color: #d97732; }
+.pf .questBoard .record > .link { display: inline-flex; align-items: center; margin-right: 14px; }
+.pf .questBoard .earned { display:block; font-weight: 700; }
+.pf .questScore { margin-top: 16px; border-radius: 18px; padding: 16px; background: color-mix(in srgb,var(--accent) 10%,transparent); }
+.pf .questBoard .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:12px; }

@@ -49,6 +49,20 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   test.setTimeout(80000);
   await page.setViewportSize({ width: 320, height: 780 });
   const code = await create(page);
+  await button(page, "Цели").click();
+  await button(page, "Добавить квест").click();
+  await page.getByLabel("Название квеста").fill("SyntheticQuest");
+  await page.locator('.questBoard [name="target"]').fill("12");
+  await page.locator('.questBoard [name="deadline"]').fill("2090-12-31");
+  await button(page, "Сохранить квест").click();
+  await button(page, "Изменить квест").click();
+  await page.locator('.questBoard [name="actual"]').fill("6");
+  await button(page, "Сохранить квест").click();
+  await expect(page.locator(".questBoard")).toContainText("50%");
+  await expect(page.locator(".questBoard")).toContainText("История · 2");
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".questBoard")).toHaveCount(0);
+  await page.getByLabel("Показать суммы").click();
   await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await button(page, "Счета").click();
   await button(page, "Добавить счёт").click();
@@ -72,7 +86,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
     320,
   );
   const storage = await inspect(page);
-  for (const secret of [phrase, code, "SyntheticAlpha"])
+  for (const secret of [phrase, code, "SyntheticAlpha", "SyntheticQuest"])
     expect(storage.includes(secret)).toBeFalsy();
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator("body")).not.toContainText("₽");
@@ -96,6 +110,9 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await page.getByLabel("Пароль", { exact: true }).fill(phrase);
   await button(page, "Войти").click();
   await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
+  await button(page, "Цели").click();
+  await expect(page.locator(".questBoard")).toContainText("SyntheticQuest");
+  await button(page, "Главная").click();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(page.locator("strong")).toBeHidden();
   await context.setOffline(false);
@@ -110,6 +127,9 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await button(clean, "Проверить копию").click();
   await clean.getByLabel("Показать суммы").click();
   await expect(clean.locator("strong")).toHaveText("1 099,99 ₽");
+  await button(clean, "Цели").click();
+  await expect(clean.locator(".questBoard")).toContainText("SyntheticQuest");
+  await expect(clean.locator(".questBoard")).toContainText("50%");
   await next.close();
 });
 test("PR4 atomic upgrade converts both generations and blocks downgrade", async ({
@@ -509,6 +529,8 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await page.getByLabel("Списание").fill("20,05");
   await click("Сохранить");
   await expect(page.locator("form")).toHaveCount(0);
+  await click("Главная");
+  await expect(page.locator(".monthOverview .metric b")).toHaveText(/[-−]20,05\s*₽/);
   const total = page.locator(".finance-summary b");
   await page.getByRole("button", { name: "Финансы", exact: true }).click();
   await click("Счета");
@@ -522,6 +544,7 @@ test("financial summaries reconcile with first expense and respect privacy", asy
   await click("Ещё");
   await click("Аналитика");
   await expect(total).toContainText("20,05 ₽");
+  await expect(page.locator(".expense-insights .record b")).toHaveText("20,05 ₽");
   await expect(
     page.locator(".compare-row").filter({ hasText: "Расходы" }).locator("b"),
   ).toHaveText("20,05 ₽");
@@ -567,6 +590,9 @@ test("forecast compares monthly changes without writing journal and clears on hi
   await page.getByLabel("Накопления, % годовых").fill("12");
   await page.getByLabel("Инвестиции, % годовых").fill("-10");
   const sim = page.locator("article").filter({ hasText: "Симулятор решений" });
+  await expect(page.getByRole("heading",{name:"Устойчивость бюджета"})).toBeVisible();
+  await page.getByLabel("Минимум на счёте, ₽").fill("250");
+  await expect(sim).toContainText("Ещё до решения");
   await sim.locator("summary").filter({ hasText: "Покупка" }).click();
   await expect(sim).toContainText("-1 059,85 ₽");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -871,4 +897,37 @@ test("home debt summary leads to calendar and respects privacy", async ({page}) 
   await click("Главная");
   await click("Скрыть суммы");
   await expect(card).toHaveCount(0);
+});
+
+test("quest quick updates earn XP once and filters respect privacy", async ({page}) => {
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  await button(page,"Цели").click();
+  await button(page,"Добавить квест").click();
+  const panel = page.locator(".questBoard");
+  await panel.locator('[name="kpi"]').fill("SyntheticSteps");
+  await panel.locator('[name="target"]').fill("10");
+  await panel.locator('[name="deadline"]').fill("2090-10-10");
+  await button(page,"Сохранить квест").click();
+  await expect(panel.locator(".questPace")).toContainText("Нет старта");
+  await button(page,"Главная").click();
+  await expect(page.locator(".questFocus")).toContainText("SyntheticSteps");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(page.locator(".questFocus")).toHaveCount(0);
+  await page.getByLabel("Показать суммы").click();
+  await button(page,"К квестам →").click();
+  for (const n of [10,4,10]) {
+    await button(page,"Обновить факт").click();
+    await panel.locator('[name="value"]').fill(String(n));
+    await button(page,"Записать результат").click();
+    await expect(panel.locator(".record progress")).toHaveJSProperty("value",n/10);
+    await expect(panel.locator(".questScore span")).toHaveText("100 XP");
+  }
+  await panel.getByRole("button",{name:"Активные",exact:true}).click();
+  await expect(panel.locator(".record")).toHaveCount(0);
+  await panel.getByRole("button",{name:"Готово",exact:true}).click();
+  await expect(panel.locator(".record")).toHaveCount(1);
+  await page.getByLabel("Скрыть суммы").click();
+  await expect(panel).toHaveCount(0);
 });

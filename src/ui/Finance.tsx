@@ -1,3 +1,7 @@
+import { QuestFocus } from "./QuestPace";
+import "./SprintTheme.css";
+import { QuestBoard } from "./QuestBoard";
+import { ExpenseInsights } from "./ExpenseInsights";
 import { DebtFree } from "./DebtFree";
 import { CashCalendar } from "./CashCalendar";
 import { DebtMonth } from "./DebtMonth";
@@ -152,7 +156,9 @@ export function Finance({
   const [direction, setDirection] = useState("all");
   const [past, history] = useState(false);
   const [limit, more] = useState(40);
+  const asOf = today();
   const report = useMemo(() => project(j, month), [j, month]);
+  const currentItems = useMemo(()=> !hidden && !edit && (section==="Цели"||section==="Главная") && j.goals.length ? project(j,asOf.slice(0,7),asOf).items : report.items,[j,hidden,edit,section,asOf,report]);
   const filtered = useMemo(
     () =>
       section === "Операции"
@@ -179,11 +185,11 @@ export function Finance({
         : [],
     [j, report, section, text, past, account, direction],
   );
-  const asOf = today();
+
   const outlook = useMemo(() => {
     if (!calculator || hidden || section !== "Долги") return null;
     try {
-      return plan(j, 12, asOf);
+      return plan(j, 12, asOf, true);
     } catch {
       return null;
     }
@@ -654,8 +660,7 @@ export function Finance({
         </form>
       </article>
     );
-  const goalItems =
-    section === "Цели" ? project(j, asOf.slice(0, 7), asOf).items : items;
+  const goalItems = currentItems;
   const goals = j.goals.map((g) => {
     const { saved, pace, status, months, first } = goalProgress(
       g,
@@ -758,6 +763,7 @@ export function Finance({
           single = parseMoney(once || "0");
         if (!outlook) return <p role="alert">Проверьте суммы в плане.</p>;
         const { debts, first } = outlook;
+        if (!debts.some(d=>d.balance || d.accrued)) return <p>Если выполнить план текущего месяца, долг будет закрыт.</p>;
         const base = forecast(debts, 0, "rate", first, 0, "original");
         const rows = [
           { name: "Исходный график", f: base, method: null },
@@ -780,10 +786,10 @@ export function Finance({
           <>
             <h3>Сравнение стратегий</h3>
             <small>
-              С {period(first)} · полные месяцы. Текущий месяц пропущен.
-              Ближайшие платежи без будущей даты перенесены на первое число
-              следующего месяца.
+              С {period(first)} · после оставшихся платежей текущего месяца.
             </small>
+            {(outlook.undated || !!outlook.current?.unknown.length) && <p role="alert">График приблизительный. Для долгов без даты предполагаем платёж первого числа следующего месяца.</p>}
+            {outlook.futurePayment && <p role="alert">Будущие ручные платежи могут совпадать с графиком. В прогнозе учтён только расчётный график будущих месяцев.</p>}
             {outlook.missing && (
               <p role="alert">
                 Есть долг без обязательного платежа. Проверьте график.
@@ -877,14 +883,7 @@ export function Finance({
                   {f !== base &&
                     metric("Разница с базовым прогнозом", impact.end.gain)}
                   {metric("Доступные деньги", impact.end.liquid)}
-                  {impact.gap && (
-                    <p role="alert">
-                      Первый дефицит на конец месяца ·{" "}
-                      {period(impact.gap.month)} · не хватает{" "}
-                      {money(-impact.gap.liquid)}. График предполагает полную
-                      оплату даже при дефиците.
-                    </p>
-                  )}
+                  {impact.dayGap && (<p role="alert">Первый дефицит · {dateLabel(impact.dayGap.date)} · не хватает {money(-impact.dayGap.low)}. Списания учитываем до поступлений за тот же день.</p>)}
                   {f !== base && (
                     <details>
                       <summary>
@@ -1001,7 +1000,7 @@ export function Finance({
       const d = delta(x, y);
       return typeof d === "number" ? (d > 0 ? "+" : "") + money(d) : d;
     };
-    const categories = [...selected.breakdown].sort((a, b) => b[1] - a[1]);
+
     return (
       <>
         {filterMonth}
@@ -1043,16 +1042,7 @@ export function Finance({
                 части основного долга. Текущий месяц может быть неполным.
               </small>
             </article>
-            <article>
-              <h2>Расходы по категориям</h2>
-              {categories.length ? (
-                categories.map(([name, total]) =>
-                  metric(name || "Без категории", total),
-                )
-              ) : (
-                <p>Расходов нет</p>
-              )}
-            </article>
+            <ExpenseInsights j={j} month={month} />
           </>
         )}
         <article>
@@ -1235,6 +1225,7 @@ export function Finance({
           <p>Задайте сумму и срок, чтобы рассчитать ежемесячный взнос.</p>
         )}
         {add("Добавить цель")}
+        <QuestBoard journal={j} save={save} />
         <Allocation journal={j} asOf={asOf} />
         {goals}
       </>
@@ -1407,7 +1398,32 @@ export function Finance({
       {!accounts.length && <p>Для записи доходов и расходов нужен счёт.</p>}
       {debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />}
       <CashCalendar j={j} asOf={asOf} />
+      <QuestFocus history={j.questRevisions} day={asOf} open={()=>navigate("Цели")} />
       {filterMonth}
+      <section className="monthOverview" aria-label="Итоги месяца">
+          <div className="pair flow">
+            <article>
+              <small>
+                <Plus />
+                Доходы
+              </small>
+              <b>{money(report.income)}</b>
+            </article>
+            <article>
+              <small>
+                <Minus />
+                Расходы
+              </small>
+              <b>{money(report.expenses)}</b>
+            </article>
+          </div>
+
+        <div className="row metric">
+          <span>Свободный денежный поток</span>
+          <b>{money(report.free)}</b>
+        </div>
+        <small>После расходов и погашения основного долга</small>
+      </section>
       <div className="cards">
         <div>
           <article className="hero">
@@ -1440,27 +1456,11 @@ export function Finance({
               )}
             </details>
           </article>
-          <div className="pair flow">
-            <article>
-              <small>
-                <Plus />
-                Доходы
-              </small>
-              <b>{money(report.income)}</b>
-            </article>
-            <article>
-              <small>
-                <Minus />
-                Расходы
-              </small>
-              <b>{money(report.expenses)}</b>
-            </article>
-          </div>
         </div>
         <div>
           <article>
             <h2>Денежный поток · {period(month)}</h2>
-            {metric("Свободный денежный поток", report.free)}
+
             {metric("Норма сбережений", pct(report.income - report.expenses, report.income))}
             <details>
               <summary>Как сложился денежный поток</summary>
@@ -1576,6 +1576,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
     try {
       return runway(journal, months, asOf);
     } catch (e) {
+      if (e instanceof Error && e.message === "manual payments") return "Ручные платежи будущих месяцев могут дублировать график. Распределение временно недоступно.";
       return e instanceof Error && e.message === "missing payment"
         ? "Проверьте даты и обязательные платежи по всем долгам."
         : "Проверьте суммы в прогнозе.";

@@ -1,3 +1,4 @@
+import { BudgetHealth } from "./BudgetHealth";
 import { stress } from "../core/stress";
 import { Month } from "./Month";
 import { useMemo, useState } from "react";
@@ -177,6 +178,8 @@ export function Plan({ journal }: { journal: Journal }) {
             ))}
         </article>
       )}
+      {result.futurePayment && <p role="alert">Прогноз учитывает договорный график. Ручные платежи будущих месяцев не включены. Рейтинг сценариев отключён.</p>}
+      <BudgetHealth p={result} />
       <Stress p={result} />
       {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}
       {adjusted && (
@@ -221,8 +224,8 @@ export function Plan({ journal }: { journal: Journal }) {
 }
 
 function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
-  const [values, set] = useState(["", "", "", ""]);
-  const [amount, save, invest, resale] = values;
+  const [values, set] = useState(["", "", "", "", ""]);
+  const [amount, save, invest, resale, reserve] = values;
   const rate = (s: string) => {
     if (!/^-?\d{1,4}([.,]\d{1,2})?$/.test(s.trim())) throw Error();
     return Number(s.replace(",", "."));
@@ -235,6 +238,7 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
       rate(save),
       rate(invest),
       parseMoney(resale || "0"),
+      parseMoney(reserve || "0"),
     );
   } catch {}
   return (
@@ -249,6 +253,7 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
         "Накопления, % годовых",
         "Инвестиции, % годовых",
         "Стоимость покупки в конце срока, ₽",
+        "Минимум на счёте, ₽",
       ].map((title, i) => (
         <label key={title}>
           {title}
@@ -274,6 +279,17 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
           <small>
             Изменение капитала относительно денег на счёте без процентов
           </small>
+          <section aria-label="Сравнение с резервом">
+            <h3>Сравнение с резервом</h3>
+            {results[0].incomplete ? <p>Проверьте сроки и ручные планы платежей. Рейтинг недоступен.</p> :
+              results[0].before < results[0].reserve ?
+                <p>Ещё до решения остаток опускается до {rubles(results[0].before)}. Сначала восстановите резерв.</p> :
+              results.some(r=>r.alternative===0) ?
+                <p>Наибольший расчётный капитал при сохранении резерва · {results.filter(r=>r.alternative===0).map(r=>r.name).join(", ")}</p> :
+                <p>Ни один сценарий не сохраняет резерв.</p>}
+            {results[0].unallocated > p.rows[0].liquid && <p>Сумма превышает доступный остаток на дату решения.</p>}
+            <small>Разница с лидером показывает альтернативную стоимость. Учитываются введённые ставки и сроки. Риск потери капитала не оценён.</small>
+          </section>
           {results.map((r, i) => (
             <details key={r.name}>
               <summary>
@@ -283,6 +299,11 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
                   {rubles(r.gain)}
                 </b>
               </summary>
+              <p>Доступно сразу после решения · {rubles(r.afterDecision)}</p>
+              <p>Минимум после решения · {rubles(r.minimum)}</p>
+              {r.breach && <p>Резерв нарушен · {dateLabel(r.breach)}. Максимальная нехватка до резерва · {rubles(r.shortfall)}</p>}
+              {r.alternative !== null && <p>Разница с лидером · {rubles(r.alternative)}</p>}
+              {r.unallocated>0 && <p>Не распределено из запрошенной суммы · {rubles(r.unallocated)}</p>}
               {i > 0 && (
                 <div className="row metric">
                   <span>Направлено</span>
@@ -329,12 +350,12 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
           продажи. Введите их оценки с учётом издержек.
         </p>
         <p>
-          Доплата идёт на долги с высокой ставкой после первого обязательного
+          Резерв проверяется по дням до возврата накоплений. Списания учитываются раньше зачислений. Доплата идёт на долги с высокой ставкой после первого обязательного
           платежа. Остаток суммы остаётся на счёте. При дефиците расчёт
           условный. Журнал не меняется.
         </p>
       </details>
-      <button className="link" onClick={() => set(["", "", "", ""])}>
+      <button className="link" onClick={() => set(["", "", "", "", ""])}>
         Очистить сравнение
       </button>
     </article>

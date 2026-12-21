@@ -174,7 +174,7 @@ function About() {
       <h2 id="about">О приложении</h2>
       <dl className="build">
         <dt>Версия</dt>
-        <dd>{build.version} candidate</dd>
+        <dd>{build.version} · закрытая альфа</dd>
         <dt>Git SHA</dt>
         <dd>
           <code>{build.sha}</code>
@@ -263,7 +263,7 @@ function App() {
           <h1>
             CAPITAL OS
           </h1>
-          <small>Founder Edition · {build.version} candidate</small>
+          <small>Founder Edition · {build.version} · закрытая альфа</small>
         </div>
         <div className="tools">
           <small>Демо</small>

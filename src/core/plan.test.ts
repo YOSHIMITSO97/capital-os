@@ -578,3 +578,44 @@ it("shocks only unpaid expenses and keeps future debt service fixed", () => {
   );
   expect(j).toEqual(before);
 });
+
+it("tests liquidity before maturity and before late income without spending reserve",()=>{
+  const j=blank();
+  j.items.push({...account,opening:10000});
+  for(const kind of ["income","expense"] as const)
+    j.ops.push({...defaults,kind,amount:6000,plan:true,id:kind,from:"a",to:"",
+      date:kind==="income"?"2027-03-28":"2027-03-01"});
+  const p=plan(j,3,now,true);
+  const [base,saved]=compareDecisions(p,8000,0,0,0);
+  expect(base.minimum).toBe(4000);
+  expect(saved).toMatchObject({gap:"2027-03",minimum:-4000,liquid:10000,breach:"2027-03-01",alternative:null});
+  const guarded=compareDecisions(p,2000,0,0,0,3000)[1];
+  expect(guarded).toMatchObject({minimum:2000,shortfall:1000,gap:undefined,liquid:10000});
+  expect(compareDecisions(p,2000,0,0,0,2000)[1].alternative).toBe(0);
+});
+it("compares eligible alternatives on equal capital and excludes unknown debt terms",()=>{
+  const j=blank(); j.items.push(account);
+  const options=compareDecisions(plan(j,13,now,true),10000,10,5,0);
+  expect(options.map(o=>o.alternative)).toEqual([1000,0,500,11000]);
+  j.items.push({...debt,payment:0});
+  expect(compareDecisions(plan(j,3,now,true),5000,10,0,0).every(o=>o.alternative===null)).toBe(true);
+});
+
+it("retains the contractual day after February and pays December once",()=>{
+  const j=blank(); j.items.push(account,{...debt,rate:0,opening:30000,due:"2026-12-31"});
+  const p=plan(j,3,now,true);
+  expect(p.opening.liquid).toBe(14000);
+  expect(p.rows.map(r=>r.events[0].date)).toEqual(["2027-01-31","2027-02-28","2027-03-31"]);
+});
+it("detects a shortfall before payday despite positive closing cash",()=>{
+  const j=blank(); j.items.push({...account,opening:0},{...debt,rate:0,due:"2027-01-10"});
+  j.ops.push({...defaults,kind:"income",from:"a",to:"",plan:true,date:"2027-01-20",id:"x",amount:10000});
+  const p=plan(j,1,now,true);
+  expect(p.rows[0].liquid).toBe(4000);
+  expect(debtImpact(p,forecast(p.debts,0,"rate",p.first,0,"original").schedule).dayGap).toMatchObject({date:"2027-01-10",low:-6000});
+});
+it("avoids ranking overlapping manual loan plans",()=>{
+  const j=blank(); j.items.push(account,{...debt,due:"2027-01-10"});
+  j.ops.push({...defaults,kind:"payment",from:"a",to:"d",plan:true,early:true,date:"2027-01-15",id:"x",amount:1000});
+  expect(compareDecisions(plan(j,3,now,true),1000,10,0,0).every(o=>o.alternative===null)).toBe(true);
+});

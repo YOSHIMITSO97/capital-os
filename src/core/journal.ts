@@ -1,3 +1,5 @@
+import type { Reward } from "./questRewards";
+import type { Revision } from "./quests";
 import { summarize, type Book, type Item, movements } from "./ledger";
 import { today, monthAt } from "./time";
 export const types = {
@@ -63,6 +65,8 @@ export type Goal = {
 export type Limit = { month: string; category: string; amount: number };
 export type Journal = {
   version: 3;
+  questRewards?: readonly Reward[];
+  questRevisions?: readonly Revision[];
   items: Position[];
   ops: Operation[];
   history: Operation[];
@@ -131,7 +135,7 @@ function safe(n: number) {
 const amount = (n: number) => safe(n) >= 0;
 export const sum = (values: number[]) =>
   values.reduce((s, n) => safe(s + n), 0);
-export type Balance = Position & { balance: number; accrued: number };
+export type Balance = Position & { balance: number; accrued: number; scheduledDay?: number };
 export function project(
   j: Journal,
   month = today().slice(0, 7),
@@ -376,7 +380,7 @@ export function goalProgress(
 export function forecast(
   input: Balance[],
   extra: number,
-  order: "rate" | "small",
+  order: "rate" | "small" | readonly string[],
   start = today().slice(0, 7),
   once = 0,
   mode: "term" | "payment" | "original" | "once" = "term",
@@ -386,6 +390,7 @@ export function forecast(
   const debts = input
     .filter((x) => x.balance || x.accrued)
     .map((x) => ({ ...x }));
+  const rank = typeof order === "string" ? null : new Map(order.map((id,i)=>[id,i]));
   const opening = sum(debts.map((d) => safe(d.balance + d.accrued)));
   const closed: string[] = [];
   const now = today();
@@ -440,7 +445,7 @@ export function forecast(
         const date =
           month +
           "-" +
-          String(Math.min(maxDay, +first(d).slice(-2))).padStart(2, "0");
+          String(Math.min(maxDay, d.scheduledDay ?? +first(d).slice(-2))).padStart(2, "0");
         paidOn.push(date);
         payments.push({ date, amount: paid });
         if (!d.balance && !d.accrued) closed.push(date + " " + d.name);
@@ -459,6 +464,7 @@ export function forecast(
     }
     cost = safe(cost + interest);
     active.sort((a, b) =>
+      rank ? (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size) :
       order === "rate" ? b.rate - a.rate : a.balance - b.balance,
     );
     if (mode === "once")

@@ -13,9 +13,15 @@ export function plan(
   const base = project(j, month, asOf);
   const current = carry ? reconcile(j, asOf) : undefined;
   const opening = current?.closing ?? base;
+  const lastDay = new Date(Date.parse(monthAt(first,1)+"-01")-86400000).getUTCDate();
+  const undated = opening.debts.some(d=>(d.balance || d.accrued) && !d.due);
+  const futurePayment = j.ops.some(o=>o.plan && !o.void && o.kind==="payment" &&
+    o.date.slice(0,7)>=first && o.date.slice(0,7)<=monthAt(month,horizon));
   const debts = opening.debts.map((d) => ({
     ...d,
-    due: d.due.slice(0, 7) > month ? d.due : first + "-01",
+    due: d.due.slice(0, 7) > month ? d.due : first + "-" +
+      String(Math.min(lastDay,Number(d.due.slice(-2)) || 1)).padStart(2,"0"),
+    scheduledDay: Number(d.due.slice(-2)) || 1,
   }));
   const schedule = forecast(
     debts,
@@ -79,6 +85,7 @@ export function plan(
     debts,
     first,
     rows,
+    undated, futurePayment,
     empty: !rows.some((r) => r.income || r.expenses),
     missing: debts.some((d) => (d.balance || d.accrued) && !d.payment),
   };
@@ -121,10 +128,15 @@ export function debtImpact(
   const months = baseline.rows.map((r) => {
     const loan = schedule.find((s) => s.month === r.m);
     const paid = loan?.paid ?? 0;
-    liquid = sum([liquid, r.income, -r.expenses, -paid]);
+    const daily = calendar(r.m, liquid, [
+      ...r.events.filter(e=>e.kind!=="loan"),
+      ...(loan?.payments ?? []).map(x=>({...x,kind:"loan" as const}))
+    ]);
+    liquid = daily.closing;
     wealth = sum([wealth, r.income, -r.expenses, -(loan?.interest ?? 0)]);
     return {
       month: r.m,
+      dayGap: daily.entries.find(e=>e.low<0),
       liquid,
       wealth,
       freed: sum([r.paid, -paid]),
@@ -133,6 +145,7 @@ export function debtImpact(
   });
   return {
     end: months[months.length - 1],
+    dayGap: baseline.current?.timeline.entries.find(e=>e.low<0) ?? months.find(m=>m.dayGap)?.dayGap,
     gap: months.find((r) => r.liquid < 0),
     months,
   };
@@ -145,7 +158,9 @@ export function compareDecisions(
   savings: number,
   investment: number,
   resale: number,
+  reserve = 0,
 ) {
+  if (!Number.isSafeInteger(reserve) || reserve < 0) throw RangeError();
   const start = p.rows[0],
     end = p.rows.at(-1)!;
   if (
@@ -159,7 +174,30 @@ export function compareDecisions(
     savings < 0
   )
     throw Error();
+  // Decision occurs after the first full month's ordinary cash flows.
+  const before = Math.min(p.current?.timeline.minimum ?? p.opening.liquid, start.timeline.minimum);
+  function liquidity(used:number, schedule?:ReturnType<typeof forecast>["schedule"]) {
+    let cash = sum([start.liquid,-used]);
+    let minimum = cash;
+    let breach = cash < reserve ? start.m : undefined;
+    let gap = cash < 0 ? start.m : undefined;
+    for(const row of p.rows.slice(1)){
+      const events = schedule ? [
+        ...row.events.filter(e=>e.kind!=="loan"),
+        ...(schedule.find(s=>s.month===row.m)?.payments ?? []).map(x=>({...x,kind:"loan" as const}))
+      ] : row.events;
+      const t=calendar(row.m,cash,events);
+      cash=t.closing;
+      minimum=Math.min(minimum,t.minimum);
+      breach ??= t.entries.find(e=>e.low<reserve)?.date;
+      if(t.minimum<0) gap ??= row.m;
+    }
+    return {minimum,breach,gap,shortfall:Math.max(0,sum([reserve,-minimum]))};
+  }
   const options: {
+    minimum:number;
+    shortfall:number;
+    breach:string|undefined;
     name: string;
     used: number;
     gain: number;
@@ -180,12 +218,7 @@ export function compareDecisions(
       gain,
       wealth: sum([end.wealth, gain]),
       liquid: sum([end.liquid, -used, available ? value : 0]),
-      gap: p.rows.find(
-        (r) =>
-          (available && r === end
-            ? sum([r.liquid, gain])
-            : sum([r.liquid, -used])) < 0,
-      )?.m,
+      ...liquidity(used),
     });
   };
   const grow = (rate: number) =>
@@ -216,9 +249,14 @@ export function compareDecisions(
         gain: impact.end.gain,
         wealth: impact.end.wealth,
         liquid: impact.end.liquid,
-        gap: impact.gap?.month,
+        ...liquidity(used,schedule),
       });
     }
   }
-  return options;
+  const incomplete = p.futurePayment || p.undated || p.missing || !!p.current?.unknown.length;
+  const eligible = options.filter(o=>!o.shortfall && !incomplete && before>=reserve);
+  const best = Math.max(...eligible.map(o=>o.wealth));
+  return options.map(o=>({...o,before,reserve,incomplete,unallocated:cash-o.used,afterDecision:sum([start.liquid,-o.used]),
+    alternative: !o.shortfall && eligible.length ? sum([best,-o.wealth]) : null,
+  }));
 }

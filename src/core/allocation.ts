@@ -22,6 +22,7 @@ function distribute(
 ) {
   if (!Number.isSafeInteger(reserve) || reserve < 0) throw RangeError();
 
+  if (p.futurePayment) throw Error("manual payments");
   if (p.missing) throw Error("missing payment");
   const balances = [p.base.liquid, ...p.rows.map((r) => r.liquid)];
   const floor = balances.slice();
@@ -141,6 +142,7 @@ export function runway(j: Journal, months: number, asOf = today()) {
   if (!Number.isInteger(months) || months < 1 || months > 12)
     throw RangeError();
   const p = plan(j, 12, asOf, true);
+  if (p.futurePayment) throw Error("manual payments");
   if (p.missing) throw Error("missing payment");
   const [current, ...future] = stress(p, 100, 0, 0).periods;
   const rows = future.map((r) => ({
@@ -151,7 +153,7 @@ export function runway(j: Journal, months: number, asOf = today()) {
   const gap = rows.findIndex((r) => r.left < 0);
   return {
     rows,
-    unknown: p.current?.unknown ?? [],
+    unknown: [...new Set([...(p.current?.unknown ?? []), ...p.opening.debts.filter(d=>!d.due && (d.balance || d.accrued)).map(d=>d.name)])],
     available: p.base.liquid,
     remainder: sum([p.base.liquid, -current.closing]),
     breakdown: [current, ...future].map(t => ({
