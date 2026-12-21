@@ -578,3 +578,25 @@ it("shocks only unpaid expenses and keeps future debt service fixed", () => {
   );
   expect(j).toEqual(before);
 });
+
+it("tests liquidity before maturity and before late income without spending reserve",()=>{
+  const j=blank();
+  j.items.push({...account,opening:10000});
+  for(const kind of ["income","expense"] as const)
+    j.ops.push({...defaults,kind,amount:6000,plan:true,id:kind,from:"a",to:"",
+      date:kind==="income"?"2027-03-28":"2027-03-01"});
+  const p=plan(j,3,now,true);
+  const [base,saved]=compareDecisions(p,8000,0,0,0);
+  expect(base.minimum).toBe(4000);
+  expect(saved).toMatchObject({gap:"2027-03",minimum:-4000,liquid:10000,breach:"2027-03-01",alternative:null});
+  const guarded=compareDecisions(p,2000,0,0,0,3000)[1];
+  expect(guarded).toMatchObject({minimum:2000,shortfall:1000,gap:undefined,liquid:10000});
+  expect(compareDecisions(p,2000,0,0,0,2000)[1].alternative).toBe(0);
+});
+it("compares eligible alternatives on equal capital and excludes unknown debt terms",()=>{
+  const j=blank(); j.items.push(account);
+  const options=compareDecisions(plan(j,13,now,true),10000,10,5,0);
+  expect(options.map(o=>o.alternative)).toEqual([1000,0,500,11000]);
+  j.items.push({...debt,payment:0});
+  expect(compareDecisions(plan(j,3,now,true),5000,10,0,0).every(o=>o.alternative===null)).toBe(true);
+});

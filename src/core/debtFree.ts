@@ -3,7 +3,7 @@ import { plan } from "./plan";
 import { calendar, type CashEvent } from "./calendar";
 
 // Carry remaining payments for this month before simulating full months.
-export function debtFree(j: Journal, asOf: string, extra: number) {
+export function debtFree(j: Journal, asOf: string, extra: number, custom?: readonly string[]) {
   const p = plan(j, 12, asOf, true);
   if (p.missing || p.current?.unknown.length) return { state: "missing" } as const;
   const currentGap = p.current?.timeline.entries.find(d => d.low < 0)?.date;
@@ -17,8 +17,11 @@ export function debtFree(j: Journal, asOf: string, extra: number) {
   })).filter(c => c.result.finished);
   candidates.sort((a,b) => a.result.cost - b.result.cost ||
     a.result.lastDate.localeCompare(b.result.lastDate));
-  if (!candidates.length) return { state: "unfinished" } as const;
-  const { method, result } = candidates[0];
+  const ids = p.debts.filter(d=>d.balance || d.accrued).map(d=>d.key);
+  if (custom && (new Set(custom).size!==custom.length || custom.length!==ids.length || ids.some(id=>!custom.includes(id)))) throw Error("Invalid order");
+  const selected = custom ? {method:"custom" as const, result:forecast(p.debts,extra,custom,p.first)} : candidates[0];
+  if (!selected?.result.finished) return { state: "unfinished", ids } as const;
+  const { method, result } = selected;
   const firstExtra = result.schedule.find(s => s.extraPayments.length > 0);
 
   // Replace only loan events. A month-end surplus can conceal a mid-month gap.
@@ -33,7 +36,7 @@ export function debtFree(j: Journal, asOf: string, extra: number) {
     cash = dayPlan.closing;
   }
   return {
-    state: "ready", method, result, firstExtra, gap,
+    state: "ready", ids, method, alternatives:candidates.map(c=>({method:c.method,cost:c.result.cost,end:c.result.lastDate})), result, firstExtra, gap,
     noFlows: p.empty,
     savings: original.finished ? original.cost - result.cost : undefined,
     monthsSaved: original.finished ? original.months - result.months : undefined,

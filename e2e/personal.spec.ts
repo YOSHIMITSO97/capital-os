@@ -590,6 +590,9 @@ test("forecast compares monthly changes without writing journal and clears on hi
   await page.getByLabel("Накопления, % годовых").fill("12");
   await page.getByLabel("Инвестиции, % годовых").fill("-10");
   const sim = page.locator("article").filter({ hasText: "Симулятор решений" });
+  await expect(page.getByRole("heading",{name:"Устойчивость бюджета"})).toBeVisible();
+  await page.getByLabel("Минимум на счёте, ₽").fill("250");
+  await expect(sim).toContainText("Ещё до решения");
   await sim.locator("summary").filter({ hasText: "Покупка" }).click();
   await expect(sim).toContainText("-1 059,85 ₽");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
