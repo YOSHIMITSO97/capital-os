@@ -218,7 +218,7 @@ export function Finance({
   const assets = list.filter((x) => x.kind === "asset");
   const tradeAssets = fromMarkets && edit==="new" ? assets.filter(a=>a.type==="Инвестиции") : assets;
   const category = pages[section];
-  const pos = items.get(edit);
+  const pos = j.items.find(i=>i.key===edit);
   const op = j.ops.find((x) => x.id === edit);
   const goal = j.goals.find((x) => x.id === edit);
   const editingGoal = section === "Цели" || (section === "Главная" && !!goal);
@@ -266,6 +266,7 @@ export function Finance({
             ? { available: val("available") }
             : {}),
           date,
+          ...(pos?.instrument?{instrument:pos.instrument,quantity:get("openingUnits")} : {}),
           archived: !!pos?.archived,
           rate: val("rate"),
           payment: val("payment"),
@@ -291,6 +292,7 @@ export function Finance({
           to: get("to"),
           date,
           amount: val("amount"),
+          ...((type==="buy"||type==="sell")&&items.get(get("to"))?.instrument ? {quantity:get("tradeUnits")} : {}),
           ...(type === "sell" ? { bookValue: val("bookValue") } : {}),
           category: get("category") || "Прочее",
           note: get("note"),
@@ -442,7 +444,7 @@ export function Finance({
         </p>
       </article>
     );
-  if (section === "Рынки") return <Portfolio journal={j} month={month} picker={filterMonth} navigate={navigate} />;
+  if (section === "Рынки") return <Portfolio save={save} journal={j} month={month} picker={filterMonth} navigate={navigate} />;
   if (section === "Прогноз") return <Plan journal={j} />;
   const suggestions = edit && (
     <datalist id="categories">
@@ -533,6 +535,7 @@ export function Finance({
                 "opening",
                 pos?.opening,
               )}
+              {pos?.instrument && <label>Начальное количество<input name="openingUnits" inputMode="decimal" defaultValue={pos.quantity} required/></label>}
               {category === "account" && (
                 <>
                   {cash(
@@ -590,6 +593,7 @@ export function Finance({
                     : options("Счёт", "from", accounts, op?.from)}
                 {(type === "buy" || type === "sell") &&
                   options("Актив", "to", tradeAssets, op?.to)}
+                {(type==="buy"||type==="sell") && tradeAssets.some(a=>a.instrument) && <label>Количество для актива из каталога<input name="tradeUnits" inputMode="decimal" defaultValue={op?.quantity}/></label>}
                 {type === "sell" &&
                   cash(
                     "Оценка выбывающей части до продажи, ₽",

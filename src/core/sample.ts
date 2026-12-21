@@ -10,7 +10,7 @@ export function sample(day=today()){
   item("card","Основная карта","account","Дебетовая карта",75000);
   item("safe","Резерв","account","Накопительный счёт",200000,{available:0});
   item("fund","Индексный фонд","asset","Инвестиции",160000);
-  item("bond","Облигации","asset","Инвестиции",120000);
+  item("bond","ОФЗ 26238","asset","Инвестиции",120000,{instrument:"moex:SU26238RMFS4",quantity:"150"});
   item("loan","Кредит на ремонт","debt","Кредит",1955000,{rate:1200,payment:7500000,due:after(4)});
   function add(kind:Operation["kind"],date:string,rubles:number,category:string,extra:Partial<Operation>={}){
     j.ops.push({...defaults,id:"sample-"+j.ops.length,from:"card",to:"",date,kind,amount:rubles*100,category,...extra});

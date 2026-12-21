@@ -7,3 +7,28 @@
 .pf .invest .chips {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .pf .invest .chips button {min-height:44px;white-space:normal;max-width:100%}
 .pf .invest .chips [aria-pressed=true] {color:white;background:#2949bd}
+
+#root .pf .invest article{padding:var(--panel-pad);background:var(--panel);border:1px solid var(--panel-border);border-radius:22px;box-shadow:var(--panel-shadow);min-width:0;font-variant-numeric:tabular-nums}
+#root .pf .invest .hero{background:radial-gradient(ellipse at 95% -35%,#287ef3,transparent 65%),linear-gradient(145deg,#102649,#103893);color:white;text-align:left;padding:22px}
+#root .pf .invest .hero small{color:#d8eaff}
+#root .pf .invest .hero strong{display:block;font-size:clamp(24px,6.8vw,36px);letter-spacing:-.04em;margin-top:8px}
+.pf .invest .mix{margin-top:19px;border-radius:8px;display:flex;gap:2px;height:7px;overflow:hidden}
+.pf .invest :is(.assetTitle,.positionLine,.marketHead){display:flex;align-items:center;gap:12px;min-width:0}
+.pf .invest .marketHead{justify-content:space-between}
+#root .pf .invest .marketHead button{display:flex;align-items:center;gap:6px;border-radius:18px;padding:10px 15px;min-height:44px;background:#224ac7;color:white}
+.pf .invest h2{margin:0;font-size:21px;letter-spacing:-.03em}
+.pf .invest .assetIcon{background:#e2edff;color:#1852a9;border-radius:15px;display:grid;place-items:center;flex:none;width:44px;height:44px}
+.pf .invest .bond{background:#d7f6ec;color:#06664d}
+.pf .invest .crypto{background:#fff0d3;color:#864c00}
+.pf .invest .cs2{background:#f0e5ff;color:#6530b6}
+#root .pf .invest .assetPick{display:grid;grid-template-columns:44px minmax(0,1fr) 18px;align-items:center;gap:10px;border-bottom:1px solid var(--panel-border);border-radius:0;text-align:left;color:inherit;width:100%;padding:14px 0;background:none;white-space:normal}
+.pf .invest :is(.assetPick,.positionLine) small{display:block;margin-top:3px;color:var(--quiet);font-size:13px}
+#root .pf .invest .assetSearch{display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:16px;background:var(--panel);margin:0}
+#root .pf .invest .assetSearch input{min-width:0;flex:1;background:none;border:none;padding:12px 0;margin:0}
+.pf .invest .holding summary{list-style:none}
+.pf .invest .holding summary::-webkit-details-marker{display:none}
+.pf .invest .positionLine:after{content:"⌄";margin-left:auto;color:var(--panel-blue)}
+.pf .invest .holding[open] .positionLine:after{transform:rotate(180deg)}
+.pf .invest svg[role="img"]{display:block;color:var(--panel-blue);width:100%;margin-block:12px}
+#root .pf .invest .chips button:not([aria-pressed=true]){background:var(--panel-muted);color:var(--panel-blue);padding:9px 13px;border-radius:15px}
+.pf .invest.desk .primary{margin-top:15px}

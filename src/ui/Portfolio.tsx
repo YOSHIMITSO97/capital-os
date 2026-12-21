@@ -1,3 +1,7 @@
+import {Badge,MarketDesk,type Save} from "./Instrument";
+import {instruments} from "../core/instruments";
+import {today} from "../core/time";
+import {Plus} from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { portfolio } from "../core/portfolio";
 import type { Journal } from "../core/journal";
@@ -8,27 +12,32 @@ import "./portfolio.css";
 const signed=(n:number)=>(n>0?"+":"")+rubles(n);
 const pct=(n:number)=>n.toLocaleString("ru-RU",{style:"percent",maximumFractionDigits:2});
 const roi=(n:number,b:number)=> b ? pct(n/b) : "Нет базы";
-export function Portfolio({journal,month,picker,navigate}:{
+export function Portfolio({journal,month,picker,navigate,save}:{
+  save:Save;
   journal:Journal; month:string; picker:ReactNode;
   navigate:(page:string,action?:"buy"|"sell"|"value")=>void;
 }) {
+  const [desk,show]=useState<string|null>(null);
   const [filter,set]=useState("Все");
   const p=useMemo(()=>{try{return portfolio(journal,month)}catch{return null}},[journal,month]);
+  if(desk!==null) return <MarketDesk journal={journal} save={save} initial={desk} close={()=>show(null)}/>;
   if(!p) return <article>{picker}<p role="alert">Не удалось рассчитать портфель. Проверьте период и суммы операций.</p></article>;
   const account=journal.items.some(i=>i.kind==="account"&&!i.archived);
   const active=p.rows.some(r=>!r.archived);
   const visible=p.rows.filter(r=>filter==="Все" || (filter==="С остатком"?r.value>0:!r.value));
   return <section className="invest" aria-label="Инвестиционный портфель">
+    <div className="marketHead"><h2>Портфель</h2><button onClick={()=>show("")}><Plus size={18}/> Каталог</button></div>
     {picker}
     <article className="hero">
       <small>Стоимость портфеля</small>
       <strong>{rubles(p.value)}</strong>
       <p>Результат за месяц · {signed(p.change)}</p>
       <small>С начала учёта · {signed(p.result)}{p.basis>0 && " · "+roi(p.result,p.basis)}</small>
+      {p.value>0&&<div className="mix">{p.rows.map((r,i)=><span key={r.key} style={{width:r.share*100+"%",background:["#79e5ce","#97baff","#ffcf82","#daafff"][i%4]}}/>)}</div>}
     </article>
-    <article>
-      <h2>Инвестиции</h2>
-      {!p.rows.length && <p>Добавьте актив с типом «Инвестиции». Для новой покупки укажите нулевой остаток. Для уже купленного актива укажите оценку на дату начала учёта.</p>}
+    <article className="marketTools">
+      <small>Цены вводятся вручную</small>
+      {!p.rows.length && <p>Выберите инструмент в каталоге или создайте свой в «Моих активах».</p>}
       <div className="chips">
         <button onClick={()=>navigate("Активы")}>Мои активы</button>
         {active && !account && <button onClick={()=>navigate("Счета")}>Добавить счёт</button>}
@@ -46,26 +55,46 @@ export function Portfolio({journal,month,picker,navigate}:{
         <div className="chips">{["Все","С остатком","Без остатка"].map(t=>
           <button key={t} aria-pressed={filter===t} onClick={()=>set(t)}>{t}</button>)}</div>
         {!visible.length && <p>Нет позиций по этому фильтру.</p>}
-        {visible.map(r=><details key={r.key} className="holding">
-          <summary><b>{r.name}{r.archived && " · архив"}</b> · {pct(r.share)}
-            <div className="hold-bar"><span style={{width:(100*r.share)+"%"}} /></div>
+        {visible.map(r=>{
+          const item=instruments.get(journal.items.find(a=>a.key===r.key)?.instrument??"");
+          return <details key={r.key} className="holding">
+          <summary><span className="positionLine"><Badge item={item}/><span><b>{r.name}{r.archived && " · архив"}</b><small>{item?.symbol??"Вручную"} · {pct(r.share)}</small></span></span>
+            <div className="hold-bar"><span style={{width:(100*r.share)+"%",background:["#0fb295","#5888ef","#dd962b","#ae77df"][p.rows.indexOf(r)%4]}} /></div>
             {rubles(r.value)} · за месяц {signed(r.change)}
           </summary>
+          {item&&<button className="link" onClick={()=>show(item.id)}>Открыть карточку · сегодня</button>}
+          <HistoryLine journal={journal} id={r.key} month={month}/>
           <p>Последняя запись · {dateLabel(r.last)}</p>
           <p>На старте · {rubles(r.opening)}<br/>Покупки · {rubles(r.purchases)}<br/>Продажи · {rubles(r.sales)}</p>
           <b>С начала учёта · {signed(r.result)} · {roi(r.result,r.basis)}</b>
-        </details>)}
+        </details>})}
       </article>
-      <article>
-        <h2>Результат за месяц</h2>
+      <article><details>
+        <summary>Расчёт результата за месяц</summary>
         <p>На начало · {rubles(p.start)}<br/>Начальные остатки новых позиций · {rubles(p.added)}<br/>Покупки · {rubles(p.bought)}<br/>Продажи · {rubles(p.sold)}</p>
         <b>Итого за месяц · {signed(p.change)}</b>
         <details><summary>Как считаем результат</summary>
           <p>Из конечной оценки вычитаем начальную, новые остатки и покупки. Прибавляем выручку от продаж. Учитываем только проведённые операции по выбранный месяц включительно, в текущем месяце — по сегодня.</p>
           <p>С начала учёта вложено {rubles(p.basis)}, получено от продаж {rubles(p.sales)}. Простой ROI равен результату с начала учёта, делённому на начальные оценки и все покупки. Это совокупный показатель без пересчёта на год.</p>
           <small>Котировки автоматически не обновляются. Дивиденды, отдельные комиссии и налоги за пределами сделок в расчёт не входят.</small>
-        </details>
+        </details></details>
       </article>
     </>}
   </section>;
+}
+
+function HistoryLine({journal,id,month}:{journal:Journal;id:string;month:string}){
+  const pos=journal.items.find(i=>i.key===id)!;
+  const cutoff=month===today().slice(0,7)?today():month+"-31";
+  const values=[pos.opening];
+  for(const o of journal.ops.filter(o=>!o.void&&!o.plan&&o.date<=cutoff&&(o.kind==="value"?o.from===id:(o.kind==="buy"||o.kind==="sell")&&o.to===id)).sort((a,b)=>a.date.localeCompare(b.date))){
+    values.push(o.kind==="value"?o.amount:values[values.length-1]+(o.kind==="buy"?o.amount:-o.bookValue!));
+  }
+  if(values.length<2)return null;
+  const points=values.slice(-30),min=Math.min(...points),max=Math.max(...points);
+  return <div><small>Стоимость позиции после операций · включая покупки и продажи</small>
+    <svg role="img" aria-label="Изменение стоимости позиции" viewBox="0 0 300 68">
+      <polyline fill="none" stroke="currentColor" strokeWidth="2.5" points={points.map((v,i)=>[3+i*294/(points.length-1),max===min?34:64-60*(v-min)/(max-min)].join(",")).join(" ")}/>
+    </svg>
+  </div>
 }
