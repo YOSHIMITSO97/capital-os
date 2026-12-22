@@ -1035,7 +1035,7 @@ export function Finance({
                 : "Нет данных за предыдущий месяц",
             )}
             <article>
-              <h2>Сравнение месяцев</h2>
+              <details className="fold" open><summary>Сравнение месяцев</summary>
               <div className="comparison">
                 <small>Показатель</small>
                 <small>{period(prev.m)}</small>
@@ -1060,12 +1060,12 @@ export function Finance({
                 Свободный поток равен доходам за вычетом расходов и погашенной
                 части основного долга. Текущий месяц может быть неполным.
               </Hint>
-            </article>
+            </details></article>
             <ExpenseInsights j={j} month={month} />
           </>
         )}
         <article>
-          <h2>Динамика</h2>
+          <details className="fold" open><summary>Динамика</summary>
           <div className="chips">
             {[3, 6, 12].map((n) => (
               <button
@@ -1096,14 +1096,14 @@ export function Finance({
                 </details>
               ),
             )}
-        </article>
+        </details></article>
         <article>
-          <h2>Структура капитала · {period(month)}</h2>
+          <details className="fold" open><summary>Структура капитала · {period(month)}</summary>
           {!selected.list.length && <p>Нет записей на эту дату</p>}
           {selected.list.map((p) =>
             metric(kinds[p.kind] + " · " + p.name, p.balance + p.accrued),
           )}
-        </article>
+        </details></article>
       </>
     );
   }
@@ -1161,11 +1161,11 @@ export function Finance({
             <DebtMonth j={j} asOf={asOf} navigate={navigate} />
             {debts.some(d => (d.balance || d.accrued) && d.due > asOf.slice(0,7) + "-31") && (
               <article>
-                <h2>После текущего месяца</h2>
+                <details className="fold" open><summary>После текущего месяца</summary>
                 {debts.filter(d => (d.balance || d.accrued) && d.due > asOf.slice(0,7) + "-31")
                   .sort((a,b) => a.due.localeCompare(b.due))
                   .map(d => metric(dateLabel(d.due) + " · " + d.name, d.payment || "Уточните сумму"))}
-              </article>
+              </details></article>
             )}
           </>
         )}
@@ -1177,10 +1177,10 @@ export function Finance({
             .filter((x) => x.kind === category)
             .map((p) => (
               <article key={p.key}>
+                <details open className="fold"><summary>{p.name}</summary>
                 <small>
                   {p.type} · RUB {p.archived ? "· Архив" : ""}
                 </small>
-                <h2>{p.name}</h2>
                 <b>{money(p.balance)}</b>
                 {metric("Начальный остаток", p.opening)}
                 {category === "debt" && (
@@ -1217,7 +1217,7 @@ export function Finance({
                   >
                     {p.archived ? "Вернуть" : "В архив"}
                   </button>
-                </div>
+                </div></details>
               </article>
             ))}
         </div>
@@ -1370,7 +1370,7 @@ export function Finance({
           .filter((l) => l.month === month)
           .map((l) => (
             <article key={l.category}>
-              <h2>{l.category || "Весь месяц"}</h2>
+              <details className="fold" open><summary>{l.category || "Весь месяц"}</summary>
               {metric("Лимит", l.amount)}
               {metric(
                 "Осталось",
@@ -1381,12 +1381,12 @@ export function Finance({
                     : report.expenses,
                 ),
               )}
-            </article>
+            </details></article>
           ))}
         <article>
-          <h2>Расходы по категориям</h2>
+          <details className="fold" open><summary>Расходы по категориям</summary>
           {[...report.breakdown].map(([key, n]) => metric(key, n))}
-        </article>
+        </details></article>
       </>
     );
   }
@@ -1485,7 +1485,7 @@ export function Finance({
         </div>
         <div>
           <article>
-            <h2>Денежный поток · {period(month)}</h2>
+            <details className="fold" open><summary>Денежный поток · {period(month)}</summary>
 
             {metric("Норма сбережений", pct(report.income - report.expenses, report.income))}
             <details>
@@ -1501,7 +1501,7 @@ export function Finance({
               pct(report.monthly, report.income),
             )}
             </details>
-          </article>
+          </details></article>
         </div>
       </div>
       </details>,

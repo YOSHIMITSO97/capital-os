@@ -953,8 +953,9 @@ test("portfolio on a narrow phone supports revaluation and privacy",async({page}
   await expect(page.locator('form [name="amount"]')).toHaveCount(0);
   await click("Рынки");
   await expect(page.locator(".invest .hero")).toContainText("+25");
+  await expect(page.locator(".holding .delta").first()).toHaveAttribute("data-sign","gain");
   await expect(page.locator(".holding")).toContainText("Тестовый фонд");
-  await page.locator(".holding summary").click();
+  await page.locator(".holding > summary").click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator(".invest")).toHaveCount(0);
@@ -1034,7 +1035,7 @@ test("catalog adds a fractional holding and preserves it across navigation",asyn
   await expect(page.locator(".invest .hero strong")).toContainText("250");
   await click("Главная");await expect(page.locator(".plot strong")).toContainText("250");
   await expect(page.locator(".marketTile")).toContainText("250");
-  await click("Открыть портфель");await page.locator(".holding summary").click();
+  await click("Открыть портфель");await page.locator(".holding > summary").click();
   await click("Открыть карточку · сегодня");
   await expect(page.locator(".desk")).toContainText("0,25 шт.");
   await page.getByLabel("Цена за единицу").fill("1200");
