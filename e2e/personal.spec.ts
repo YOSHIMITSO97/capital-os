@@ -953,8 +953,9 @@ test("portfolio on a narrow phone supports revaluation and privacy",async({page}
   await expect(page.locator('form [name="amount"]')).toHaveCount(0);
   await click("Рынки");
   await expect(page.locator(".invest .hero")).toContainText("+25");
+  await expect(page.locator(".holding .delta").first()).toHaveAttribute("data-sign","gain");
   await expect(page.locator(".holding")).toContainText("Тестовый фонд");
-  await page.locator(".holding summary").click();
+  await page.locator(".holding > summary").click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
   await page.getByLabel("Скрыть суммы").click();
   await expect(page.locator(".invest")).toHaveCount(0);
@@ -1034,7 +1035,7 @@ test("catalog adds a fractional holding and preserves it across navigation",asyn
   await expect(page.locator(".invest .hero strong")).toContainText("250");
   await click("Главная");await expect(page.locator(".plot strong")).toContainText("250");
   await expect(page.locator(".marketTile")).toContainText("250");
-  await click("Открыть портфель");await page.locator(".holding summary").click();
+  await click("Открыть портфель");await page.locator(".holding > summary").click();
   await click("Открыть карточку · сегодня");
   await expect(page.locator(".desk")).toContainText("0,25 шт.");
   await page.getByLabel("Цена за единицу").fill("1200");
@@ -1062,4 +1063,28 @@ test("switching at sign-in keeps only a blank sign-in illustration",async({page}
   await expect(page.locator(".signIn")).toHaveCount(0);
   await page.evaluate(()=>window.dispatchEvent(new Event("blur")));
   await expect(page.locator("#privacy p")).toBeVisible();
+});
+
+test("compact blocks remember choices and explanations stay tucked away",async({page})=>{
+  await page.setViewportSize({width:320,height:780});
+  await create(page);
+  const click=(n:string)=>button(page,n).click();
+  await click("Открыть пример");
+  await click("Свернуть До зарплаты");
+  await expect(page.locator(".dayBudget")).toBeHidden();
+  await expect(page.locator(".payList")).toBeVisible();
+  await click("Рынки");
+  await expect(page.getByText("С остатком",{exact:true})).toHaveCount(0);
+  await expect(page.locator(".holding .delta").first()).toBeVisible();
+  await click("Главная");
+  await click("Развернуть До зарплаты");
+  const help=page.locator(".dayBudget .hint");
+  await expect(help.locator("div")).toBeHidden();
+  await help.locator("summary").click();
+  await expect(help.locator("div")).toBeVisible();
+  await click("Свернуть Мои цели");
+  await expect(page.locator(".goalShelf")).toBeHidden();
+  await click("Развернуть Мои цели");
+  await expect(page.locator(".goalLine")).toHaveCount(5);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
 });

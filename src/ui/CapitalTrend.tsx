@@ -1,3 +1,4 @@
+import {Delta} from "./Details";
 import { useMemo, useState } from "react";
 import { project, type Journal } from "../core/journal";
 import { rubles } from "../core/ledger";
@@ -91,12 +92,10 @@ export function CapitalTrend({
   return (
     <div className="capitalTrend">
       <div className="plot">
-        <small>
-          Чистый капитал · {index === last ? "сейчас" : dateLabel(point.date)}
-        </small>
+        {index!==last&&<small>{dateLabel(point.date)}</small>}
         <strong>{rubles(point.n)}</strong>
         <div>
-          {difference(points[0].n, point.n)} · с {dateLabel(points[0].date)}
+          <Delta value={point.n-points[0].n}>{difference(points[0].n, point.n)}</Delta> · с {dateLabel(points[0].date)}
         </div>
         {last > 0 ? (
           <svg

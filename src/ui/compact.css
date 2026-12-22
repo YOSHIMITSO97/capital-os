@@ -1,0 +1,49 @@
+.pf .homeBlock:has(>.blockBody:empty){display:none}
+#root .pf .homeView .homeBlock:has(>.blockToggle){
+  background:var(--panel);border:1px solid var(--panel-border);border-radius:20px;
+  min-width:0;box-shadow:var(--panel-shadow);padding:4px var(--panel-pad);
+}
+#root .pf .homeBlock>.blockToggle,.pf .fold>summary{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;
+  width:100%;margin:0;padding:0;background:transparent;color:inherit;text-align:left;
+  font-size:17px;font-weight:650;letter-spacing:-.02em;line-height:1.25;cursor:pointer;white-space:normal;
+}
+.pf .blockToggle svg{flex:none;opacity:.7}
+.pf .blockToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+#root .pf .homeBlock[data-folded=true]>.blockToggle{color:var(--quiet);font-size:15px}
+.pf .blockBody[hidden]{display:none!important}
+.pf .blockBody{min-width:0;padding-bottom:10px}
+#root .pf .homeView .blockBody>:is(article,.marketTile,.capitalTrend,.plot,.cashCalendar,.questFocus,.debtMonth){
+  margin:0;padding:0;background:none;box-shadow:none;border:0;border-radius:0;
+}
+#root .pf .homeView [data-block=capital][data-folded=false]{
+  background:radial-gradient(ellipse at 95% -35%,#287ef3,transparent 65%),linear-gradient(145deg,#102649,#103893);
+  color:white;border:none;
+}
+#root .pf .homeView [data-block=capital] .plot{padding:0 0 6px}
+#root .pf .homeView [data-block=capital] .windows{margin:0 0 4px}
+#root .pf .homeView .blockBody .marketTile{text-align:left}
+.pf .marketTile .mix{margin-top:5px}
+.pf .marketTile .tileDelta{font-size:14px}
+.pf .marketTile .tileDelta:after{content:" ↗";color:var(--panel-blue)}
+#root .pf .homeBlock[data-short=true][data-folded=false]{display:flex;align-items:center;flex-direction:row-reverse}
+#root .pf .homeBlock[data-short=true][data-folded=false]>.blockToggle{width:44px;justify-content:center;flex:none}
+.pf .homeBlock[data-short=true] .blockBody{flex:1;padding:0}
+.pf .goalJump{display:flex;align-items:center;gap:4px;font-size:14px}
+.pf .homeBlock .goalLine{margin-top:3px;padding-top:6px}
+.pf .payUntil{display:block;margin-bottom:8px}
+.pf .fold>summary::-webkit-details-marker,.pf .hint>summary::-webkit-details-marker{display:none}
+.pf .fold>summary:after{content:"";flex:none;width:8px;height:8px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg);margin:0 6px 4px;opacity:.65}
+.pf .fold[open]>summary:after{transform:rotate(225deg);margin-bottom:-4px}
+.pf .fold[open]>summary{margin-bottom:6px}
+#root .pf details.hint{margin:0;border:0;padding:0}
+#root .pf details.hint>summary{display:grid;place-items:center;min-height:44px;width:44px;cursor:pointer;color:var(--panel-blue);list-style:none;padding:0}
+.pf details.hint>div{background:var(--panel-muted);padding:12px 14px;border-radius:14px;font-size:14px;line-height:1.5;margin:0 0 10px}
+.pf .dayBudget>details:not(.hint):not([open]){float:left;max-width:calc(100% - 48px)}
+.pf .dayBudget>.hint>summary{margin-left:auto}
+.pf .delta{font-variant-numeric:tabular-nums;font-weight:600;white-space:normal}
+#root .pf .delta[data-sign=gain]{color:var(--cash-in)}
+#root .pf .delta[data-sign=loss]{color:var(--cash-out)}
+#root .pf :is(.capitalTrend,.invest .hero) .delta[data-sign=gain]{color:#8bf6d7}
+#root .pf :is(.capitalTrend,.invest .hero) .delta[data-sign=loss]{color:#ffc7b6}
+#root .pf .delta[data-sign=flat]{color:inherit}

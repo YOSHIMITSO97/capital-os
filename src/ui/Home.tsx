@@ -11,15 +11,15 @@ const titles={
 };
 type Key=keyof typeof titles;
 const keys=Object.keys(titles) as Key[];
-type Layout={order:Key[];off:Key[];pin:string};
-const initial:Layout={order:keys,off:[],pin:""};
+type Layout={order:Key[];off:Key[];fold:Key[];pin:string};
+const initial:Layout={order:keys,off:[],fold:[],pin:""};
 const storage="capital.home.v1";
 function read():Layout{
   try{
     const x=JSON.parse(localStorage.getItem(storage)??"null");
     if(!Array.isArray(x?.order)||!Array.isArray(x?.off))return initial;
     const order=Array.from(new Set<Key>(x.order.filter((k:Key)=>keys.includes(k))));
-    return {order:[...order,...keys.filter(k=>!order.includes(k))],off:keys.filter(k=>x.off.includes(k)),pin:typeof x.pin==="string"?x.pin:""};
+    return {order:[...order,...keys.filter(k=>!order.includes(k))],fold:keys.filter(k=>Array.isArray(x.fold)&&x.fold.includes(k)),off:keys.filter(k=>x.off.includes(k)),pin:typeof x.pin==="string"?x.pin:""};
   }catch{return initial}
 }
 const Preview=createContext<{layout:Layout;update:(x:Layout)=>void}|null>(null);
@@ -49,10 +49,12 @@ export function Home({blocks,goals,edit,open}:{
   const sorted=[...goals].sort((a,b)=>Number(b.id===layout.pin)-Number(a.id===layout.pin)||
     Number(a.saved>=a.target)-Number(b.saved>=b.target)||a.due.localeCompare(b.due)||a.name.localeCompare(b.name,"ru"));
   const pinned=sorted.some(g=>g.id===layout.pin);
+  function toggle(k:Key){
+    apply({...layout,fold:layout.fold.includes(k)?layout.fold.filter(v=>v!==k):[...layout.fold,k]});
+  }
   const list=<article className="goalShelf">
-    <div className="homeHeading"><h2>Мои цели · {sorted.length}</h2><button onClick={open} aria-label="Открыть все цели"><ArrowUpRight size={20}/></button></div>
     {!sorted.length?<button className="link" onClick={open}>Создать первую цель</button>:<>
-      <small>{pinned?"Закреплённая сверху · остальные по сроку":"По сроку · выполненные внизу"}</small>
+      <button className="link goalJump" onClick={open} aria-label="Открыть все цели">{pinned?"Закреплённая сверху":"По сроку"}<ArrowUpRight size={16}/></button>
       {sorted.map(g=>{
         const top=g.id===layout.pin,done=g.saved>=g.target;
         const percent=Math.min(100,100*g.saved/g.target);
@@ -85,6 +87,19 @@ export function Home({blocks,goals,edit,open}:{
       <button className="primary" onClick={()=>{tune(false);window.scrollTo(0,0)}}>Завершить настройку</button>
     </article>}
     {!tuning&&!shown.length&&<p>Выберите блоки в настройках главной.</p>}
-    {shown.map(k=><div className="homeBlock" data-block={k} key={k}>{content[k]}</div>)}
+    {shown.map(k=>{
+      if(k==="month")return <div className="homeBlock" data-block={k} key={k}>{content[k]}</div>;
+      const folded=layout.fold.includes(k);
+      const compact=k==="analysis"||k==="forecast";
+      const title=k==="goals"?"Мои цели · "+sorted.length:k==="capital"?"Чистый капитал":k==="daily"?"Дневной бюджет":titles[k];
+      return <div key={k} className="homeBlock" data-block={k} data-folded={folded} data-short={compact}>
+        <button type="button" className="blockToggle" aria-expanded={!folded} aria-controls={"body-"+k}
+          aria-label={(folded?"Развернуть ":"Свернуть ")+titles[k]} onClick={()=>toggle(k)}>
+          {(!compact||folded)&&<span>{title}</span>}<ChevronDown size={18} aria-hidden="true"/>
+        </button>
+        <div id={"body-"+k} className="blockBody" hidden={folded}>{content[k]}</div>
+      </div>
+    })}
+
   </div>
 }

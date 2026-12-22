@@ -1,3 +1,4 @@
+import {Delta,Hint} from "./Details";
 import {Badge,MarketDesk,type Save} from "./Instrument";
 import {instruments} from "../core/instruments";
 import {today} from "../core/time";
@@ -9,7 +10,7 @@ import { rubles } from "../core/ledger";
 import { dateLabel } from "../core/time";
 import "./portfolio.css";
 
-const signed=(n:number)=>(n>0?"+":"")+rubles(n);
+const signed=(n:number)=><Delta value={n}>{(n>0?"+":"")+rubles(n)}</Delta>;
 const pct=(n:number)=>n.toLocaleString("ru-RU",{style:"percent",maximumFractionDigits:2});
 const roi=(n:number,b:number)=> b ? pct(n/b) : "Нет базы";
 export function Portfolio({journal,month,picker,navigate,save}:{
@@ -18,24 +19,24 @@ export function Portfolio({journal,month,picker,navigate,save}:{
   navigate:(page:string,action?:"buy"|"sell"|"value")=>void;
 }) {
   const [desk,show]=useState<string|null>(null);
-  const [filter,set]=useState("Все");
+
   const p=useMemo(()=>{try{return portfolio(journal,month)}catch{return null}},[journal,month]);
   if(desk!==null) return <MarketDesk journal={journal} save={save} initial={desk} close={()=>show(null)}/>;
   if(!p) return <article>{picker}<p role="alert">Не удалось рассчитать портфель. Проверьте период и суммы операций.</p></article>;
   const account=journal.items.some(i=>i.kind==="account"&&!i.archived);
   const active=p.rows.some(r=>!r.archived);
-  const visible=p.rows.filter(r=>filter==="Все" || (filter==="С остатком"?r.value>0:!r.value));
   return <section className="invest" aria-label="Инвестиционный портфель">
     <div className="marketHead"><h2>Портфель</h2><button onClick={()=>show("")}><Plus size={18}/> Каталог</button></div>
     {picker}
     <article className="hero">
-      <small>Стоимость портфеля</small>
+      <details className="fold" open><summary>Стоимость портфеля</summary>
       <strong>{rubles(p.value)}</strong>
       <p>Результат за месяц · {signed(p.change)}</p>
       <small>С начала учёта · {signed(p.result)}{p.basis>0 && " · "+roi(p.result,p.basis)}</small>
       {p.value>0&&<div className="mix">{p.rows.map((r,i)=><span key={r.key} style={{width:r.share*100+"%",background:["#79e5ce","#97baff","#ffcf82","#daafff"][i%4]}}/>)}</div>}
+      </details>
     </article>
-    <article className="marketTools">
+    <article className="marketTools"><details className="fold" open><summary>Операции</summary>
       <small>Цены вводятся вручную</small>
       {!p.rows.length && <p>Выберите инструмент в каталоге или создайте свой в «Моих активах».</p>}
       <div className="chips">
@@ -47,15 +48,12 @@ export function Portfolio({journal,month,picker,navigate,save}:{
         </>}
         {active && <button onClick={()=>navigate("Операции","value")}>Переоценить</button>}
       </div>
-      <details><summary>Как вести портфель</summary><small>Ручной учёт в рублях. Покупки и продажи только записываются в журнал. Для переоценки укажите полную новую стоимость позиции.</small></details>
+      <Hint label="Как вести портфель"><small>Ручной учёт в рублях. Покупки и продажи только записываются в журнал. Для переоценки укажите полную новую стоимость позиции.</small></Hint></details>
     </article>
     {!!p.rows.length && <>
       <article>
-        <h2>Структура портфеля</h2>
-        <div className="chips">{["Все","С остатком","Без остатка"].map(t=>
-          <button key={t} aria-pressed={filter===t} onClick={()=>set(t)}>{t}</button>)}</div>
-        {!visible.length && <p>Нет позиций по этому фильтру.</p>}
-        {visible.map(r=>{
+        <details className="fold" open><summary>Структура портфеля</summary>
+        {p.rows.map(r=>{
           const item=instruments.get(journal.items.find(a=>a.key===r.key)?.instrument??"");
           return <details key={r.key} className="holding">
           <summary><span className="positionLine"><Badge item={item}/><span><b>{r.name}{r.archived && " · архив"}</b><small>{item?.symbol??"Вручную"} · {pct(r.share)}</small></span></span>
@@ -67,7 +65,7 @@ export function Portfolio({journal,month,picker,navigate,save}:{
           <p>Последняя запись · {dateLabel(r.last)}</p>
           <p>На старте · {rubles(r.opening)}<br/>Покупки · {rubles(r.purchases)}<br/>Продажи · {rubles(r.sales)}</p>
           <b>С начала учёта · {signed(r.result)} · {roi(r.result,r.basis)}</b>
-        </details>})}
+        </details>})}</details>
       </article>
       <article><details>
         <summary>Расчёт результата за месяц</summary>
@@ -92,7 +90,7 @@ function HistoryLine({journal,id,month}:{journal:Journal;id:string;month:string}
   }
   if(values.length<2)return null;
   const points=values.slice(-30),min=Math.min(...points),max=Math.max(...points);
-  return <div><small>Стоимость позиции после операций · включая покупки и продажи</small>
+  return <div><Hint label="Что показывает график">Стоимость позиции после операций, включая покупки и продажи.</Hint>
     <svg role="img" aria-label="Изменение стоимости позиции" viewBox="0 0 300 68">
       <polyline fill="none" stroke="currentColor" strokeWidth="2.5" points={points.map((v,i)=>[3+i*294/(points.length-1),max===min?34:64-60*(v-min)/(max-min)].join(",")).join(" ")}/>
     </svg>
@@ -103,9 +101,9 @@ export function PortfolioTile({journal,day,open}:{journal:Journal;day:string;ope
   const p=useMemo(()=>{try{return portfolio(journal,day.slice(0,7),day)}catch{return null}},[journal,day]);
   if(!p)return <button className="link" onClick={open}>Проверить портфель →</button>;
   return <button className="marketTile" onClick={open} aria-label="Открыть портфель">
-    <span>Инвестиции <span>↗</span></span>
+
     <b>{rubles(p.value)}</b>
-    <span className={p.change<0?"down":"up"}>{signed(p.change)} за месяц</span>
+    <span className="tileDelta">{signed(p.change)} за месяц</span>
     {p.value>0&&<span className="mix">{p.rows.filter(r=>r.value).map((r,i)=><span key={r.key} style={{width:r.share*100+"%",background:["#0fb295","#5888ef","#dd962b","#ae77df"][i%4]}}/>)}</span>}
   </button>
 }
