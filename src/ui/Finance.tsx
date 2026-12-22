@@ -1,3 +1,4 @@
+import {Hint} from "./Details";
 import { Home } from "./Home";
 import { Daily } from "./Daily";
 import { Portfolio, PortfolioTile } from "./Portfolio";
@@ -543,11 +544,11 @@ export function Finance({
                     "available",
                     pos?.available,
                   )}
-                  <small>
+                  <Hint label="Доступность денег">
                     0 — средства заблокированы. Пусто — доступен весь остаток,
                     для вклада по умолчанию 0. Для доступного вклада укажите
                     сумму.
-                  </small>
+                  </Hint>
                 </>
               )}
               {category === "debt" && (
@@ -561,10 +562,10 @@ export function Finance({
                     String(pos?.term ?? 0),
                     "number",
                   )}
-                  <small>
+                  <Hint label="Новый кредит">
                     При зачислении нового кредита укажите начальный долг 0 и
                     добавьте «Получение кредита».
-                  </small>
+                  </Hint>
                 </>
               )}
             </>
@@ -683,8 +684,8 @@ export function Finance({
     );
     return (
       <article key={g.id}>
+        <details className="fold" open><summary>{g.name}</summary>
         <div className="row">
-          <b>{g.name}</b>
           <button onClick={() => start(g.id)}>Изменить</button>
         </div>
         <p>
@@ -720,6 +721,7 @@ export function Finance({
           </details>
         )}
         </>}
+        </details>
       </article>
     );
   });
@@ -802,9 +804,9 @@ export function Finance({
         return (
           <>
             <h3>Сравнение стратегий</h3>
-            <small>
+            <Hint label="Период расчёта">
               С {period(first)} · после оставшихся платежей текущего месяца.
-            </small>
+            </Hint>
             {(outlook.undated || !!outlook.current?.unknown.length) && <p role="alert">График приблизительный. Для долгов без даты предполагаем платёж первого числа следующего месяца.</p>}
             {outlook.futurePayment && <p role="alert">Будущие ручные платежи могут совпадать с графиком. В прогнозе учтён только расчётный график будущих месяцев.</p>}
             {outlook.missing && (
@@ -852,11 +854,11 @@ export function Finance({
                   {method && (
                     <details>
                       <summary>Приоритеты по текущим остаткам</summary>
-                      <small>
+                      <Hint label="Как выбран приоритет">
                         Ориентир на сегодня. После обязательных платежей порядок
                         пересчитывается среди кредитов, по которым уже начались
                         выплаты.
-                      </small>
+                      </Hint>
                       {debts
                         .filter((d) => d.balance || d.accrued)
                         .sort((a, b) =>
@@ -990,13 +992,13 @@ export function Finance({
           Лавина — сначала высокая ставка. Снежный ком — меньший остаток. Для
           отдельного сценария оставьте второе поле пустым.
         </p>
-        <small>
+        <Hint label="Условия расчёта долга">
           Оценка, без будущих комиссий. Проценты за месяц — годовая ставка / 12
           с первого платежа. Без даты начинаем с первого числа следующего
           месяца. Исходный график без перераспределения. Для сокращения срока
           сохраняем общий бюджет, для снижения платежа уменьшаем взнос
           пропорционально остатку после доплаты. Условия банка могут отличаться.
-        </small>
+        </Hint>
       </article>
     );
   }
@@ -1054,10 +1056,10 @@ export function Finance({
                   </div>
                 ))}
               </div>
-              <small>
+              <Hint label="Что такое свободный поток">
                 Свободный поток равен доходам за вычетом расходов и погашенной
                 части основного долга. Текущий месяц может быть неполным.
-              </small>
+              </Hint>
             </article>
             <ExpenseInsights j={j} month={month} />
           </>
@@ -1148,9 +1150,9 @@ export function Finance({
               Калькулятор досрочного погашения
             </button>
             {calculator && projection()}
-            <small>
+            <Hint label="Состав обязательств">
               Обязательства — основной долг и начисленные непогашенные проценты.
-            </small>
+            </Hint>
           </article>
         )}
         {category === "debt" && (
@@ -1617,10 +1619,10 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
     <article>
       <details>
         <summary>Резерв при потере дохода</summary>
-        <small>
+        <Hint label="Как рассчитан резерв">
           Считаем оставшиеся расходы и платежи по долгам с {dateLabel(asOf)} до конца месяца.
           Затем добавляем полные месяцы без дохода. Уже оплаченные части связанных планов вычтены.
-        </small>
+        </Hint>
         <div className="chips">
           {[1, 3, 6, 12].map((n) => (
             <button
@@ -1681,9 +1683,9 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
             />{" "}
             Без доходов все 12 месяцев
           </label>
-          <small>
+          <Hint label="Как учитывается резерв">
             Резерв остаётся неприкосновенным даже при потере дохода.
-          </small>
+          </Hint>
           <label>
             Неприкосновенный резерв, ₽
             <input
@@ -1732,10 +1734,10 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
                   ))}
                 <details>
                   <summary>Сравнить остатки по целям</summary>
-                  <small>
+                  <Hint label="Как сравниваются цели">
                     Сколько останется накопить к сроку или к концу 12 месяцев,
                     если срок позже.
-                  </small>
+                  </Hint>
                   {a.goals
                     .filter((g) => !g.expired)
                     .map((g) => (
@@ -1796,14 +1798,14 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
                     </p>
                   ))}
                 </details>
-                <small>
+                <Hint label="Условия распределения">
                   Ручные накопления входят в доступные деньги. Сначала учитываем
                   накопленное, затем новые взносы. Сохраняем резерв с учётом
                   будущих обязательных платежей. Остаток текущего месяца
                   учитываем. Потоки следующих месяцев доступны только в
                   последний день месяца. Для резерва учитываем списания до
                   поступлений за тот же день. Это расчёт без переводов.
-                </small>
+                </Hint>
               </>
             )
           )}

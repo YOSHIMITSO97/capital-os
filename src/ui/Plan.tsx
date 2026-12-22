@@ -1,3 +1,4 @@
+import {Hint} from "./Details";
 import { BudgetHealth } from "./BudgetHealth";
 import { stress } from "../core/stress";
 import { Month } from "./Month";
@@ -79,10 +80,10 @@ export function Plan({ journal }: { journal: Journal }) {
         </p>
       )}
       <article>
-        <h2>Сценарий на месяц</h2>
-        <small>
+        <details className="fold" open><summary>Сценарий на месяц</summary>
+        <Hint label="Как работает сценарий">
           Суммы прибавляются к плану каждый месяц. Журнал не меняется.
-        </small>
+        </Hint>
         <label>
           Дополнительный доход, ₽
           <input
@@ -118,10 +119,10 @@ export function Plan({ journal }: { journal: Journal }) {
         >
           Сбросить сценарий
         </button>
-      </article>
+      </details></article>
       {end && (
         <article>
-          <h2>Доступные деньги</h2>
+          <details className="fold" open><summary>Доступные деньги</summary>
           {line("Сейчас", base.liquid)}
           {line("На начало прогноза полных месяцев", result.opening.liquid)}
           {line("В конце периода", end.liquid)}
@@ -131,18 +132,18 @@ export function Plan({ journal }: { journal: Journal }) {
               {rubles(-gap.liquid)}
             </p>
           )}
-          <small>
+          <Hint label="Порядок списаний">
             В один день сначала учитываем списания. Для дополнительных сумм
             расход ставим на первое число, доход — на последнее. Если срок
             первого платежа уже наступил или не задан, используем первое число
             следующего месяца. При дефиците расчёт продолжает учитывать все
             платежи по графику.
-          </small>
-        </article>
+          </Hint>
+        </details></article>
       )}
       {adjusted && (
         <article>
-          <h2>Платёжный календарь</h2>
+          <details className="fold" open><summary>Платёжный календарь</summary>
           {firstLow && (
             <p role="alert">
               Нехватка до поступлений · {dateLabel(firstLow.date)} ·{" "}
@@ -176,7 +177,7 @@ export function Plan({ journal }: { journal: Journal }) {
                 ))}
               </details>
             ))}
-        </article>
+        </details></article>
       )}
       {result.futurePayment && <p role="alert">Прогноз учитывает договорный график. Ручные платежи будущих месяцев не включены. Рейтинг сценариев отключён.</p>}
       <BudgetHealth p={result} />
@@ -184,7 +185,7 @@ export function Plan({ journal }: { journal: Journal }) {
       {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}
       {adjusted && (
         <article>
-          <h2>Помесячный план</h2>
+          <details className="fold" open><summary>Помесячный план</summary>
           {adjusted.map((r) => (
             <details key={r.m}>
               <summary>
@@ -199,10 +200,10 @@ export function Plan({ journal }: { journal: Journal }) {
               {line("Чистый капитал", r.wealth)}
             </details>
           ))}
-        </article>
+        </details></article>
       )}
       <article>
-        <h2>Как рассчитано</h2>
+        <details className="fold"><summary>Как рассчитано</summary>
         <p>
           Полные месяцы с {period(rows[0].m)} начинаются с прогноза на конец
           текущего месяца. В текущем месяце по графику сначала погашаются уже
@@ -218,7 +219,7 @@ export function Plan({ journal }: { journal: Journal }) {
           раньше, начинаем со следующего месяца. В базовом плане будущие
           комиссии, переоценка и доходность активов не моделируются.
         </p>
-      </article>
+      </details></article>
     </>
   );
 }
@@ -243,7 +244,7 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
   } catch {}
   return (
     <article>
-      <h2>Симулятор решений</h2>
+      <details className="fold" open><summary>Симулятор решений</summary>
       <small>
         Разовая сумма в конце {period(p.first)} после платежей. Доступно по
         сценарию месяца · {rubles(p.rows[0].liquid)}.
@@ -268,17 +269,17 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
           />
         </label>
       ))}
-      <small>
+      <Hint label="Какие ставки вводить">
         Введите обе эффективные ставки после налогов и комиссий. Для инвестиций
         возможен убыток до −100%. Ставки сценарные, максимум 1 000%. Для обычной
         траты оставьте стоимость пустой.
-      </small>
+      </Hint>
       {results ? (
         <>
           <h3>На конец {period(p.rows.at(-1)!.m)}</h3>
-          <small>
+          <Hint label="С чем сравниваются варианты">
             Изменение капитала относительно денег на счёте без процентов
-          </small>
+          </Hint>
           <section aria-label="Сравнение с резервом">
             <h3>Сравнение с резервом</h3>
             {results[0].incomplete ? <p>Проверьте сроки и ручные планы платежей. Рейтинг недоступен.</p> :
@@ -358,7 +359,7 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
       <button className="link" onClick={() => set(["", "", "", "", ""])}>
         Очистить сравнение
       </button>
-    </article>
+    </details></article>
   );
 }
 
