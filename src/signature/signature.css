@@ -1,0 +1,701 @@
+#root:has(.phone.s2) {
+  padding: 0;
+  max-width: 560px;
+}
+#root .enable05 {
+  padding: 10px 16px;
+  margin-block: 8px;
+  width: 100%;
+}
+.phone.s2 {
+  --base: #eff3f9;
+  --ink: #0c1b33;
+  --muted: #516078;
+  --line: #162d5515;
+  --surface: #ffffffef;
+  --accent: #0f52ca;
+  --soft: #ecf2ff;
+  --up: #007050;
+  --negative: #a83238;
+  --amber: #884308;
+  --float: var(--surface);
+  --material: var(--surface);
+  --shadow:
+    0 12px 19px -10px #1e427e21, 0 3px 6px -4px #21355916, inset 0 1px 0 #fff;
+  --glass: blur(15px);
+  --modal-shadow: 0 12px 32px #0001;
+  --focus: var(--accent);
+  --contact: var(--shadow);
+  color: var(--ink);
+  background: var(--base);
+  container-type: inline-size;
+  min-height: 100dvh;
+  color-scheme: light;
+  font:
+    500 14px/1.43 Manrope,
+    sans-serif;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.02em;
+}
+.phone.s2[data-theme="dark"] {
+  --base: #0a1221;
+  --ink: #f1f5ff;
+  --muted: #b0bfd8;
+  --line: #a7c4f524;
+  --surface: #1a2537;
+  --accent: #9dc2ff;
+  --up: #75e8be;
+  --soft: #26344e;
+  --negative: #ffadb4;
+  --amber: #fbd190;
+  --shadow: 0 12px 24px -8px #0007, 0 4px 8px -4px #0006, inset 0 1px #ffffff18;
+  color-scheme: dark;
+}
+.s2 button {
+  letter-spacing: inherit;
+  line-height: 1.28;
+}
+.s2 button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.s2 button:disabled {
+  opacity: 0.54;
+}
+.s2 .top {
+  padding: calc(8px + env(safe-area-inset-top)) 20px 38px;
+}
+.s2 .top[data-bg="custom"] {
+  --cos-ink: white;
+  --cos-base: #163367;
+  color: white;
+}
+.s2 .top.financial22 {
+  padding-bottom: 43px;
+}
+.s2 .back05,
+.s2 .shade05 {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: -1;
+}
+#root .s2 .unified22 h1:before {
+  display: none;
+}
+#root .s2 .unified22 h1 {
+  margin: 0;
+  color: inherit;
+  display: block;
+  font-weight: 780;
+  font-size: clamp(16px, 5.5cqw, 22px);
+}
+#root .s2 .unified22 button + h1 {
+  font-size: clamp(13px, 3.8cqw, 17px);
+}
+.s2 .unified22 .brand {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 830;
+}
+.s2 .brand i {
+  height: 16px;
+  width: 10px;
+  border-inline: 3px solid;
+  transform: skewX(-25deg);
+}
+.s2 .ib {
+  display: grid;
+  place-items: center;
+}
+.s2 .label22 .ib[aria-label="Заблокировать"] svg {
+  width: 30px;
+  height: 30px;
+  border-radius: 100%;
+  box-shadow:
+    0 3px 10px #33598528,
+    inset 0 0 6px white;
+  padding: 6px;
+}
+.s2 .financial22 .chron21 {
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.s2 .financial22 .delta {
+  color: #005a42;
+}
+.s2 .financial22 .delta.negative {
+  color: #912042;
+}
+.s2 .financial22.onblue .delta {
+  color: #c3ffe4;
+}
+.s2 .financial22.onblue .delta.negative {
+  color: #ffe0e4;
+}
+#root .s2 .plot.track21 {
+  border: 0;
+  padding: 0;
+  position: relative;
+  background: none;
+  cursor: crosshair;
+  border-radius: 0;
+  overflow: visible;
+}
+#root .s2 .plot.track21 svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.s2 .track21 .point {
+  display: block;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px #ffffffb0;
+}
+.s2 .deck05,
+.s2 .sigForm,
+.s2 .goals05 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.s2 .deck05 {
+  background: var(--base);
+  border-radius: 24px 24px 0 0;
+  padding: 13px 15px calc(88px + env(safe-area-inset-bottom));
+  margin-top: -30px;
+  position: relative;
+}
+.s2 .sigCard,
+#root .s2 .pf article {
+  display: block;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  border-radius: 20px;
+  padding: 14px 16px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  border: none;
+  text-align: left;
+}
+.s2 .sigCard.sigForm {
+  display: grid;
+}
+.s2 .duo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.s2 .sigCard.tile05 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 9px;
+  min-height: 121px;
+  overflow: hidden;
+  padding-bottom: 48px;
+}
+.s2 .tile05 img,
+.s2 .portfolio05 img {
+  position: absolute;
+  object-fit: contain;
+  right: 4px;
+  bottom: 2px;
+  height: 64px;
+  width: 68px;
+  pointer-events: none;
+}
+.s2 .tile05 b,
+.s2 .portfolio05 strong {
+  font-size: clamp(15px, 4.55cqw, 19px);
+  font-weight: 680;
+  z-index: 1;
+  letter-spacing: -0.04em;
+}
+.s2 .quick05 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 12px 10px;
+}
+.s2 .quick05 button {
+  font-size: clamp(10px, 3.08cqw, 13px);
+  font-weight: 650;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  align-items: center;
+}
+.s2 .quick05 i {
+  background: var(--soft);
+  border-radius: 16px;
+  display: grid;
+  width: 41px;
+  height: 41px;
+  place-items: center;
+  color: var(--accent);
+  box-shadow: 0 4px 6px -3px #1e427e19;
+}
+.s2 .h05,
+.s2 h2 {
+  color: inherit;
+  font-size: 18px;
+  font-weight: 790;
+  letter-spacing: -0.04em;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin: -5px 0 0;
+}
+.s2 .rail05 {
+  display: flex;
+  overflow: auto;
+  gap: 12px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  margin: 0 -15px -15px;
+  padding: 0 15px 15px;
+}
+.s2 .rail05 > * {
+  scroll-snap-align: center;
+  flex: none;
+}
+.s2 .payment05 {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 87%;
+  min-height: 99px;
+}
+.s2 .payment05 b {
+  font-size: 17px;
+}
+.s2 .payment05 img,
+.s2 .account05 img {
+  width: 43px;
+  height: 42px;
+  object-fit: contain;
+}
+.s2 .payment05 small {
+  grid-column: 1/-1;
+  color: var(--accent);
+}
+.s2 .portfolio05 {
+  position: relative;
+  min-height: 103px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 98px;
+}
+.s2 .portfolio05 button {
+  display: grid;
+  gap: 7px;
+  width: auto;
+  flex-shrink: 0;
+  max-width: 78%;
+}
+.s2 .portfolio05 .thumb21 {
+  min-width: 0;
+  overflow: hidden;
+}
+.s2 .portfolio05 img {
+  width: 88px;
+  height: 90px;
+  bottom: 6px;
+  right: 12px;
+}
+.s2 .goal05 {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  background-position: center;
+  background-size: cover;
+  color: white;
+}
+.s2 .goal05 button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: end;
+  gap: 6px;
+  text-align: left;
+  padding: 14px;
+  width: 100%;
+  min-height: 120px;
+  align-items: center;
+}
+.s2 .goal05 small,
+.s2 .goal05 progress {
+  color: white;
+  grid-column: 1/-1;
+}
+.s2 .goal05 progress {
+  width: 100%;
+  height: 5px;
+  accent-color: #7dc1ff;
+}
+.s2 .goals05 button {
+  min-height: 184px;
+  font-size: 18px;
+}
+.s2 .goal05 label {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  background: #071e396e;
+  border-radius: 22px;
+}
+.s2 .goal05 input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.s2 .sigRow,
+.s2 .link05,
+.s2 .account05,
+.s2 .impact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.s2 .link05,
+.s2 .account05 {
+  width: 100%;
+  text-align: left;
+  font-weight: 640;
+  min-height: 52px;
+}
+.s2 .account05 {
+  min-height: 65px;
+}
+.s2 .account05 span,
+.s2 .link05 span {
+  flex: 1;
+}
+.s2 small,
+.s2 .quiet {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 530;
+  line-height: 1.45;
+  margin: 3px 0;
+}
+.s2 .sigRow + .sigRow,
+.s2 .account05 + .account05,
+.s2 .link05 + .link05 {
+  border-top: 1px solid var(--line);
+}
+.s2 .ring05 {
+  display: grid;
+  place-items: center;
+  margin: 10px auto 16px;
+  border-radius: 100%;
+  width: 154px;
+  height: 154px;
+}
+.s2 .ring05 span {
+  display: grid;
+  align-content: center;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 50%;
+  width: 115px;
+  height: 115px;
+  font-weight: 750;
+}
+.s2 .link05 i {
+  height: 10px;
+  width: 10px;
+  border-radius: 10px;
+}
+.s2 .link05 b {
+  margin-left: auto;
+}
+.s2 .sigForm label,
+.s2 .sigForm input,
+.s2 .sigForm select,
+.s2 .sigForm textarea,
+.s2 .pf :is(input, textarea, select) {
+  color: var(--ink);
+  min-width: 0;
+  max-width: 100%;
+}
+.s2 .sigForm label {
+  display: block;
+  margin: 7px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.s2
+  .sigForm
+  :is(input, select, textarea):not([type="checkbox"], [type="radio"]),
+.s2 .pf :is(input, textarea, select):not([type="checkbox"], [type="radio"]) {
+  width: 100%;
+  display: block;
+  border: 1px solid var(--line);
+  font-size: 16px;
+  background: var(--base);
+  border-radius: 14px;
+  padding: 9px;
+  min-height: 44px;
+  line-height: 1.45;
+  font-family: inherit;
+  margin-top: 3px;
+}
+.s2 .sigForm input[type="checkbox"] {
+  vertical-align: middle;
+  width: 19px;
+  height: 19px;
+  margin: 2px 6px 2px 0;
+}
+.s2 .sigForm button,
+.s2 .pf .link {
+  color: var(--accent);
+  min-width: 44px;
+  font-weight: 650;
+}
+.s2 .sigForm .primary {
+  padding: 10px 13px;
+  text-align: center;
+}
+.s2 .sigForm button svg {
+  vertical-align: middle;
+}
+.s2 .sigForm button[aria-pressed="true"],
+.s2 .sigRow[aria-pressed="true"] {
+  background: var(--soft);
+  border-radius: 12px;
+}
+.s2 .swatch05 {
+  padding: 6px;
+  font-size: 13px;
+}
+.s2 .swatch05 i {
+  height: 48px;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+  display: block;
+  margin-bottom: 5px;
+}
+.s2 .sigForm summary,
+.s2 summary {
+  min-height: 44px;
+  padding: 11px 0;
+  cursor: pointer;
+  font-weight: 670;
+  color: var(--accent);
+}
+.s2 .sigForm .sigRow {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.s2 .sigForm .sigRow button {
+  font-size: 13px;
+  padding: 4px;
+}
+.s2 .impact {
+  font-size: 13px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+.s2 .note05,
+.s2 [role="alert"] {
+  color: var(--amber);
+}
+.s2 .sync05 {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+#root .s2 nav {
+  display: grid;
+  position: fixed;
+  grid-template-columns: 1fr 1.05fr 1.05fr 1.39fr 0.88fr;
+  box-shadow: 0 -3px 18px #041e4d07;
+  width: 100%;
+  max-width: 560px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 0;
+  bottom: 0;
+  padding: 7px 5px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  backdrop-filter: var(--glass);
+  border: 0;
+  border-top: 1px solid var(--line);
+  gap: 0;
+  z-index: 6;
+}
+#root .s2 nav button {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  color: var(--muted);
+  font-size: clamp(9px, 2.7cqw, 12px);
+  background: none;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+#root .s2 nav [aria-current] {
+  color: var(--accent);
+}
+.s2 .pf .row,
+.s2 .sigRow {
+  min-width: 0;
+}
+.s2 .pf fieldset {
+  margin: 0;
+  min-width: 0;
+}
+.s2 .pf article + article {
+  margin-top: 12px;
+}
+.s2 .pf p,
+.s2 .pf h3,
+.s2 .pf h2,
+.s2 .pf label {
+  color: inherit;
+}
+@container (max-width:365px) {
+  .s2 .unified22 .brand {
+    font-size: 10px;
+    gap: 5px;
+  }
+  .s2 .label22 .ib[aria-label="Заблокировать"] {
+    display: none;
+  }
+  .s2 .top {
+    padding-inline: 14px;
+  }
+  .s2 .deck05 {
+    padding-inline: 11px;
+  }
+  .s2 .tile05 img {
+    width: 59px;
+    height: 54px;
+  }
+  .s2 .duo {
+    gap: 9px;
+  }
+  .s2 .sigCard.tile05 {
+    padding-inline: 10px;
+  }
+  .s2 .payment05 {
+    width: 96%;
+  }
+  .s2 .top.financial22 .chron21 .stamp {
+    font-size: 10px;
+  }
+}
+
+#root:has(.s2) > .connection.online {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  left: -1000px;
+  overflow: hidden;
+}
+.s2 strong,
+.s2 b {
+  font-size: inherit;
+  margin: 0;
+  letter-spacing: inherit;
+}
+.s2 .sigCard > strong,
+.s2 .sigForm h2 {
+  font-size: 17px;
+}
+.s2 .quick05 i {
+  border: 0;
+}
+.s2 .goal05 button {
+  color: white;
+}
+.s2 [data-art] {
+  aspect-ratio: 1;
+}
+.s2 .chron21 .readout .delta {
+  overflow-wrap: anywhere;
+}
+.s2 .sync05 [role="alert"] {
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid currentColor;
+  border-radius: 12px;
+}
+#root .s2 .pf .sigCard {
+  color: var(--ink);
+}
+.s2 .plot.track21:before,
+.s2 .plot.track21:after {
+  display: none;
+}
+.s2 .plot.track21 .point {
+  border: none;
+  right: auto;
+  top: auto;
+}
+.s2 .capture05 .sigRow strong {
+  font-size: 16px;
+}
+.s2 .deck05 > div:has(> .portfolio05) .portfolio05 button {
+  position: relative;
+  max-width: 71%;
+}
+@container (max-width:365px) {
+  .s2 .rail05 {
+    margin-inline: -11px;
+    padding-inline: 11px;
+  }
+  .s2 .portfolio05 {
+    padding-right: 79px;
+  }
+  .s2 .portfolio05 img {
+    width: 72px;
+    right: 5px;
+  }
+}
+#root .s2 .plot.track21 svg {
+  margin: 0;
+  max-width: none;
+  touch-action: pan-y pinch-zoom;
+}
+#root .s2 .top .plot.track21 {
+  color: inherit;
+}
+#root .s2 .lab21 .plot.track21 {
+  color: var(--accent);
+}
+.s2 .capture05 .impact b {
+  font-size: 13px;
+  font-weight: 700;
+}
+.s2 .chron21 .readout .sum {
+  font-variant-numeric: tabular-nums;
+}
+.s2 .capture05 .sigCard > textarea {
+  font-weight: 500;
+}

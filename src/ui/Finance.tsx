@@ -270,6 +270,10 @@ export function Finance({
           ...(pos?.instrument?{instrument:pos.instrument,quantity:get("openingUnits")} : {}),
           archived: !!pos?.archived,
           rate: val("rate"),
+          ...(category==="debt" && (j.signature?.enabled || pos?.missingRate) && !get("rate")?{missingRate:true}:{}),
+          ...(category==="debt" && get("type")==="Кредитная карта" && (get("cardLimit") || get("graceEnd") || get("graceAmount"))?{
+            cardTerms:{asOf:get("termsDate")||current,...(get("cardLimit")?{limit:val("cardLimit")}:{}),...(get("graceEnd")?{graceEnd:get("graceEnd")}:{}),...(get("graceAmount")?{graceAmount:val("graceAmount")}:{})}
+          }:{}),
           payment: val("payment"),
           due: get("due"),
           term: Number(get("term")),
@@ -553,7 +557,14 @@ export function Finance({
               )}
               {category === "debt" && (
                 <>
-                  {cash("Годовая ставка, %", "rate", pos?.rate)}
+                  {cash("Годовая ставка, %", "rate", pos?.missingRate?undefined:pos?.rate)}
+                  {(j.signature?.enabled || pos?.cardTerms) && <details open={pos?.type==="Кредитная карта"}><summary>Условия кредитной карты</summary>
+                     <small>Для типа «Кредитная карта». Укажите данные выписки. Лимит не входит в капитал.</small>
+                     {cash("Общий лимит, ₽","cardLimit",pos?.cardTerms?.limit)}
+                     {field("Льготный период до","graceEnd",pos?.cardTerms?.graceEnd,"date")}
+                     {cash("Для сохранения льготы, ₽","graceAmount",pos?.cardTerms?.graceAmount)}
+                     {field("Дата выписки","termsDate",pos?.cardTerms?.asOf??current,"date")}
+                  </details>}
                   {cash("Обязательный платёж, ₽", "payment", pos?.payment)}
                   {field("Следующий платёж", "due", pos?.due, "date")}
                   {field(
@@ -1186,7 +1197,13 @@ export function Finance({
                 {category === "debt" && (
                   <>
                     {metric("Начислено", p.accrued)}
-                    {metric("Ставка", decimal(p.rate) + "%")}
+                    {metric("Ставка", p.missingRate?"Не указана":decimal(p.rate) + "%")}
+                    {p.cardTerms && <>
+                      <small>Выписка на {dateLabel(p.cardTerms.asOf)}. После платежа обновите условия по данным банка.</small>
+                      {p.cardTerms.limit!=null&&metric("Кредитный лимит",p.cardTerms.limit)}
+                      {p.cardTerms.graceEnd&&metric("Льготный период до",dateLabel(p.cardTerms.graceEnd))}
+                      {p.cardTerms.graceAmount!=null&&metric("Для сохранения льготы",p.cardTerms.graceAmount)}
+                    </>}
                     {metric("Платёж", p.payment)}
                     <small>
                       {p.balance || p.accrued ? "Активен" : "Погашен"} ·{" "}

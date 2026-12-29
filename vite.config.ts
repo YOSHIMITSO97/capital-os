@@ -39,6 +39,19 @@ export default defineConfig({
     headers: { "X-Capital-Until": String(Date.now() + 3600000) },
     allowedHosts: process.env.PREVIEW_HOST ? [process.env.PREVIEW_HOST] : [],
   },
+  build: {
+    assetsInlineLimit: (path) => (path.endsWith(".webp") ? true : undefined),
+    rollupOptions: {
+      output: {
+        assetFileNames: (asset) =>
+          asset.names[0]?.endsWith(".traineddata.gz")
+            ? "ocr-v1/[name][extname]"
+            : asset.names[0]?.endsWith(".mjs")
+              ? "assets/[name]-[hash].js"
+              : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   plugins: [
     {
       name: "local-demo",
@@ -64,6 +77,7 @@ export default defineConfig({
       srcDir: "src",
       filename: "sw.js",
       injectManifest: {
+        globIgnores: ["**/tesseract-core-*.js", "**/*.traineddata.gz"],
         globPatterns: ["**/*.{html,js,css,png,woff2}"],
       },
     }),

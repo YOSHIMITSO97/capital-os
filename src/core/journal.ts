@@ -27,6 +27,9 @@ export const classes = {
   debt: ["Кредит", "Кредитная карта", "Рассрочка", "Ипотека", "Прочий долг"],
 };
 export type Position = Item & {
+  // Statement terms, never part of personal funds or a source of realised income.
+  cardTerms?: { limit?: number; graceEnd?: string; graceAmount?: number; asOf: string };
+  missingRate?: boolean;
   instrument?:string;
   quantity?:string;
   type: string;
@@ -68,6 +71,8 @@ export type Goal = {
 };
 export type Limit = { month: string; category: string; amount: number };
 export type Journal = {
+  capture?: import("../capture/model").CaptureStore;
+  signature?: import("../signature/preferences").Preferences;
   version: 3;
   questRewards?: readonly Reward[];
   questRevisions?: readonly Revision[];
@@ -178,9 +183,17 @@ export function project(
         typeof p.archived === "boolean" &&
         (!p.due || validDate(p.due)),
     );
+    if (p.cardTerms) {
+      const t=p.cardTerms
+      assert(p.kind==="debt" && p.type==="Кредитная карта" && validDate(t.asOf) &&
+        (t.graceEnd===undefined||validDate(t.graceEnd)) &&
+        (t.limit===undefined||amount(t.limit)) && (t.graceAmount===undefined||amount(t.graceAmount)),
+        "Проверьте параметры кредитной карты")
+    }
     items.set(p.key, {
       ...p,
       balance: p.date <= cutoff ? p.opening : 0,
+      ...(p.instrument && p.date > cutoff ? { quantity: "0" } : {}),
       accrued: 0,
     });
   }
@@ -409,6 +422,7 @@ export function forecast(
   const debts = input
     .filter((x) => x.balance || x.accrued)
     .map((x) => ({ ...x }));
+  assert(!debts.some(d=>d.missingRate), "Для расчёта укажите ставку. При беспроцентном долге введите 0.")
   const rank = typeof order === "string" ? null : new Map(order.map((id,i)=>[id,i]));
   const opening = sum(debts.map((d) => safe(d.balance + d.accrued)));
   const closed: string[] = [];

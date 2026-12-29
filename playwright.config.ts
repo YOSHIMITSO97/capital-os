@@ -14,6 +14,8 @@ export default defineConfig({
       name: "mobile-webkit",
       testMatch: [
         "**/personal.spec.ts",
+        "**/capture-file.spec.ts",
+        "**/signature.spec.ts",
         "**/update.spec.ts",
         "**/storage.spec.ts",
         "**/lifecycle.spec.ts",
