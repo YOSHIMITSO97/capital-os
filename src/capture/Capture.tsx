@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import {
   Clipboard,
   ScanText,
@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { project, sum, type Journal } from "../core/journal";
 import { today, moscow, dateLabel } from "../core/time";
+import { shiftDay } from "../core/schedule";
 import { rubles } from "../core/ledger";
 import { parseCapture, sanitizeCapture, type Candidate } from "./parseCapture";
 import {
@@ -25,6 +26,18 @@ import {
 import { CaptureFiles } from "./files";
 
 const labels: Record<string, string> = {
+  employer: "Работодатель",
+  before: "До удержаний",
+  debt: "Задолженность в источнике",
+  amount: "Сумма",
+  termYears: "Срок, лет",
+  fullCostAmount: "ПСК в деньгах",
+  calculated: "Методика",
+  resultPercent: "Доходность, %",
+  couponPercent: "Купон, %",
+  isin: "ISIN",
+  externalId: "ID операции",
+  status: "Состояние операции",
   payDay: "День зарплаты",
   advanceDay: "День аванса",
   advanceAmount: "Аванс",
@@ -42,6 +55,18 @@ const labels: Record<string, string> = {
   payoff: "Полное погашение",
   principal: "Основной долг",
   minPayment: "Минимальный платёж",
+  goalDate: "Срок достижения",
+  interval: "Интервал в месяцах",
+  debtType: "Вид обязательства",
+  accountType: "Тип счёта",
+  initialPrincipal: "Первоначальная сумма кредита",
+  issued: "Дата выдачи",
+  purchaseRate: "Ставка по покупкам, %",
+  cashRate: "Ставка за снятие, %",
+  graceStart: "Начало льготного периода",
+  settlementAmount: "Окончательный расчёт",
+  graceDays: "Длительность льготы, дней",
+  usedLimit: "Использованный лимит",
   graceEnd: "Льготный период до",
   graceAmount: "Для льготы",
   dueDate: "Платёж до",
@@ -80,10 +105,19 @@ const labels: Record<string, string> = {
   bookValue: "Списать с оценки, ₽",
 };
 const detail: Partial<Record<Row["kind"], string[]>> = {
-  card: ["limit", "minPayment", "dueDate", "graceEnd", "graceAmount", "rate"],
-  loan: ["rate", "payment", "dueDate", "termMonths"],
+  goal: ["goalDate"],
+  card: [
+    "limit",
+    "graceDays",
+    "minPayment",
+    "dueDate",
+    "graceEnd",
+    "graceAmount",
+    "rate",
+  ],
+  loan: ["initialPrincipal", "rate", "payment", "dueDate", "termMonths"],
   payment: ["interest", "fee"],
-  salary: ["payDay", "advanceDay", "advanceAmount"],
+  salary: ["employer", "weekendShift", "payDay", "advanceDay", "advanceAmount"],
   asset: ["ticker", "quantity"],
   buy: ["quantity", "fee"],
   sell: ["quantity", "bookValue", "fee"],
@@ -98,14 +132,101 @@ const desc = (r: Row) =>
         : r.target
           ? "Сверка"
           : "Новая запись";
+const fieldName = (key: string) =>
+  key.startsWith("conflict_")
+    ? "Расхождение · " + (labels[key.slice(9)] || "Значение")
+    : labels[key] || key;
+const methods = {
+  PASTED: "Текст из снимка или PDF",
+  OCR: "Распознавание",
+  PDF_TEXT: "Слой текста",
+  RULES: "Разбор текста",
+  TABLE: "Таблица",
+};
+const display = (key: string, v: string) => {
+  if (key === "calculated")
+    return v === "quantity*price"
+      ? "Количество × цена"
+      : v === "advance+settlement"
+        ? "Аванс + расчёт"
+        : v;
+  if (key === "weekendShift")
+    return v === "earlier"
+      ? "Предыдущий рабочий день"
+      : v === "later"
+        ? "Следующий рабочий день"
+        : "Без переноса";
+  if (v === "true") return "Да";
+  if (v === "false") return "Нет";
+  return v;
+};
+function pages(
+  page: number,
+  set: (p: number) => void,
+  length: number,
+  size: number,
+) {
+  if (length <= size) return null;
+  const total = Math.ceil(length / size);
+  return (
+    <div className="sigRow">
+      <button disabled={!page} onClick={() => set(page - 1)}>
+        Назад
+      </button>
+      <small aria-live="polite">
+        {page + 1} / {total}
+      </small>
+      <button disabled={page + 1 >= total} onClick={() => set(page + 1)}>
+        Далее
+      </button>
+    </div>
+  );
+}
+function HistoryRows({ rows }: { rows: Row[] }) {
+  const [offset, setOffset] = useState(0);
+  return (
+    <>
+      {pages(offset, setOffset, rows.length, 12)}
+      {rows.slice(offset * 12, offset * 12 + 12).map((r) => (
+        <details key={r.id}>
+          <summary>
+            {r.title} · {r.amount} ₽
+          </summary>
+          {r.evidence?.sourceType || r.source} ·{" "}
+          {r.evidence && methods[r.evidence.method]} · {r.date} ·{" "}
+          {r.estimated ? "Оценка" : "Подтверждено"}
+          {Object.entries(r.fields).map(([k, v]) => (
+            <div key={k}>
+              {fieldName(k)} · {display(k, v)}
+            </div>
+          ))}
+        </details>
+      ))}
+    </>
+  );
+}
+
+export type CaptureEntry = "voice" | "text" | "documents" | "photos" | "table";
 type Props = {
+  entry?: CaptureEntry;
   journal: Journal;
   save: (j: Journal, done: () => void) => void;
   hidden: boolean;
   navigate: (s: string) => void;
   busy: boolean;
 };
-export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
+export function Capture({
+  journal: j,
+  save,
+  navigate,
+  hidden,
+  busy,
+  entry = "text",
+}: Props) {
+  const [mode, choose] = useState<CaptureEntry>(entry);
+  const [historyPage, history] = useState(0);
+  const [rowPage, browse] = useState(0);
+  const [suggestions, suggest] = useState<Candidate[] | null>(null);
   const [rows, set] = useState<Row[]>(j.capture?.draft || []),
     [text, write] = useState(""),
     [page, view] = useState(0),
@@ -115,19 +236,37 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
   const [preferred, prefer] = useState(j.capture?.preferred || "");
   const active = useRef(false),
     input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    suggest(null);
+    if (!text.trim() || text.length > 32000 || hidden) return;
+    const timer = setTimeout(() => suggest(parseCapture(text, today())), 500);
+    return () => clearTimeout(timer);
+  }, [text, hidden]);
+  // Keep the keyboard responsive when editing a long offline journal.
+  // Never allow confirmation against a stale projection.
+  const [delayed, setDelayed] = useState(rows);
+  const delay = j.ops.length > 5000 || rows.length > 100;
+  const waiting = delay && rows !== delayed;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setDelayed(rows), 240);
+    return () => clearTimeout(timer);
+  }, [rows, waiting]);
   const current = useMemo(() => project(j, undefined, today()), [j]);
   const result = useMemo(() => {
     try {
+      if (waiting) return { error: "Обновление расчёта…" };
       const staged = stage(j, rows);
       const schedule = staged.next.ops
         .slice(j.ops.length)
         .filter((o) => o.plan)
+        .map((o) => ({ ...o, date: shiftDay(o.date, o.shift) }))
         .sort((a, b) => a.date.localeCompare(b.date));
       return { p: staged.projection, schedule };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Проверьте значения" };
     }
-  }, [j, rows]);
+  }, [j, rows, waiting]);
   const choices = [
     ...current.list.filter((p) => !p.archived),
     ...rows
@@ -136,6 +275,11 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
   ];
   const count = rows.filter((r) => !r.skip),
     review = count.filter((r) => needs(r) && !r.accept);
+  const visible = page === 2 ? review : page === 0 ? [] : rows;
+  const slice = Math.min(
+    rowPage,
+    Math.max(0, Math.ceil(visible.length / 20) - 1),
+  );
   const update = (r: Row, x: Partial<Row>) => {
     warn("");
     set((a) =>
@@ -173,23 +317,56 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
     return run(async () => {
       if (!data.some((d) => d.candidates.length))
         throw Error("Не удалось выделить запись. Уточните назначение и сумму.");
-      const batch = await makeRows(context, data, rows);
-      if (batch.length > 500)
+      if (rows.length + data.reduce((n, d) => n + d.candidates.length, 0) > 500)
         throw Error("До 500 строк за один импорт. Разделите пакет.");
+      const batch = await makeRows(context, data, rows);
       set(batch);
-      write("");
+      browse(Math.floor(rows.length / 20));
       view(1);
     });
   }
-  function analyze() {
+  async function analyze() {
+    if (text.length > 100_000) {
+      warn(
+        "До 100 000 символов за раз. Разделите описание и добавьте сообщения по очереди.",
+      );
+      return;
+    }
     const raw = sanitizeCapture(text);
-    append([
-      {
-        text: raw,
-        source: "Текст или диктовка",
-        candidates: parseCapture(raw, today()),
-      },
-    ]);
+    const candidates = parseCapture(raw, today());
+    const fromPhoto = mode === "photos";
+    if (fromPhoto)
+      for (const row of candidates)
+        row.issues.push("Сверьте с оригиналом сумму, дату и назначение.");
+    if (
+      await append([
+        {
+          text: raw,
+          source: fromPhoto ? "Фото · OCR · вставка" : "Текст или диктовка",
+          candidates,
+        },
+      ])
+    )
+      write((existing) => (existing === text ? "" : existing));
+  }
+  function focus(mode: CaptureEntry) {
+    choose(mode);
+    input.current?.focus();
+    warn("");
+  }
+  async function paste() {
+    try {
+      const pasted = await navigator.clipboard.readText();
+      if (!pasted.trim()) throw Error();
+      write((existing) =>
+        existing.trim() ? existing + "\n" + pasted : pasted,
+      );
+      input.current?.focus();
+      warn("");
+    } catch {
+      input.current?.focus();
+      warn("Коснитесь поля ввода и выберите «Вставить» в меню iOS.");
+    }
   }
   function addAccount() {
     const id = crypto.randomUUID();
@@ -216,7 +393,9 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
     set([
       row,
       ...rows.map((r) =>
-        r.from || pos(r.kind) ? r : { ...r, from: id, accept: false },
+        r.from || pos(r.kind) || r.kind === "goal"
+          ? r
+          : { ...r, from: id, accept: false },
       ),
     ]);
     view(1);
@@ -267,38 +446,87 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
         </div>
         {page !== 4 && (
           <>
+            <div className="sigRow capMode">
+              <button
+                aria-pressed={mode === "text"}
+                onClick={() => focus("text")}
+              >
+                Текст
+              </button>
+              <button
+                aria-label="Системная диктовка"
+                aria-pressed={mode === "voice"}
+                onClick={() => focus("voice")}
+              >
+                <Mic size={17} /> Диктовка
+              </button>
+              <button
+                aria-pressed={mode === "photos"}
+                onClick={() => focus("photos")}
+              >
+                Фото
+              </button>
+            </div>
+            {mode === "voice" && (
+              <small>
+                Коснитесь поля, затем микрофона клавиатуры iPhone. Повторите для
+                продолжения, проверьте числа и даты. Приложение не записывает
+                звук.
+              </small>
+            )}
+            {mode === "photos" && (
+              <small>
+                В «Фото» откройте снимок, нажмите «Сканер текста», выделите
+                нужные строки без реквизитов и скопируйте. Вернитесь сюда и
+                нажмите «Вставить». Автоматический разбор фото доступен не во
+                всех браузерах.
+              </small>
+            )}
+            {mode === "table" && (
+              <small>
+                Выберите CSV или XLSX ниже. Сопоставьте столбцы и проверьте
+                первую запись.
+              </small>
+            )}
+            {mode === "documents" && (
+              <small>
+                Выберите файлы ниже. Для выписок предпочтительны таблицы или PDF
+                с текстом.
+              </small>
+            )}
             <textarea
+              lang="ru"
+              spellCheck={false}
+              autoCorrect="off"
+              autoComplete="off"
+              className="captureText"
               aria-label="Описание финансов"
               ref={input}
-              rows={3}
+              rows={Math.min(
+                10,
+                Math.max(
+                  mode === "voice" ? 5 : 3,
+                  Math.ceil(text.length / 35),
+                  text.split("\n").length,
+                ),
+              )}
               autoCapitalize="sentences"
               value={text}
               onChange={(e) => write(e.target.value)}
               placeholder="Обед 850, транспорт 120. Или опишите счета, кредиты и доходы…"
             />
-            <div className="sigRow">
-              <button
-                aria-label="Системная диктовка"
-                onClick={() => {
-                  input.current?.focus();
-                  warn(
-                    "Нажмите микрофон клавиатуры iPhone. Распознанный текст можно исправить.",
-                  );
-                }}
-              >
-                <Mic size={19} />
-              </button>
-              <button
-                aria-label="Вставить из буфера"
-                onClick={async () => {
-                  try {
-                    write(await navigator.clipboard.readText());
-                  } catch {
-                    warn("Вставьте текст через меню клавиатуры.");
-                  }
-                }}
-              >
-                <Clipboard size={18} />
+            {suggestions && (
+              <small role="status">
+                Найдено {suggestions.length} ·{" "}
+                {Array.from(new Set(suggestions.map((c) => names[c.kind])))
+                  .slice(0, 6)
+                  .join(", ")}
+                . Проверьте текст перед разбором.
+              </small>
+            )}
+            <div className="sigRow capMode">
+              <button aria-label="Вставить из буфера" onClick={paste}>
+                <Clipboard size={18} /> Вставить
               </button>
               <button
                 className="primary"
@@ -309,10 +537,16 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
               </button>
             </div>
             <small>
-              Для диктовки нажмите микрофон клавиатуры iOS. Документы
-              разбираются на устройстве. Не вводите секреты и полные реквизиты.
+              {rows.length
+                ? "Следующее сообщение дополнит пакет. "
+                : "Разделяйте объекты точками или новыми строками. "}
+              Разбор на устройстве. Не вводите секреты и полные реквизиты.
             </small>
-            <details>
+            <details
+              open={
+                mode === "documents" || mode === "table" || mode === "photos"
+              }
+            >
               <summary>Скриншоты, выписки и таблицы</summary>
               <CaptureFiles
                 today={today()}
@@ -367,46 +601,36 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
         <>
           <h2>История импорта</h2>
           {!j.capture?.entries.length && <p>Подтверждённых пакетов нет.</p>}
-          {j.capture?.entries.map((a, i) => (
-            <div className="sigCard" key={a.id}>
-              <strong>{moscow(a.at)}</strong>
-              <small>
-                № {a.id.slice(0, 8)} · {a.rows.length} записей{" "}
-                {a.reversed ? "· отменён" : ""}
-              </small>
-              {a.rows.map((r) => (
-                <details key={r.id}>
-                  <summary>
-                    {r.title} · {r.amount} ₽
-                  </summary>
-                  {r.evidence?.sourceType || r.source} · {r.evidence?.method} ·{" "}
-                  {r.date} · {r.estimated ? "Оценка" : "Подтверждено"}
-                  {Object.entries(r.fields).map(([k, v]) => (
-                    <div key={k}>
-                      {labels[k] || k} · {v}
-                    </div>
-                  ))}
-                </details>
-              ))}
-              {!i && !a.reversed && (
-                <button
-                  onClick={() => {
-                    if (
-                      !busy &&
-                      confirm(
-                        "Отменить последний импорт? Более поздние изменения защищены.",
+          {pages(historyPage, history, j.capture?.entries.length || 0, 5)}
+          {j.capture?.entries
+            .slice(historyPage * 5, historyPage * 5 + 5)
+            .map((a, i) => (
+              <div className="sigCard" key={a.id}>
+                <strong>{moscow(a.at)}</strong>
+                <small>
+                  № {a.id.slice(0, 8)} · {a.rows.length} записей{" "}
+                  {a.reversed ? "· отменён" : ""}
+                </small>
+                <HistoryRows rows={a.rows} />
+                {!historyPage && !i && !a.reversed && (
+                  <button
+                    onClick={() => {
+                      if (
+                        !busy &&
+                        confirm(
+                          "Отменить последний импорт? Более поздние изменения защищены.",
+                        )
                       )
-                    )
-                      void run(async () =>
-                        save(await undo(j), () => warn("Импорт отменён")),
-                      );
-                  }}
-                >
-                  Отменить последний импорт
-                </button>
-              )}
-            </div>
-          ))}
+                        void run(async () =>
+                          save(await undo(j), () => warn("Импорт отменён")),
+                        );
+                    }}
+                  >
+                    Отменить последний импорт
+                  </button>
+                )}
+              </div>
+            ))}
         </>
       ) : (
         !!rows.length && (
@@ -427,7 +651,10 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                   <button
                     key={i}
                     aria-pressed={i === page}
-                    onClick={() => view(i)}
+                    onClick={() => {
+                      browse(0);
+                      view(i);
+                    }}
                   >
                     {x}
                     {i === 2 ? " " + review.length : ""}
@@ -435,7 +662,7 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                 ))}
               </div>
               {!choices.some((p) => p.kind === "account") &&
-                count.some((r) => !pos(r.kind)) && (
+                count.some((r) => !pos(r.kind) && r.kind !== "goal") && (
                   <button onClick={addAccount}>
                     Добавить счёт в этот пакет
                   </button>
@@ -512,7 +739,7 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                   <small>
                     Регулярные платежи начинаются в выбранном месяце. Если счёт
                     открыт позже дня платежа, первая дата переносится на
-                    следующий месяц. Переносы из-за выходных сверьте вручную.
+                    следующий месяц. Сверьте переносы с графиком работодателя.
                   </small>
                   {count.some(
                     (r) =>
@@ -533,7 +760,8 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                 известной суммы в итог не входят.
               </small>
             </div>
-            {(page === 2 ? review : page === 0 ? [] : rows).map((r) => {
+            {pages(slice, browse, visible.length, 20)}
+            {visible.slice(slice * 20, slice * 20 + 20).map((r) => {
               const k = pos(r.kind),
                 target = dest(r.kind),
                 p = current.items.get(r.target);
@@ -595,8 +823,12 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                         />
                       </label>
                       <label>
-                        {k === "debt" ? "Основной долг" : "Сумма"} ·{" "}
-                        {r.currency || "подтвердите рубли"}
+                        {k === "debt"
+                          ? "Основной долг"
+                          : r.kind === "goal"
+                            ? "Целевая сумма"
+                            : "Сумма"}{" "}
+                        · {r.currency || "подтвердите рубли"}
                         <input
                           inputMode="decimal"
                           key={r.id}
@@ -627,9 +859,11 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                           }
                         />
                       </label>
-                      {k
-                        ? pick(r, k, "target", "Сверка с профилем")
-                        : pick(r, "account", "from", "Счёт")}
+                      {r.kind === "goal"
+                        ? null
+                        : k
+                          ? pick(r, k, "target", "Сверка с профилем")
+                          : pick(r, "account", "from", "Счёт")}
                       {target &&
                         pick(
                           r,
@@ -655,38 +889,148 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                               : "Разницу долга проведите отдельно."}
                         </p>
                       )}
-                      <details open={k === "debt" || r.kind === "payment"}>
+                      <details
+                        open={
+                          k === "debt" ||
+                          r.kind === "payment" ||
+                          r.kind === "goal" ||
+                          (r.kind === "salary" &&
+                            (!r.fields.payDay || !r.fields.advanceAmount))
+                        }
+                      >
                         <summary>Реквизиты и условия</summary>
                         {[
                           ...new Set([
                             ...Object.keys(r.fields),
                             ...(detail[r.kind] || []),
                           ]),
-                        ].map((key) => (
-                          <label key={key}>
-                            {labels[key] || key}
-                            <input
-                              value={r.fields[key] || ""}
-                              maxLength={80}
-                              onChange={(e) =>
-                                update(r, {
-                                  fields: {
-                                    ...r.fields,
-                                    [key]: e.target.value,
-                                  },
-                                  manual: true,
-                                })
-                              }
-                            />
-                          </label>
-                        ))}
-                        <small>
-                          Условия карты сохраняются на дату выписки. Если ставка
-                          неизвестна, расчёт графика ограничен. Для платежа
-                          укажите проценты и комиссию в составе суммы.
-                          Неуказанные части не распределяются отдельно.
-                        </small>
+                        ]
+                          .filter((key) => !key.startsWith("conflict_"))
+                          .map((key) =>
+                            [
+                              "calculated",
+                              "debt",
+                              "principal",
+                              "externalId",
+                            ].includes(key) ? (
+                              <small key={key}>
+                                {fieldName(key)} · {display(key, r.fields[key])}
+                              </small>
+                            ) : (
+                              <label key={key}>
+                                {fieldName(key)}
+                                {key === "weekendShift" ? (
+                                  <select
+                                    value={r.fields[key] || "none"}
+                                    onChange={(e) =>
+                                      update(r, {
+                                        fields: {
+                                          ...r.fields,
+                                          [key]: e.target.value,
+                                        },
+                                        manual: true,
+                                      })
+                                    }
+                                  >
+                                    <option value="none">Не переносить</option>
+                                    <option value="earlier">
+                                      На предыдущий рабочий день
+                                    </option>
+                                    <option value="later">
+                                      На следующий рабочий день
+                                    </option>
+                                  </select>
+                                ) : (
+                                  <input
+                                    type={
+                                      [
+                                        "goalDate",
+                                        "dueDate",
+                                        "graceEnd",
+                                        "issued",
+                                        "graceStart",
+                                      ].includes(key)
+                                        ? "date"
+                                        : "text"
+                                    }
+                                    value={r.fields[key] || ""}
+                                    maxLength={80}
+                                    onChange={(e) =>
+                                      update(r, {
+                                        fields: {
+                                          ...r.fields,
+                                          [key]: e.target.value,
+                                        },
+                                        manual: true,
+                                      })
+                                    }
+                                  />
+                                )}
+                              </label>
+                            ),
+                          )}
+                        {(k === "debt" || r.kind === "payment") && (
+                          <small>
+                            Условия карты сохраняются на дату выписки. Если
+                            ставка неизвестна, расчёт графика ограничен. Для
+                            платежа укажите проценты и комиссию в составе суммы.
+                            Неуказанные части не распределяются отдельно.
+                          </small>
+                        )}
                       </details>
+                      {r.kind === "plan" &&
+                        !r.fields.dueDate &&
+                        !r.fields.dueDay && (
+                          <p className="note05">
+                            Сверьте дату первого расхода. Если день не указан,
+                            выберите его вручную.
+                          </p>
+                        )}
+                      {r.kind === "salary" && !r.fields.payDay && (
+                        <p className="note05">
+                          Укажите день зарплаты в условиях или подтвердите
+                          выбранную дату первой выплаты.
+                        </p>
+                      )}
+                      {Object.entries(r.fields)
+                        .filter(([k, v]) => k.startsWith("conflict_") && v)
+                        .map(([k, v]) => {
+                          const key = k.slice(9);
+                          const resolve = (choose: boolean) => {
+                            const fields = { ...r.fields };
+                            delete fields[k];
+                            if (choose) fields[key] = v;
+                            update(r, { fields, manual: true });
+                          };
+                          const fromAmount = [
+                            "amount",
+                            "principal",
+                            "debt",
+                          ].includes(key);
+                          return (
+                            <div key={k} className="note05">
+                              <p>
+                                {fieldName(k)} · {v}.{" "}
+                                {fromAmount
+                                  ? "Сверьте суммы в источнике и укажите итог в основном поле."
+                                  : "Сверьте значения с источником."}
+                              </p>
+                              <button
+                                disabled={fromAmount && r.amount === undefined}
+                                onClick={() => resolve(false)}
+                              >
+                                {fromAmount
+                                  ? "Использовать указанную сумму"
+                                  : "Сохранить значение в реквизитах"}
+                              </button>
+                              {!fromAmount && (
+                                <button onClick={() => resolve(true)}>
+                                  Использовать {v}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
                       {r.issues.map((s, i) => (
                         <p key={i} className="note05">
                           {s}
@@ -718,6 +1062,7 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                   run(async () =>
                     save(await commitRows(context, rows), () => {
                       set([]);
+                      history(0);
                       view(4);
                     }),
                   )

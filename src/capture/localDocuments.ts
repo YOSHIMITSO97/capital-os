@@ -226,6 +226,7 @@ async function nativeRead(canvas: HTMLCanvasElement) {
 // Single worker for the selected batch. No document, language or image is posted to a service.
 export class ReaderSession {
   private engine?: OcrWorker;
+  private unavailable?: CaptureFileError;
   private progress: Progress = () => {};
   private busy?: (error: Error) => void;
   constructor(private signal: AbortSignal) {
@@ -262,12 +263,15 @@ export class ReaderSession {
   }
   private async getEngine() {
     if (this.engine) return this.engine;
+    if (this.unavailable) throw this.unavailable;
     try {
       await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
     } catch {
-      throw new CaptureFileError(
-        "Браузер ограничил OCR. Скопируйте текст с фото через «Онлайн-текст» на iPhone и вставьте в поле ввода.",
+      // Do not retry a blocked capability on every image in a batch.
+      this.unavailable = new CaptureFileError(
+        "Автоматическое распознавание недоступно. На iPhone скопируйте строки через «Сканер текста» в «Фото» и вставьте их ниже.",
       );
+      throw this.unavailable;
     }
     this.progress("Загрузка локального OCR");
     try {
@@ -328,15 +332,13 @@ export class ReaderSession {
     try {
       check(this.signal);
       contrast(canvas);
-      let engine: OcrWorker;
-      try {
-        engine = await this.getEngine();
-      } catch (e) {
-        check(this.signal);
-        const result = await this.bounded(nativeRead(canvas));
-        if (result) return checkedLength(cleanText(result));
-        throw e;
-      }
+      // Browser-native recognition first. A detector returning only rectangles
+      // is not a transcript. Do not mix duplicate transcripts from two engines.
+      const native = await this.bounded(nativeRead(canvas), 15000);
+      check(this.signal);
+      if (native?.trim() && /[0-9]/.test(native))
+        return checkedLength(cleanText(native));
+      const engine = await this.getEngine();
       check(this.signal);
       try {
         const result = await this.bounded(engine.recognize(canvas));
@@ -398,6 +400,12 @@ export class ReaderSession {
             right = 0;
           for (const item of content.items) {
             if (!("str" in item)) continue;
+            // PDF.js may model a column gap as a separate blank text item.
+            // Advancing right through that gap collapses adjacent amounts.
+            if (!item.str.trim()) {
+              if (item.hasEOL && out && !out.endsWith("\n")) out += "\n";
+              continue;
+            }
             const [, , , , x, y] = item.transform;
             if (lastY !== undefined && Math.abs(lastY - y) > 3) out += "\n";
             else if (out && !out.endsWith("\n"))

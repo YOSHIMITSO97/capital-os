@@ -126,7 +126,7 @@ function asData(file: Blob): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
-async function imageData(file: File) {
+export async function imageData(file: File) {
   if (
     !file.size ||
     file.size > 12_000_000 ||

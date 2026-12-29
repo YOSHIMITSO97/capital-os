@@ -169,7 +169,7 @@ describe("CAPITAL Capture · original protected journal format", () => {
       recovered.lock();
     }
   }, 20000);
-  it("leaves the previous revision recoverable if combined import evidence and photos exceed the protected envelope", async () => {
+  it("keeps the previous revision recoverable, paginates large attachments and refuses oversized v1 output", async () => {
     const { profile } = await fixture();
     const code = recoveryCode(),
       keys = await Keys.create(password, code);
@@ -185,8 +185,13 @@ describe("CAPITAL Capture · original protected journal format", () => {
         heavy.signature!.goals![name] =
           "data:image/jpeg;base64," + "A".repeat(46996);
       }
-      await expect(keys.save(heavy, 2, device)).rejects.toBeInstanceOf(
+      await expect(keys.save(heavy, 2, device, "v1")).rejects.toBeInstanceOf(
         EnvelopeLimit,
+      );
+      const newer = await keys.save(heavy, 2, device);
+      expect(envelopeSize(newer)).toBeLessThan(maxBytes);
+      expect(await unseal(keys, newer)).toEqual(
+        JSON.parse(JSON.stringify(heavy)),
       );
       const file = JSON.parse(await keys.backup(box));
       await keys.checkBackup(file);

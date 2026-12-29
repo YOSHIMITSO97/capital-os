@@ -25,3 +25,8 @@ it("prevents duplicate identifiers, leaves manual assets unchanged",()=>{
   j.items.push({...j.items.find(x=>x.key==="bond")!,key:"other"});
   expect(()=>project(j)).toThrow();
 });
+it("manual foreign balances use their entered RUB rate and fractional currency units",()=>{
+  expect(markedValue(units("fx:USD","10,05"),9800)).toBe(98490);
+  expect(()=>units("fx:USD","1,002")).toThrow();
+  expect(()=>units("moex:SBMX","1,5")).toThrow();
+});

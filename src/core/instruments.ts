@@ -1,7 +1,7 @@
-export const categories={stock:"Акции",bond:"Облигации",crypto:"Крипто",cs2:"CS2"};
+export const categories={stock:"Акции",bond:"Облигации",crypto:"Крипто",cs2:"CS2",fund:"Фонды",fx:"Валюты"};
 export type Group=keyof typeof categories;
-export type Instrument={id:string;group:Group;symbol:string;name:string;source:"MOEX"|"DropsTab"|"PriceEmpire";external:string};
-const security=(group:"stock"|"bond",symbol:string,name:string):Instrument=>({group,symbol,name,source:"MOEX",external:symbol,id:"moex:"+symbol});
+export type Instrument={id:string;group:Group;symbol:string;name:string;source:"manual"|"MOEX"|"DropsTab"|"PriceEmpire";external:string};
+const security=(group:"stock"|"bond"|"fund",symbol:string,name:string):Instrument=>({group,symbol,name,source:"MOEX",external:symbol,id:"moex:"+symbol});
 const coin=(symbol:string,name:string,external:string):Instrument=>({group:"crypto",symbol,name,source:"DropsTab",external,id:"coin:"+external});
 const skins=["AK-47 | Redline","AWP | Asiimov","AK-47 | Asiimov","M4A1-S | Printstream"].flatMap(symbol=>
   ["Field-Tested","Well-Worn","Battle-Scarred"].map(wear=>{
@@ -14,7 +14,9 @@ export const catalog:Instrument[]=[
   security("stock","SBERP","Сбербанк привилегированные"),security("stock","ROSN","Роснефть"),
   security("bond","SU26238RMFS4","ОФЗ 26238"),security("bond","SU26240RMFS0","ОФЗ 26240"),
   coin("BTC","Bitcoin","bitcoin"),coin("ETH","Ethereum","ethereum"),coin("SOL","Solana","solana"),
-  coin("TON","Toncoin","toncoin"),coin("USDT","Tether","tether"),...skins
+  coin("TON","Toncoin","toncoin"),coin("USDT","Tether","tether"),...skins,
+  security("fund","SBMX","БПИФ Первая Топ Рос. акций"),
+  ...["USD","EUR","CNY"].map((symbol):Instrument=>({group:"fx",symbol,name:symbol+" · валюта",source:"manual",external:symbol,id:"fx:"+symbol}))
 ];
 export const instruments=new Map(catalog.map(i=>[i.id,i]));
 export type Quote={instrumentId:string;priceKopecks:number;source:Instrument["source"]|"manual";asOf:string};
@@ -25,7 +27,8 @@ export function units(id:string,s:string){
   const a=typeof s==="string"&&/^(\d{1,14})(?:[,.](\d{1,8}))?$/.exec(s.trim());
   if(!a||!i)throw Error("Проверьте количество");
   const n=BigInt(a[1])*scale+BigInt((a[2]??"").padEnd(8,"0"));
-  if(i.group!=="crypto"&&n%scale) throw Error("Количество должно быть целым");
+  if(i.group==="fx"&&n%1000000n)throw Error("Укажите количество с точностью до сотых");
+  if(i.group!=="crypto"&&i.group!=="fx"&&n%scale) throw Error("Количество должно быть целым");
   return n;
 }
 export function formatUnits(n:bigint){

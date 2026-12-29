@@ -1,3 +1,4 @@
+import { dueInMonth } from "./schedule";
 import {type Journal,sum} from "./journal";
 import {plan} from "./plan";
 import {monthAt} from "./time";
@@ -8,8 +9,8 @@ export function payday(j:Journal,day:string,chosen=""){
   const next=p.first;
   const dates=current.rows.filter(r=>r.kind==="income"&&salary(r.name)&&r.remaining&&r.date>day).map(r=>r.date);
   for(const o of j.ops){
-    if(!o.void&&o.plan&&o.kind==="income"&&salary(o.category)&&
-       (o.date.startsWith(next)||(o.regular&&o.date<=end))) dates.push([next+o.date.slice(7),end].sort()[0]);
+    if(o.plan&&o.kind==="income"&&salary(o.category))
+      dates.push(...dueInMonth(o,next,p.base.items.get(o.from)?.date).map(p=>p.date));
   }
   const until=chosen||dates.sort()[0]||"";
   const payments=current.rows.filter(r=>r.kind!=="income"&&r.remaining).map(r=>({name:r.name,date:r.date,amount:r.remaining}));

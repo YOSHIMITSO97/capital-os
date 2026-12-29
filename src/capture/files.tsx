@@ -36,6 +36,7 @@ type Doc = {
   info: string;
   hash?: string;
   ocr?: boolean;
+  pasted?: boolean;
   grid?: Grid;
   template?: string;
   text?: string;
@@ -122,7 +123,7 @@ async function readFile(
 
 function prepare(doc: Doc, today: string): Data {
   const { grid, ocr } = doc;
-  const source = doc.label + (ocr ? " · OCR" : "");
+  const source = doc.label + (doc.pasted ? " · вставка" : ocr ? " · OCR" : "");
   const candidates = grid
     ? parseGrid(grid, today)
     : parseCapture(checkedLength(sanitizeCapture(doc.text || "")), today);
@@ -242,6 +243,7 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
           hash: undefined,
           text: undefined,
           ocr: false,
+          pasted: false,
           grid: undefined,
         });
         try {
@@ -250,7 +252,7 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
           const key = await hash(bytes);
           check(signal);
           const prior = files.current.find(
-            (d) => d.state === "ok" && d.hash === key,
+            (d) => (d.state === "ok" || d.state === "error") && d.hash === key,
           );
           if (prior) {
             patch(id, {
@@ -259,6 +261,7 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
             });
             continue;
           }
+          patch(id, { hash: key });
           const result = await readFile(src.file, bytes, reader, update, {
             ...templates,
             ...sessionMap.current,
@@ -446,6 +449,37 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
                       {preview === d.id && <ImagePreview file={d.file} />}
                     </>
                   )}
+                  {!disabled &&
+                    d.state === "error" &&
+                    /^(Фото|PDF)/.test(d.label) && (
+                      <div>
+                        Скопируйте текст в «Фото» или из PDF и вставьте сюда
+                        <textarea
+                          aria-label={"Текст из источника " + d.label}
+                          rows={3}
+                          spellCheck={false}
+                          autoCorrect="off"
+                          value={d.text || ""}
+                          onChange={(e) =>
+                            patch(d.id, { text: e.target.value })
+                          }
+                        />
+                        <button
+                          disabled={!d.text?.trim()}
+                          onClick={() =>
+                            patch(d.id, {
+                              state: "ok",
+                              info: "Текст добавлен вручную. Сверьте с источником.",
+                              text: sanitizeCapture(d.text || ""),
+                              ocr: true,
+                              pasted: true,
+                            })
+                          }
+                        >
+                          Использовать текст
+                        </button>
+                      </div>
+                    )}
                   {d.state === "ok" &&
                     (grid ? (
                       <details>

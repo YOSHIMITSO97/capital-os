@@ -1,4 +1,5 @@
 import { Signature,tabIds,tabLabels,navIcons } from "../signature/Signature";
+import { MobileAcceptance } from "../signature/MobileAcceptance";
 import { Feedback } from "../signature/Feedback";
 import { Example } from "./Example";
 import { connect, accountProof, registerAccount } from "../storage/trusted";
@@ -321,6 +322,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             const old = await legacyBooks();
             if (old.length !== db.legacy) throw Error();
             const journal = old.length ? migrate(old[0].book) : blank();
+            if (!old.length && location.hostname === "capital-os-personal-beta.danyatalipov97.workers.dev") journal.signature = { enabled: true };
             keys = await Keys.create(password, code);
             const previous = old[1]
               ? await keys.save(migrate(old[1].book), 1, db.device)
@@ -1053,7 +1055,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   if(example && !conflict && !rejected) return <Example controls={controls} hidden={hidden} exit={()=>{showExample(false);navigate("Главная")}}/>;
   const signature=!!journal.signature?.enabled;
   const details=(<fieldset disabled={!!busy}>
-        {section === "Обратная связь" ? <Feedback keys={keys} device={db!.device} theme={journal.signature?.theme||"light"} screen={parent} /> : section === "Безопасность" ? (
+        {section === "Приёмка на iPhone" ? <MobileAcceptance keys={keys} device={db!.device} hidden={hidden} /> : section === "Обратная связь" ? <Feedback keys={keys} device={db!.device} theme={journal.signature?.theme||"light"} screen={parent} /> : section === "Безопасность" ? (
           security
         ) : section === "Копии" ? (
           backupPage

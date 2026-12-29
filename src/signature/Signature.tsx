@@ -41,8 +41,8 @@ import { reconcile } from "../core/reconcile";
 import { CashCalendar } from "../ui/CashCalendar";
 import { Timeline } from "./Timeline";
 import { Decisions } from "./Decisions";
-import { Capture } from "../capture/Capture";
-import { minus } from "./series21";
+import { Capture, type CaptureEntry } from "../capture/Capture";
+import { historyOf } from "./history";
 import {
   art,
   widgets,
@@ -96,39 +96,6 @@ const money = (n: number, s = false) =>
 const cash = (p: Balance) => p.kind === "account";
 const asset = (p: Balance) => p.kind === "asset" && p.type === "Инвестиции";
 const total = (list: Balance[]) => sum(list.map((p) => p.balance));
-function historyOf(j: Journal, end: string) {
-  const first = j.items.map((p) => p.date).sort()[0] || end;
-  const dates = [
-    ...new Set([
-      end,
-      ...j.items.map((p) => p.date),
-      ...j.ops.filter((o) => !o.plan && !o.void).map((o) => o.date),
-      ...Array.from({ length: 31 }, (_, i) => minus(i, end)),
-      ...[90, 182, 365, 1095, 1826].map((k) => minus(k, end)),
-    ]),
-  ]
-    .filter((s) => s >= first && s <= end)
-    .sort();
-  // Historical points are projections of dated events, never interpolated prices.
-  return dates
-    .filter(
-      (_, i) =>
-        i >= dates.length - 62 ||
-        i % Math.max(1, Math.ceil(dates.length / 38)) === 0,
-    )
-    .map((date) => {
-      const r = project(j, date.slice(0, 7), date);
-      return {
-        date,
-        exists: [r.list.length > 0, r.list.some(cash), r.list.some(asset)],
-        values: [
-          r.wealth,
-          total(r.list.filter(cash)),
-          total(r.list.filter(asset)),
-        ],
-      };
-    });
-}
 function TopBar({
   index,
   section,
@@ -235,6 +202,8 @@ function FinancialHeader({
 }
 export function Signature(props: Props) {
   const { journal: j, navigate: go, section: s, hidden, save } = props;
+  const [entry, setEntry] = useState<CaptureEntry>();
+  useEffect(() => { if (s !== "Capture") setEntry(undefined) }, [s]);
   const original = j.signature || {};
   const [tmp, edit] = useState<Preferences>(original),
     [error, warn] = useState(""),
@@ -498,15 +467,27 @@ export function Signature(props: Props) {
   const home = (
     <>
       {activity}
-      {!j.items.length && (
+      {!j.items.length && !p.skipIntro && (
         <div className="sigCard">
-          <strong>С чего начать</strong>
-          {link(
-            "Заполнить профиль",
-            "Capture",
-            "Вставьте описание или выписку",
-          )}
-          {link("Добавить счёт вручную", "Счета")}
+          <small>С чего начать</small>
+          <strong>Первоначальное заполнение</strong>
+          <p>Выберите удобный способ. Перед записью проверьте суммы и даты. Пока идёт приёмка, используйте учебные данные.</p>
+          {([
+            ["Рассказать о финансах", "voice"],
+            ["Загрузить документы", "documents"],
+            ["Добавить скриншоты", "photos"],
+            ["Вставить текст", "text"],
+            ["Импортировать таблицу", "table"]
+          ] as const).map(([label, choice]) => (
+            <button key={choice} className="sigRow link05" onClick={()=>{setEntry(choice);go("Capture")}}>
+              {label}<ChevronRight size={17} />
+            </button>
+          ))}
+          {link("Заполнить вручную", "Счета")}
+          <button className="sigRow link05" disabled={props.busy}
+            onClick={()=>save({...j,signature:{...p,skipIntro:true}},()=>go("Главная"))}>
+            Начать с пустого профиля
+          </button>
         </div>
       )}
       {order.map((name) =>
@@ -654,6 +635,7 @@ export function Signature(props: Props) {
         {link("Аналитика")}
         {link("Финансовые решения", "Решения")}
         {link("Оформление")}
+        {link("Приёмка на iPhone")}
         {link("Обратная связь")}
       </div>
       <div className="sigCard">
@@ -665,8 +647,7 @@ export function Signature(props: Props) {
         </button>
       </div>
       <details className="sigCard">
-        <summary>О приложении</summary>Signature 2.2 · интеграция 0.5 · тестовая
-        ветка{props.footer}
+        <summary>О приложении</summary>Signature 2.2 · Personal Beta{props.footer}
       </details>
     </>
   );
@@ -940,15 +921,16 @@ export function Signature(props: Props) {
             {appearance}
           </>
         ) : s === "Capture" ? (
-          <Capture {...props} />
+          <Capture {...props} entry={entry} />
         ) : s === "Решения" ? (
           <Decisions journal={j} hidden={hidden} />
         ) : s === "Календарь" ? (
           <>
             {payments}
-            {!hidden && <CashCalendar j={j} asOf={asOf} />}
+            {!hidden && <CashCalendar j={j} asOf={asOf} extended save={props.save} busy={props.busy} />}
             <div className="sigCard">
               {link("Плановые операции", "Операции")}
+              {link("Сверка с фактом", "Бюджет")}
               {link("Обязательства", "Долги")}
             </div>
           </>

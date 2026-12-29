@@ -20,6 +20,7 @@ export const frame = {
 export type Photo = typeof frame & { src: string };
 export type Preferences = {
   enabled?: boolean;
+  skipIntro?: boolean;
   theme?: "light" | "dark" | "system";
   backgrounds?: Record<string, string>;
   photos?: Record<string, Photo>;

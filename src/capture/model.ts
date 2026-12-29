@@ -26,6 +26,7 @@ export const names = {
   buy: "Покупка",
   sell: "Продажа",
   other: "Требует уточнения",
+  goal: "Финансовая цель",
 };
 type FieldState =
   | "EXTRACTED"
@@ -37,7 +38,7 @@ type FieldState =
   | "CONFIRMED";
 type Evidence = {
   sourceType: "Фото" | "PDF" | "XLSX" | "CSV" | "Текст" | "Файл";
-  method: "OCR" | "TABLE" | "PDF_TEXT" | "RULES";
+  method: "PASTED" | "OCR" | "TABLE" | "PDF_TEXT" | "RULES";
   ordinal: number;
   asOf?: string;
   // Field keys reference the row's source fingerprint and received timestamp.
@@ -141,13 +142,15 @@ function evidence(
 ): Evidence {
   const sourceType = source.match(/^(Фото|PDF|XLSX|CSV|Текст)(?:\s|$)/)?.[1] as
     Evidence["sourceType"] | undefined;
-  const method = source.includes("OCR")
-    ? "OCR"
-    : sourceType === "CSV" || sourceType === "XLSX"
-      ? "TABLE"
-      : sourceType === "PDF"
-        ? "PDF_TEXT"
-        : "RULES";
+  const method = source.includes("вставка")
+    ? "PASTED"
+    : source.includes("OCR")
+      ? "OCR"
+      : sourceType === "CSV" || sourceType === "XLSX"
+        ? "TABLE"
+        : sourceType === "PDF"
+          ? "PDF_TEXT"
+          : "RULES";
   const fields: Evidence["fields"] = {
     kind: r.kind === "other" ? "REVIEW_REQUIRED" : "EXTRACTED",
     title: r.title ? "EXTRACTED" : "MISSING",
@@ -208,6 +211,10 @@ function reviewedEvidence(r: Row, confirmedAt?: string): Evidence {
 }
 
 function instrument(r: Candidate) {
+  if (!r.fields.ticker && !r.fields.isin && r.fields.issue && r.fields.quantity)
+    return catalog.find(
+      (i) => i.group === "bond" && i.name === "ОФЗ " + r.fields.issue,
+    );
   const id = (r.fields.ticker || r.fields.isin || "").trim().toUpperCase();
   if (!id) return undefined;
   const found = catalog.filter(
@@ -227,7 +234,11 @@ function match(r: Candidate, p: Position) {
     (p.type === "Кредитная карта") !== (r.kind === "card")
   )
     return false;
-  if (r.fields.ticker || r.fields.isin) {
+  if (
+    r.fields.ticker ||
+    r.fields.isin ||
+    (r.fields.issue && r.fields.quantity)
+  ) {
     const known = instrument(r);
     if (known || p.instrument) return !!known && p.instrument === known.id;
   }
@@ -268,8 +279,23 @@ const sameExternalScope = (a: Row, b: Row) =>
   a.from === b.from;
 const isSameId = (a: Row, b: Row) =>
   sameExternalScope(a, b) && isSameFact(a, b);
-function matchingExternal(r: Row, history: Row[]) {
-  return history.find((other) => sameExternalScope(r, other));
+const externalScope = (r: Row) =>
+  r.externalKey && r.from ? JSON.stringify([r.externalKey, r.from]) : "";
+const matchKey = (c: Candidate, date?: string) =>
+  JSON.stringify([
+    c.kind,
+    keyName(c.title),
+    ...(pos(c.kind) || c.kind === "goal" ? [] : [date, c.amount]),
+  ]);
+const opKey = (
+  o: Pick<Operation, "kind" | "date" | "amount" | "from">,
+  category?: string,
+  note?: string,
+) => JSON.stringify([o.kind, o.date, o.amount, o.from, category, note]);
+function eachActive(j: Journal, visit: (r: Row) => void) {
+  for (const entry of j.capture?.entries || []) {
+    if (!entry.reversed) for (const row of entry.rows) visit(row);
+  }
 }
 
 export async function makeRows(
@@ -277,11 +303,41 @@ export async function makeRows(
   data: { source: string; text: string; candidates: Candidate[] }[],
   prior: Row[] = [],
 ) {
-  const rows: Row[] = [...prior];
-  const existing = (j.capture?.entries || [])
-    .filter((e) => !e.reversed)
-    .flatMap((e) => e.rows);
-  const seen = new Set([...existing, ...prior].map((r) => r.ref));
+  const rows: Row[] = prior.map((r) => ({ ...r }));
+  const day = today();
+  const effective = (c: Candidate) =>
+    c.date || (c.kind === "plan" && c.fields.dueDate) || day;
+  const incoming = data.flatMap((d) => d.candidates);
+  const withId = incoming.some((c) => !!c.fields.externalId);
+  const kinds = new Set<string>(incoming.map((c) => c.kind));
+  const dates = new Set(incoming.map(effective));
+  // Build once per input batch. Never concatenate the history inside a row loop.
+  const seen = new Set<string>(),
+    facts = new Set<string>(),
+    operations = new Set<string>();
+  const external = new Map<string, Row>();
+  const index = (r: Row) => {
+    seen.add(r.ref);
+    if (r.skip) return;
+    if (
+      kinds.has(r.kind) &&
+      (pos(r.kind) || r.kind === "goal" || dates.has(r.date || ""))
+    )
+      facts.add(matchKey(r, r.date));
+    if (!withId) return;
+    const key = externalScope(r);
+    if (key && !external.has(key)) external.set(key, r);
+  };
+  if (data.some((d) => d.candidates.length)) {
+    prior.forEach(index);
+    eachActive(j, index);
+    for (const o of j.ops) {
+      if (o.void || o.plan || !dates.has(o.date) || !kinds.has(o.kind))
+        continue;
+      operations.add(opKey(o, o.category));
+      operations.add(opKey(o, undefined, o.note));
+    }
+  }
   const report = project(j, undefined, today());
   const accounts = report.list.filter(
     (p) => p.kind === "account" && !p.archived,
@@ -290,8 +346,7 @@ export async function makeRows(
     const doc = await digest(d.text || d.candidates.map(record));
     for (const [idx, c] of d.candidates.entries()) {
       const f = c.fields;
-      const date =
-        c.date || (f.dueDate && c.kind === "plan" && f.dueDate) || today();
+      const date = effective(c);
       // Undated daily text may be repeated on a different day. Document replays remain idempotent.
       const byDay = d.source.startsWith("Текст или диктовка") && !c.date;
       const ref = await digest([doc, idx, record(byDay ? { ...c, date } : c)]);
@@ -329,23 +384,19 @@ export async function makeRows(
               (p) => !!known && p.instrument === known.id && !p.archived,
             )?.key || ""
           : pick(dest(c.kind) || "", f.to);
-      const others = [...rows, ...existing].filter((r) => !r.skip);
-      const same = others.find(
-        (p) =>
-          p.kind === c.kind &&
-          keyName(p.title) === keyName(c.title) &&
-          (pos(p.kind) || (p.date === date && p.amount === c.amount)),
-      );
-      const similar = j.ops.some(
-        (o) =>
-          !o.void &&
-          !o.plan &&
-          o.kind === c.kind &&
-          o.date === date &&
-          o.amount === Math.round((c.amount || 0) * 100) &&
-          o.from === from &&
-          (o.category === f.category || o.note === c.title),
-      );
+      const same =
+        facts.has(matchKey(c, date)) ||
+        (c.kind === "goal" &&
+          j.goals.some((g) => keyName(g.name) === keyName(c.title)));
+      const op = {
+        kind: c.kind as Operation["kind"],
+        amount: Math.round((c.amount || 0) * 100),
+        date,
+        from,
+      };
+      const similar =
+        operations.has(opKey(op, f.category)) ||
+        operations.has(opKey(op, undefined, c.title));
       const conflict = pending(c)
         ? "Операция не проведена. Исключите строку до получения подтверждения."
         : candidates.length > 1
@@ -382,7 +433,7 @@ export async function makeRows(
         skip: duplicate,
         externalKey,
       };
-      const previous = externalKey ? matchingExternal(row, others) : undefined;
+      const previous = external.get(externalScope(row));
       if (previous) {
         if (isSameId(row, previous)) row.skip = row.duplicate = true;
         else
@@ -390,6 +441,7 @@ export async function makeRows(
             "Одинаковый ID операции при разных данных. Исключите спорную строку и сверьте выписку.";
       }
       row.evidence = evidence(c, d.source, idx + 1, row.conflict || "");
+      index(row);
       rows.push(row);
     }
   }
@@ -399,7 +451,14 @@ export async function makeRows(
   );
   if (!accounts.length && opened.length === 1)
     for (const r of rows)
-      if (!r.from && !r.fields.from && !r.fields.last4 && !r.fields.bank)
+      if (
+        !pos(r.kind) &&
+        r.kind !== "goal" &&
+        !r.from &&
+        !r.fields.from &&
+        !r.fields.last4 &&
+        !r.fields.bank
+      )
         r.from = opened[0].id;
   return rows;
 }
@@ -412,6 +471,15 @@ export function needs(r: Row) {
     r.target ||
     !r.currency ||
     r.fields.feePercent ||
+    r.kind === "goal" ||
+    (r.kind === "salary" &&
+      (!r.fields.payDay ||
+        (!!r.fields.advanceDay && !r.fields.advanceAmount))) ||
+    (r.kind === "plan" &&
+      !r.fields.dueDate &&
+      !r.fields.dueDay &&
+      !r.fields.monthDay) ||
+    ((r.kind === "card" || r.kind === "loan") && !!r.fields.interest) ||
     r.kind === "payment" ||
     r.kind === "sell" ||
     r.kind === "buy"
@@ -422,15 +490,22 @@ export function stage(j: Journal, rows: Row[]) {
     ...j,
     items: j.items.map((p) => ({ ...p })),
     ops: [...j.ops],
+    goals: [...j.goals],
   };
   const before: Position[] = [],
     created: string[] = [],
     opIds: string[] = [];
-  const accepted =
-    j.capture?.entries.filter((e) => !e.reversed).flatMap((e) => e.rows) || [];
-  const refs = new Set(accepted.map((r) => r.ref));
+  const refs = new Set<string>(),
+    external = new Set<string>();
   const chosen = rows.filter((r) => !r.skip);
   if (!chosen.length) throw Error("Нет выбранных записей");
+  const withId = chosen.some((r) => r.externalKey);
+  eachActive(j, (r) => {
+    refs.add(r.ref);
+    if (!withId) return;
+    const key = externalScope(r);
+    if (key) external.add(key);
+  });
   const changed = new Set<string>();
   // Open positions before operations. Reconcile an existing closing snapshot
   // only AFTER the batch's same-day transactions, so they are not counted twice.
@@ -447,9 +522,16 @@ export function stage(j: Journal, rows: Row[]) {
       throw Error(
         "Непроведённая операция не меняет остаток. Исключите строку.",
       );
-    if (r.externalKey && matchingExternal(r, accepted))
+    const scope = externalScope(r);
+    if (scope && external.has(scope))
       throw Error("ID операции уже есть на этом счёте. Проверьте выписку.");
-    accepted.push(r);
+    if (scope) external.add(scope);
+    if (
+      Object.keys(r.fields).some(
+        (k) => k.startsWith("conflict_") && r.fields[k],
+      )
+    )
+      throw Error("Выберите актуальные значения в спорных полях");
     if (r.kind === "other" || !r.title.trim())
       throw Error("Выберите тип и название");
     if (r.currency && r.currency !== "RUB")
@@ -462,6 +544,12 @@ export function stage(j: Journal, rows: Row[]) {
       value = amount(r.amount);
     const plan = r.kind === "salary" || r.kind === "plan";
     if (!date || (!plan && date > today())) throw Error("Проверьте дату факта");
+    if (
+      r.kind === "plan" &&
+      ((f.targetMonth && !date.slice(0, 7).endsWith(f.targetMonth)) ||
+        (f.monthDay && !date.endsWith(f.monthDay)))
+    )
+      throw Error("Укажите дату плана по месяцу и дню из источника");
     const add = (
       k: Operation["kind"],
       n: number,
@@ -482,7 +570,22 @@ export function stage(j: Journal, rows: Row[]) {
       });
       opIds.push(id);
     };
-    if (kind) {
+    if (r.kind === "goal") {
+      if (!f.goalDate) throw Error("Укажите дату достижения цели");
+      if (next.goals.some((g) => keyName(g.name) === keyName(r.title)))
+        throw Error(
+          "Цель с таким названием уже есть. Уточните название или исключите повтор.",
+        );
+      next.goals.push({
+        id: r.id,
+        name: safe(r.title),
+        target: value,
+        due: f.goalDate,
+        linked: "",
+        saved: 0,
+      });
+      created.push(r.id);
+    } else if (kind) {
       const key = r.target || r.id;
       if (changed.has(key))
         throw Error("Два среза одного объекта. Оставьте один.");
@@ -494,7 +597,35 @@ export function stage(j: Journal, rows: Row[]) {
         throw Error(
           "Доступная сумма превышает собственные средства. Проверьте лимит и блокировки.",
         );
+      const contract: NonNullable<Position["contract"]> = { ...p?.contract };
+      if (kind === "debt") {
+        if (f.initialPrincipal) contract.original = amount(f.initialPrincipal);
+        if (f.issued) contract.issued = f.issued;
+        if (f.graceStart) contract.graceStart = f.graceStart;
+        if (f.cashRate) contract.cashRate = amount(f.cashRate);
+        if (f.purchaseRate) contract.purchaseRate = amount(f.purchaseRate);
+        if (f.fullCost) contract.fullCost = amount(f.fullCost);
+        if (f.usedLimit) contract.usedLimit = amount(f.usedLimit);
+        if (f.ownFunds) contract.ownFunds = amount(f.ownFunds);
+        if (f.available) contract.spendable = amount(f.available);
+        if (f.graceDays) {
+          if (!/^\d{1,4}$/.test(f.graceDays))
+            throw Error("Проверьте длительность льготного периода");
+          contract.graceDays = Number(f.graceDays);
+        }
+        if (f.interest) {
+          const interest = amount(f.interest);
+          if (!p) contract.initialInterest = interest;
+          else if (
+            project(next, undefined, date).items.get(key)?.accrued !== interest
+          )
+            throw Error(
+              "Сверьте начисленные проценты отдельно в журнале обязательств.",
+            );
+        }
+      }
       const terms = {
+        ...(Object.keys(contract).length ? { contract } : {}),
         ...(f.rate
           ? { missingRate: false }
           : !r.target
@@ -592,9 +723,15 @@ export function stage(j: Journal, rows: Row[]) {
           type:
             r.kind === "card"
               ? "Кредитная карта"
-              : kind === "asset" && f.assetClass === "property"
-                ? "Недвижимость"
-                : classes[kind][0],
+              : kind === "debt" &&
+                  classes.debt.includes(f.debtType) &&
+                  f.debtType !== "Кредитная карта"
+                ? f.debtType
+                : kind === "account" && classes.account.includes(f.accountType)
+                  ? f.accountType
+                  : kind === "asset" && f.assetClass === "property"
+                    ? "Недвижимость"
+                    : classes[kind][0],
           date,
           archived: false,
           rate: 0,
@@ -659,7 +796,60 @@ export function stage(j: Journal, rows: Row[]) {
       });
     } else if (plan) {
       const payroll = r.kind === "salary";
+      const shift = f.weekendShift;
+      if (shift && shift !== "earlier" && shift !== "later" && shift !== "none")
+        throw Error("Выберите правило переноса даты");
+      const schedule: Partial<Operation> = {};
+      if (shift === "earlier" || shift === "later" || shift === "none")
+        schedule.shift = shift;
+      if (f.interval) {
+        if (!["1", "3", "12"].includes(f.interval) || payroll)
+          throw Error(
+            "Интервал плана расходов должен составлять 1, 3 или 12 месяцев",
+          );
+        schedule.interval =
+          f.interval === "3" ? 3 : f.interval === "12" ? 12 : 1;
+      }
+      const regular = payroll || f.monthly === "true" || !!schedule.interval;
+      if (payroll) {
+        const employer = safe(f.employer || r.title).slice(0, 80);
+        if (
+          next.ops.some(
+            (o) =>
+              o.plan &&
+              !o.void &&
+              o.regular &&
+              o.kind === "income" &&
+              (!o.until || o.until >= date.slice(0, 7)) &&
+              (o.payroll
+                ? keyName(o.payroll.employer) === keyName(employer)
+                : o.from === r.from &&
+                  /^(зарплата|аванс|заработная плата)$/i.test(o.category)),
+          )
+        )
+          throw Error(
+            "Есть пересекающийся план зарплаты. Проверьте график или укажите другого работодателя.",
+          );
+        schedule.payroll = { employer, monthly: value };
+        if (f.before) {
+          const before = amount(f.before);
+          if (before < value)
+            throw Error(
+              "Сумма после удержаний не должна превышать начисленную зарплату",
+            );
+          schedule.payroll.before = before;
+          schedule.payroll.withheld = before - value;
+        }
+      }
       const part = payroll && f.advanceAmount ? amount(f.advanceAmount) : 0;
+      if (
+        payroll &&
+        f.settlementAmount &&
+        amount(f.settlementAmount) + part !== value
+      )
+        throw Error(
+          "Аванс и окончательный расчёт не совпадают с месячным доходом",
+        );
       if (part >= value) throw Error("Аванс должен быть меньше зарплаты");
       const opening = next.items.find(
         (p) => p.kind === "account" && p.key === r.from,
@@ -677,7 +867,7 @@ export function stage(j: Journal, rows: Row[]) {
           opening &&
           first < opening &&
           month === opening.slice(0, 7) &&
-          (payroll || f.monthly === "true")
+          regular
         )
           first = monthAt(month, 1) + "-" + dd;
         if (new Date(first).toISOString().slice(0, 10) !== first)
@@ -686,9 +876,12 @@ export function stage(j: Journal, rows: Row[]) {
           );
         return first;
       };
+      if (part && (!f.payDay || +f.advanceDay === +f.payDay))
+        throw Error("Укажите разные дни аванса и расчёта");
       if (part && !f.advanceDay) throw Error("Нужна дата аванса");
       if (part)
         add("income", part, {
+          ...schedule,
           date: stamp(f.advanceDay),
           plan: true,
           regular: true,
@@ -696,7 +889,9 @@ export function stage(j: Journal, rows: Row[]) {
         });
       add(payroll ? "income" : "expense", value - part, {
         date: stamp(payroll ? f.payDay : f.dueDay),
-        regular: payroll || f.monthly === "true",
+        ...schedule,
+        ...(payroll ? { category: "Зарплата" } : {}),
+        regular,
         plan: true,
       });
     } else {
@@ -758,12 +953,15 @@ export async function undo(j: Journal) {
     throw Error(
       "После импорта журнал изменился. Автоматический откат недоступен.",
     );
+  const created = new Set(entry.created),
+    opIds = new Set(entry.opIds);
   const next = {
     ...j,
+    goals: j.goals.filter((g) => !created.has(g.id)),
     items: j.items
-      .filter((p) => !entry.created.includes(p.key))
+      .filter((p) => !created.has(p.key))
       .map((p) => entry.before.find((b) => b.key === p.key) || p),
-    ops: j.ops.filter((p) => !entry.opIds.includes(p.id)),
+    ops: j.ops.filter((p) => !opIds.has(p.id)),
     capture: {
       ...j.capture,
       entries: [{ ...entry, reversed: new Date().toISOString() }, ...rest],

@@ -16,6 +16,7 @@ export type Candidate = {
     | "asset"
     | "buy"
     | "sell"
+    | "goal"
     | "other";
   title: string;
   amount?: number;
@@ -142,6 +143,15 @@ function decimal(s: string) {
 }
 /** Tokens retain offsets for field extraction, without replacing the evidence text. */
 function readings(s: string): Reading[] {
+  // Explicit place labels only. "Миллион двести" stays ambiguous.
+  s = s.replace(
+    /(^|[^а-яa-z\d.,])(\d{1,3})\s*(?:миллион(?:а|ов)?|млн)\s+(\d{1,3})\s*(?:тысяч[аиу]?|тыс)(?![а-яa-z])/g,
+    (m, prefix, millions, thousands) =>
+      prefix +
+      String(Number(millions) * 1e6 + Number(thousands) * 1000).padEnd(
+        m.length - prefix.length,
+      ),
+  );
   const tokens = Array.from(
     s.matchAll(/\d{1,3}(?: \d{3})+(?:[,.]\d+)?|\d+(?:[.,]\d+)*|[a-zа-я]+/g),
     (m) => ({ key: m[0], start: m.index!, end: m.index! + m[0].length }),
@@ -328,15 +338,30 @@ function dates(c: Candidate, s: string, today: string) {
       note(c, "Уточните календарную дату");
       return;
     }
-    const k = /льгот|грейс|беспроцент/.test(before)
-      ? "graceEnd"
-      : /оферт/.test(before)
-        ? "offerDate"
-        : /погашени/.test(before) && c.kind === "asset"
-          ? "maturity"
-          : /платеж|взнос|оплатить|платить|внести|платежа|платежу/.test(before)
-            ? "dueDate"
-            : "";
+    const k =
+      c.kind === "goal"
+        ? "goalDate"
+        : /дата выдачи|выдан/.test(before)
+          ? "issued"
+          : /(?:с |начало ).*(?:льгот|грейс)|льготн[а-я]* период с\s*$/.test(
+                before,
+              )
+            ? "graceStart"
+            : /^(?:\s*(?:по|до|[-—])\s*)$/.test(before) &&
+                c.fields.graceStart &&
+                !c.fields.graceEnd
+              ? "graceEnd"
+              : /льгот|грейс|беспроцент/.test(before)
+                ? "graceEnd"
+                : /оферт/.test(before)
+                  ? "offerDate"
+                  : /погашени/.test(before) && c.kind === "asset"
+                    ? "maturity"
+                    : /платеж|взнос|оплатить|платить|внести|платежа|платежу/.test(
+                          before,
+                        )
+                      ? "dueDate"
+                      : "";
     if (k) set(c, k, date);
     else if (c.date && c.date !== date)
       note(c, "Проверьте даты источника и операции");
@@ -381,6 +406,17 @@ function dates(c: Candidate, s: string, today: string) {
       return blank(m);
     },
   );
+  let payDays: string[] | undefined;
+  if (c.kind === "salary")
+    out = out.replace(
+      /(?:^|[^\d])(\d{1,2})\s*(?:и|,)\s*(\d{1,2})\s*(?:числа|чисел)/g,
+      (m, a, b) => {
+        if (+a < 1 || +b < 1 || +a > 31 || +b > 31 || +a === +b || payDays)
+          note(c, "Проверьте дни поступлений");
+        else payDays = [String(+a), String(+b)];
+        return blank(m);
+      },
+    );
   out = out.replace(
     /(?:^|[^а-я0-9])((?:(?:двадцать|тридцать) )?[а-я]+(?:ого|его)|\d{1,2})(?:-го)?\s+(числа|январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ьяе]|ма[йяе]|июн[ьяе]|июл[ьяе]|август[ае]?|сентябр[ьяе]|октябр[ьяе]|ноябр[ьяе]|декабр[ьяе])(?:\s+(20\d{2})(?!\d))?(?![а-я])/g,
     (m: string, d: string, when: string, yr: string, i: number) => {
@@ -394,7 +430,9 @@ function dates(c: Candidate, s: string, today: string) {
       if (when === "числа")
         set(
           c,
-          /аванс/.test(before)
+          /аванс/.test(before) ||
+            (c.kind === "salary" &&
+              /аванс[^|;,]*$/.test(s.slice(Math.max(0, i - 90), i)))
             ? "advanceDay"
             : c.kind === "salary"
               ? "payDay"
@@ -415,6 +453,27 @@ function dates(c: Candidate, s: string, today: string) {
       return blank(m);
     },
   );
+  if (payDays) {
+    if (c.fields.advanceDay && payDays.includes(c.fields.advanceDay))
+      set(
+        c,
+        "payDay",
+        payDays.find((d) => d !== c.fields.advanceDay),
+      );
+    else if (c.fields.payDay && payDays.includes(c.fields.payDay))
+      set(
+        c,
+        "advanceDay",
+        payDays.find((d) => d !== c.fields.payDay),
+      );
+    else
+      note(
+        c,
+        "Выплаты " +
+          payDays.join(" и ") +
+          " числа. Укажите день аванса и день окончательного расчёта.",
+      );
+  }
   if (/в следующем месяце/.test(out))
     set(
       c,
@@ -536,18 +595,26 @@ const cats: [RegExp, string][] = [
 const expenseCategory = (s: string) => cats.find(([re]) => re.test(s))?.[1];
 const cardRE =
   /кредитный лимит|кредитк|кредитн[а-я]* (?:банковск[а-я]* )?карт|лимит (?:по )?карт|льготн[а-я]* период|грейс|беспроцентн[а-я]* период/;
-const debtRE = /кредит|ипотек|рассрочк|заем|займ|основн[а-я]* долг/;
+const privateDebt =
+  /личн[а-я]* долг|долг перед|я должен (?:другу|родител|знаком)|должен другу|долг физлицу/;
+const debtRE =
+  /кредит|ипотек|рассрочк|заем|займ|основн[а-я]* долг|долг перед|личн[а-я]* долг|должен (?:другу|родител|знаком)|долг физлицу/;
 const accountRE =
   /остаток (?:по )?счет[ау]|на счет[еу]|(?:^|[^а-я])счет(?:\s|$)|вклад|депозит|наличн|дебетов[а-я]* карт|кошел[ье]|сбережени|баланс|собственн[а-я]* средств/;
 const salaried = /зарплат|заработн[а-я]* плат|(?:^|[^а-я])оклад|аванс/;
 const paid =
   /получил[аи]?|пришл[аио]|поступил[аои]?|зачисл[а-я]*|начислил[а-я]*/;
-const recurring = /ежемесяч|кажд[а-я]* месяц|в месяц|трачу|выплачиваю|регулярн/;
+const quarterly =
+  /ежеквартал|раз в квартал|каждый квартал|раз в (?:три|3) месяца/;
+const yearly = /ежегод|раз в год|каждый год/;
+const recurring =
+  /ежемесяч|кажд[а-я]* месяц|в месяц|(?:^|[^а-я])трачу|выплачиваю|регулярн/;
 const future =
   /планир|(?:нужно|надо|предстоит) (?:за|о|вы|по)?платить|планов|предстоящ|заплачу|должен заплатить|в следующем месяце/;
 const transfer =
   /перебросил[аи]?|перев[ео]л[аи]?|перевод |перевести |между (?:своими )?счетами/;
-const isPlan = (s: string) => recurring.test(s) || future.test(s);
+const isPlan = (s: string) =>
+  recurring.test(s) || future.test(s) || quarterly.test(s) || yearly.test(s);
 const repayment =
   /внес[лаи]* [^|;]+на (?:кредит|ипотек)|погасил|внес[лаи]* (?:досрочн[а-я]* )?(?:платеж|взнос)|заплатил[аи]? по кредит|досрочн[а-я]* погашени|платеж по кредиту/;
 const cashCategory =
@@ -560,6 +627,9 @@ function classify(s: string): Kind {
     )
   )
     return "other";
+  if (/^(?:моя |долгосрочная )?(?:финансовая )?цель(?:\s|[:—-]|$)/.test(s))
+    return "goal";
+  if (/^премия(?: |$)/.test(s)) return "income";
   if (transfer.test(s)) return future.test(s) ? "other" : "transfer";
   if (repayment.test(s)) return future.test(s) ? "plan" : "payment";
   if (
@@ -589,6 +659,8 @@ function classify(s: string): Kind {
   if (/платеж|плачу/.test(s) && !cashCategory.test(s) && !future.test(s))
     return "other";
   if (isPlan(s)) return "plan";
+  if (/^недвижимость|^квартира\s+(?:за|на|стоимостью|ценой)/.test(s))
+    return "asset";
   if (accountRE.test(s)) return "account";
   if (/(?:стоимость|оценка|стоит|оценил|владею|у меня есть)/.test(s) && cls)
     return "asset";
@@ -612,7 +684,7 @@ function segments(text: string) {
     )
     .replace(/[!?;\r\n]+|[.]+(?=\s|$)/g, "\n")
     .replace(
-      /(?:,\s*|\s+и\s+|\s+а\s+)(?=(?:моя |у меня |мне |есть |на |в |еще |также )?(?:зарплат[ауы]|аванс |кредитк|кредитн[а-я]* карт|кредит (?!с|по)|ипотека|рассрочка|потратил|заплатил|перевел|купил|продал|получил|досрочно погасил|премия|инвестици|акци|наличными |на счет|продукт|жиль[еёя]|проезд|обед|май |транспорт|аренд|бензин|одежд|коммуналь|связь|подписк|кофе|такси|метро|аптек))/giu,
+      /(?:,\s*|\s+и\s+|\s+а\s+)(?=(?:моя |у меня |мне |есть |на |в |еще |также )?(?:зарплат[ауы]|аванс |кредитк|кредитн[а-я]* карт|кредит (?!с(?: |о сроком)|по )|ипотека|рассрочка|финансовая цель|цель |долг перед|офз |облигаци|недвижимость|предметы cs2|потратил|заплатил|перевел|купил|продал|получил|досрочно погасил|премия|инвестици|акци|наличными |на счет|продукт|жиль[еёя]|проезд|обед|май |транспорт|аренд|бензин|одежд|коммуналь|связь|подписк|кофе|такси|метро|аптек))/giu,
       "\n",
     );
   for (const raw of rough.split("\n")) {
@@ -640,14 +712,16 @@ function segments(text: string) {
       kind = classify(last);
     const salaryNote =
       kind === "salary" &&
-      (/выходн|праздник/.test(s) ||
-        (salaried.test(s) && /числа|приходит/.test(s) && !paid.test(s)));
+      (/выходн|праздник|^выплат[ыа]|^окончательн/.test(s) ||
+        (salaried.test(s) && /числа|приходит|^аванс/.test(s) && !paid.test(s)));
     const debtNote =
       (kind === "loan" || kind === "card") &&
-      /^(?:остат[а-я]*|из них|в том числе|основн[а-я]* долг|задолжен|долг|ставк|процент|пск|полная стоимость|сумма|досрочн[а-я]* погашени|общий (?:кредитный )?лимит|лимит|кредитный лимит|минимальн|обязательн|кажд[а-я]* месяц|ежемесячн|платеж|следующ|ближайш|льготн|беспроцентн|грейс|для сохранен|дата|доступн|собственн|начислен|погашение|заблокирован|срок|по (?:кредитк|кредитно|карт|кредиту)|ничего не должен|(?:\d{1,2})[./])/i.test(
+      /^(?:остат[а-я]*|из них|в том числе|основн[а-я]* долг|первоначальн|текущ[а-я]* основн|использованн|свои средств|задолжен|долг|ставк|процент|пск|^[\d.,]+\s*%|полная стоимость|сумма|досрочн[а-я]* погашени|общий (?:кредитный )?лимит|лимит|кредитный лимит|минимальн|обязательн|кажд[а-я]* месяц|ежемесячн|платеж|следующ|ближайш|льготн|беспроцентн|грейс|для сохранен|дата|доступн|собственн|начислен|погашение|заблокирован|срок|по (?:кредитк|кредитно|карт|кредиту)|ничего не должен|(?:\d{1,2})[./])/i.test(
         s,
       ) &&
-      !/^остаток кредит[а-ы]* (?:в|от) /.test(s);
+      !privateDebt.test(s) &&
+      !/^остаток кредит[а-ы]* (?:в|от) /.test(s) &&
+      !(/^(?:ежемесячн|кажд[а-я]* месяц)/.test(s) && cashCategory.test(s));
 
     const assetNote =
       kind === "asset" &&
@@ -663,7 +737,9 @@ function segments(text: string) {
       ["asset", "loan", "card", "account"].includes(kind) &&
       /^(?:данные|сведения|актуальн[а-я]*|информация)\s+(?:на|от)\s+\d/.test(s);
     const valueOnly =
-      /^[-+\d₽$€.,\s]+(?:руб\w*|rub|usd|eur|доллар\w*)?$/i.test(s) &&
+      /^[-+\d₽$€.,\s]+(?:руб[а-я]*|rub|usd|eur|доллар[а-я]*|%(\s*годовых)?|дн[яей]*)?$/i.test(
+        s,
+      ) &&
       /[:а-я]$/.test(last) &&
       kind !== "other";
     if (
@@ -677,7 +753,7 @@ function segments(text: string) {
         valueOnly ||
         reportDate)
     ) {
-      parts[parts.length - 1] += " | " + current;
+      parts[parts.length - 1] += (valueOnly ? " " : " | ") + current;
     } else {
       parts.push(
         [pending, current]
@@ -703,6 +779,7 @@ const labels: Record<Kind, string> = {
   asset: "Инвестиции",
   buy: "Покупка",
   sell: "Продажа",
+  goal: "Финансовая цель",
   other: "Уточните тип записи",
 };
 function prepare(c: Candidate, s: string, today: string) {
@@ -727,7 +804,37 @@ function prepare(c: Candidate, s: string, today: string) {
     /около|примерно|приблизительно|ориентир|порядка|оценочн|где-то|≈|~/.test(s)
   )
     c.estimated = true;
-  if (recurring.test(s)) set(c, "monthly", "true");
+  if (c.kind === "plan" && (quarterly.test(s) || yearly.test(s))) {
+    set(c, "interval", quarterly.test(s) ? "3" : "12");
+    if (quarterly.test(s) && yearly.test(s)) note(c, "Уточните периодичность");
+  } else if (recurring.test(s)) set(c, "monthly", "true");
+  if (c.kind === "loan") {
+    const debtType = privateDebt.test(s)
+      ? "Прочий долг"
+      : /рассрочк/.test(s)
+        ? "Рассрочка"
+        : /ипотек/.test(s)
+          ? "Ипотека"
+          : undefined;
+    if (debtType) {
+      set(c, "debtType", debtType);
+      c.title = debtType;
+    }
+  }
+  if (c.kind === "account" && /наличн/.test(s)) {
+    set(c, "accountType", "Наличные");
+    c.title = "Наличные";
+  }
+  if (c.kind === "goal") {
+    c.title = /погаш|долг/.test(s)
+      ? "Погашение задолженности"
+      : /капитал/.test(s)
+        ? "Формирование капитала"
+        : /резерв/.test(s)
+          ? "Резервный фонд"
+          : c.title;
+    if (c.title === labels.goal) note(c, "Укажите название цели");
+  }
   if (
     /(?:следующ[а-я]+|прошл[а-я]+|позапрошл[а-я]*) (?:недел|квартал)|послезавтра|позавчера/.test(
       s,
@@ -735,6 +842,8 @@ function prepare(c: Candidate, s: string, today: string) {
   )
     note(c, "Укажите точную дату");
   if (c.kind === "salary") {
+    const employer = s.match(/работодатель\s*[:—-]?\s*[«"]([^»"]{1,60})[»"]/);
+    if (employer) set(c, "employer", employer[1]);
     if (/на руки|после налог/.test(s)) set(c, "net", "true");
     if (/выходн|праздник/.test(s))
       set(
@@ -747,6 +856,8 @@ function prepare(c: Candidate, s: string, today: string) {
             : undefined,
       );
   }
+  if (c.kind === "income" && /^премия(?: |$)/.test(s))
+    note(c, "Убедитесь, что премия уже получена.");
   if (c.kind === "income") {
     const value = /дивиденд/.test(s)
       ? "Дивиденды"
@@ -787,6 +898,7 @@ function prepare(c: Candidate, s: string, today: string) {
       return blank(m);
     },
   );
+  if (c.kind === "plan") v = blanks(v, /раз в (?:три|3) месяца/g);
   if (["asset", "buy", "sell"].includes(c.kind)) {
     const assetClass = classes.find(([re]) => re.test(s))?.[1] || "other";
     set(c, "assetClass", assetClass);
@@ -877,6 +989,8 @@ function detectField(
     )
       return "quantity";
   }
+  if (percent && kind === "card" && /сняти|наличн/.test(b)) return "cashRate";
+  if (percent && kind === "card" && /покупк/.test(b)) return "purchaseRate";
   if (percent)
     return /пск|полная стоимость/.test(b)
       ? "fullCost"
@@ -884,6 +998,7 @@ function detectField(
         ? "rate"
         : "unknownPercent";
   if (kind === "salary" && /аванс/.test(b)) return "advanceAmount";
+  if (kind === "salary" && /окончательн/.test(b)) return "settlementAmount";
   if (kind === "loan" || kind === "card" || kind === "account") {
     if (/^(?:\s*мес[я.]|\s*месяц)/.test(after) || /срок.*мес/.test(b))
       return "termMonths";
@@ -905,6 +1020,9 @@ function detectField(
       return /лимит|кредитн[а-я]* средств/.test(b)
         ? "availableCredit"
         : "available";
+    if (/использованн[а-я]* лимит/.test(b)) return "usedLimit";
+    if (/первоначальн[а-я]* сумм|сумма кредита|выдано/.test(b))
+      return "initialPrincipal";
     if (/лимит|кредитк[а-я]* на$|кредитн[а-я]* карт[а-я]* на$/.test(b))
       return "limit";
     if (/пск|полная стоимость/.test(b)) return "fullCostAmount";
@@ -993,14 +1111,54 @@ function extract(c: Candidate, s: string) {
     /^\d{1,2}$/.test(fields.termYears)
   )
     fields.termMonths = String(+fields.termYears * 12);
+  if (
+    c.kind === "salary" &&
+    /до (?:налог|удержани|вычета)|грязными|брутто/.test(s)
+  ) {
+    if (fields.amount) set(c, "before", fields.amount);
+    delete fields.amount;
+    note(
+      c,
+      "Укажите в поле суммы месячный доход после удержаний. Сумма до удержаний хранится отдельно.",
+    );
+  }
+  if (c.kind === "salary" && fields.settlementAmount) {
+    const money = (s: string) =>
+      /^\d{1,13}(?:\.\d{1,2})?$/.test(s)
+        ? BigInt(s.split(".")[0] + (s.split(".")[1] || "").padEnd(2, "0"))
+        : undefined;
+    const advance = money(fields.advanceAmount || ""),
+      final = money(fields.settlementAmount);
+    if (advance === undefined || final === undefined)
+      note(c, "Сверьте сумму окончательного расчёта и аванса");
+    else if (!fields.amount) {
+      fields.amount = exact(advance + final, 2);
+      fields.calculated = "advance+settlement";
+    } else if (money(fields.amount) !== advance + final)
+      note(c, "Сумма аванса и расчёта отличается от месячной зарплаты");
+  }
+  if (c.kind === "card" && +fields.ownFunds > 0)
+    note(
+      c,
+      "Собственные средства карты сохраняются в условиях. Учитывайте их отдельно на счёте без повторного ввода.",
+    );
   if (c.kind === "card" || c.kind === "loan") {
     if (fields.principal && fields.debt && fields.principal !== fields.debt)
       note(c, "Отличаются основной долг и общая задолженность");
-    const debt =
-      c.kind === "card" ? fields.debt : (fields.principal ?? fields.debt);
-    if (debt !== undefined) {
+    const debt = fields.principal ?? fields.debt;
+    if (fields.interest && !fields.principal && Number(fields.interest) > 0) {
+      note(
+        c,
+        "Отделите основной долг от процентов. Укажите основной долг без начисленных процентов.",
+      );
+      delete fields.amount;
+    }
+    if (
+      debt !== undefined &&
+      !(fields.interest && !fields.principal && Number(fields.interest) > 0)
+    ) {
       if (fields.amount !== undefined && fields.amount !== debt) {
-        fields.original = fields.amount;
+        set(c, "initialPrincipal", fields.amount);
         delete fields.amount;
         note(c, "Проверьте исходную сумму и остаток");
       }
@@ -1013,6 +1171,8 @@ function extract(c: Candidate, s: string) {
     )
       note(c, "Задолженность выше лимита. Уточните состав долга");
   }
+  if (c.kind === "goal" && !fields.goalDate)
+    note(c, "Укажите срок достижения цели");
   if (c.kind === "account" && fields.ownFunds !== undefined)
     set(c, "amount", fields.ownFunds);
   if (c.kind === "asset" || c.kind === "buy" || c.kind === "sell") {

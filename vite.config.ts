@@ -60,8 +60,8 @@ export default defineConfig({
     },
     VitePWA({
       manifest: {
-        name: "CAPITAL OS",
-        short_name: "CAPITAL OS",
+        name: "CAPITAL OS Personal Beta",
+        short_name: "CAPITAL β",
         lang: "ru",
         theme_color: "#090f23",
         background_color: "#090f23",

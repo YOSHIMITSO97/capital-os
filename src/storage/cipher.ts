@@ -1,3 +1,6 @@
+import { pack, unpack, EnvelopeLimit } from "./pages";
+import type { Journal } from "../core/journal";
+export { EnvelopeLimit };
 // Fixed suite. A new suite requires a new format, never KDF parameters from an import.
 const web = crypto.subtle,
   utf = new TextEncoder();
@@ -19,7 +22,7 @@ function decode(s: string, length?: number) {
 export const recoveryCode = () => encode(bytes(32));
 export const id = () => crypto.randomUUID();
 export const maxBytes = 800000;
-export class EnvelopeLimit extends Error {}
+
 export const fileLimit = 128 * 1024 * 1024;
 export function manifest({ chunks, ...head }: Box): Box {
   return head;
@@ -166,7 +169,7 @@ export function inspect(box: Box) {
 export class Keys {
   private cache = new Map<
     number,
-    { plainHash: string; ciphertext: Wrap; ref: string }
+    { key?: string; plainHash: string; ciphertext: Wrap; ref: string }
   >();
   private raw?: Uint8Array<ArrayBuffer>;
   private constructor(
@@ -307,17 +310,15 @@ export class Keys {
       const decoder = new TextDecoder("utf8", { fatal: true });
       const result = JSON.parse(decoder.decode(plain));
       if (!box.refs) return result;
-      if (result.segments !== 1 || !box.chunks) throw Error();
-      const journal = result.meta;
-      journal.ops = [];
-      journal.history = [];
+      if (!box.chunks) throw Error();
       const next = new Map<
         number,
-        { plainHash: string; ciphertext: Wrap; ref: string }
+        { key?: string; plainHash: string; ciphertext: Wrap; ref: string }
       >();
       let size = 0;
-      for (const [i, ref] of box.refs.entries()) {
-        const ciphertext = box.chunks[i];
+      const load = async (i: number) => {
+        const ciphertext = box.chunks![i],
+          ref = box.refs![i];
         if (
           !ciphertext ||
           JSON.stringify(ciphertext).length > 250000 ||
@@ -325,11 +326,37 @@ export class Keys {
           (await chunkId(ciphertext)) !== ref
         )
           throw Error();
-        const raw = await read(
+        return read(
           ciphertext,
           (s) => derive(this.key(), s, "segment-v1"),
           aad(box.vault, "segment-v1", i),
         );
+      };
+      if (result.segments === 2) {
+        const journal = await unpack(
+          result,
+          box.refs.length,
+          load,
+          async (i, key, raw) => {
+            next.set(i, {
+              key,
+              plainHash: await hash(raw),
+              ciphertext: box.chunks![i],
+              ref: box.refs![i],
+            });
+          },
+        );
+        this.key();
+        this.cache = next;
+        return journal;
+      }
+      if (result.segments !== 1) throw Error();
+      const journal = result.meta;
+      journal.ops = [];
+      journal.history = [];
+      for (const [i, ref] of box.refs.entries()) {
+        const ciphertext = box.chunks[i],
+          raw = await load(i);
         try {
           const [field, rows] = JSON.parse(decoder.decode(raw));
           if (
@@ -385,12 +412,19 @@ export class Keys {
     inspect(box);
     return box;
   }
-  async save(journal: unknown, revision: number, device: string) {
+  // Explicit v1 packing is for compatibility rehearsals and exports to old
+  // clients. It never truncates an oversized profile.
+  async save(
+    journal: unknown,
+    revision: number,
+    device: string,
+    layout: "auto" | "v1" = "auto",
+  ) {
     const refs: string[] = [],
       chunks: Wrap[] = [];
     const next = new Map<
       number,
-      { plainHash: string; ciphertext: Wrap; ref: string }
+      { key?: string; plainHash: string; ciphertext: Wrap; ref: string }
     >();
     let total = 0;
     const append = async (field: string, rows: unknown[]): Promise<void> => {
@@ -405,7 +439,7 @@ export class Keys {
         const i = refs.length,
           plainHash = await hash(raw);
         let hit = this.cache.get(i);
-        if (hit?.plainHash !== plainHash) {
+        if (hit?.key || hit?.plainHash !== plainHash) {
           const ciphertext = await seal(
             raw,
             (s) => derive(this.key(), s, "segment-v1"),
@@ -423,7 +457,51 @@ export class Keys {
         raw.fill(0);
       }
     };
+    const source = journal as Journal | undefined;
     if (
+      layout === "auto" &&
+      source?.version === 3 &&
+      Array.isArray(source.ops) &&
+      Array.isArray(source.history) &&
+      (this.cache.get(0)?.key ||
+        source.capture ||
+        source.signature?.photos ||
+        source.signature?.goals ||
+        source.ops.length + source.history.length >= 2048)
+    ) {
+      const emit = async (
+        i: number,
+        key: string,
+        plainHash: string,
+        raw?: Uint8Array<ArrayBuffer>,
+      ) => {
+        let hit = this.cache.get(i);
+        if (raw) {
+          const ciphertext = await seal(
+            raw,
+            (s) => derive(this.key(), s, "segment-v1"),
+            aad(this.header.vault, "segment-v1", i),
+          );
+          hit = { key, plainHash, ciphertext, ref: await chunkId(ciphertext) };
+        }
+        if (!hit || hit.key !== key || hit.plainHash !== plainHash)
+          throw Error();
+        this.key();
+        next.set(i, hit);
+        refs[i] = hit.ref;
+        chunks[i] = hit.ciphertext;
+        total += hit.ciphertext.data.length;
+        if (total > fileLimit - 2000000) throw new EnvelopeLimit();
+      };
+      let index = await pack(source, this.cache, hash, emit);
+      if (!index) {
+        next.clear();
+        refs.length = chunks.length = total = 0;
+        index = await pack(source, new Map(), hash, emit);
+        if (!index) throw Error();
+      }
+      journal = index;
+    } else if (
       journal &&
       typeof journal === "object" &&
       "ops" in journal &&

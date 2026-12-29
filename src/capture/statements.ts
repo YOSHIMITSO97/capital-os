@@ -221,6 +221,13 @@ export const columnNames = {
   limit: "Кредитный лимит",
   debt: "Задолженность карты",
   principal: "Основной долг",
+  initialPrincipal: "Первоначальная сумма кредита",
+  issued: "Дата выдачи",
+  graceStart: "Начало льготного периода",
+  graceDays: "Льготный период, дней",
+  usedLimit: "Использованный лимит",
+  cashRate: "Ставка за снятие, %",
+  purchaseRate: "Ставка по покупкам, %",
   payment: "Платёж в месяц",
   rate: "Ставка, %",
   graceEnd: "Льготный период до",
@@ -273,6 +280,14 @@ const aliases: Partial<Record<Col, RegExp>> = {
   debt: /^(долг по карте|задолженность карты)$/,
   limit: /^(лимит карты|кредитный лимит)$/,
   principal: /^(основной долг|остаток основного долга)$/,
+  initialPrincipal: /^(первоначальная сумма кредита|сумма выдачи)$/,
+  issued: /^(дата выдачи|дата выдачи кредита)$/,
+  graceStart: /^(начало льготного периода|льготный период с)$/,
+  graceDays:
+    /^(льготный период дней|длительность льготного периода дней|льготный период в днях)$/,
+  usedLimit: /^(использованный лимит|использованный кредитный лимит)$/,
+  cashRate: /^(ставка по снятию наличных|ставка за снятие)( %)?$/,
+  purchaseRate: /^ставка по покупкам( %)?$/,
   payment: /^(платеж в месяц|ежемесячный платеж)$/,
   rate: /^(ставка %|годовая ставка|ставка)$/,
   graceEnd: /^(конец льготного периода|льготный период до)$/,
@@ -531,7 +546,14 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       if (ac) c.fields.assetClass = ac;
       if (!ac) issue("Уточните класс инструмента");
     }
-    for (const k of ["dueDate", "graceEnd", "maturity", "offerDate"] as const) {
+    for (const k of [
+      "dueDate",
+      "graceEnd",
+      "maturity",
+      "offerDate",
+      "issued",
+      "graceStart",
+    ] as const) {
       if (!values[k]) continue;
       const value = dateValue(values[k], excel, is1904);
       if (value) c.fields[k] = value;
@@ -549,6 +571,11 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       "rate",
       "result",
       "payment",
+      "initialPrincipal",
+      "graceDays",
+      "usedLimit",
+      "purchaseRate",
+      "cashRate",
       "limit",
       "principal",
       "accruedInterest",
@@ -566,7 +593,14 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       if (!values[k]) continue;
       if (
         values[k].includes("%") &&
-        !["price", "pricePercent", "rate", "fullCost"].includes(k)
+        ![
+          "price",
+          "pricePercent",
+          "rate",
+          "fullCost",
+          "cashRate",
+          "purchaseRate",
+        ].includes(k)
       ) {
         issue("Проверьте единицу измерения поля «" + columnNames[k] + "»");
         continue;
@@ -577,7 +611,10 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
           ? 12
           : k === "quantity"
             ? 8
-            : k === "lots" || k === "lotSize" || k === "termMonths"
+            : k === "lots" ||
+                k === "lotSize" ||
+                k === "termMonths" ||
+                k === "graceDays"
               ? 0
               : 2,
         excel,
@@ -620,7 +657,13 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
           "Проверьте формат процентов в Excel. Ячейка может хранить долю единицы",
         );
     }
-    if (excel && (c.fields.rate || c.fields.fullCost))
+    if (
+      excel &&
+      (c.fields.rate ||
+        c.fields.fullCost ||
+        c.fields.purchaseRate ||
+        c.fields.cashRate)
+    )
       issue("Сверьте процентную ставку с форматом Excel");
     const named = typeOf(values.type || "");
     const category = typeOf(c.title);
@@ -636,11 +679,26 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       values.debt ||
       values.limit ||
       values.availableCredit ||
+      values.graceDays ||
+      values.usedLimit ||
+      values.graceStart ||
+      values.cashRate ||
+      values.purchaseRate ||
       values.graceEnd
     ) {
       c.kind = "card";
-      raw = values.debt;
-    } else if (values.principal) {
+      raw = values.principal || values.debt;
+      if (
+        values.principal &&
+        values.debt &&
+        decimal(values.principal) !== decimal(values.debt)
+      )
+        issue("Сверьте основной долг и общую задолженность карты");
+      if (!values.principal && Number(c.fields.interest) > 0) {
+        issue("Укажите основной долг без начисленных процентов");
+        raw = "";
+      }
+    } else if (values.principal || values.initialPrincipal) {
       c.kind = "loan";
       raw = values.principal;
     } else if (values.balance) {
