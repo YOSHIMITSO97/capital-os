@@ -7,7 +7,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { project, sum, type Journal } from "../core/journal";
-import { today, moscow } from "../core/time";
+import { today, moscow, dateLabel } from "../core/time";
 import { rubles } from "../core/ledger";
 import { parseCapture, sanitizeCapture, type Candidate } from "./parseCapture";
 import {
@@ -118,7 +118,12 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
   const current = useMemo(() => project(j, undefined, today()), [j]);
   const result = useMemo(() => {
     try {
-      return { p: stage(j, rows).projection };
+      const staged = stage(j, rows);
+      const schedule = staged.next.ops
+        .slice(j.ops.length)
+        .filter((o) => o.plan)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      return { p: staged.projection, schedule };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Проверьте значения" };
     }
@@ -490,6 +495,38 @@ export function Capture({ journal: j, save, navigate, hidden, busy }: Props) {
                     </b>
                   </div>
                 ))}
+              {result.schedule && result.schedule.length > 0 && (
+                <div>
+                  <strong>План · первые даты</strong>
+                  {result.schedule.map((op, i) => (
+                    <div className="impact" key={i}>
+                      <span>
+                        {dateLabel(op.date)} · {op.category}
+                      </span>
+                      <b>
+                        {op.kind === "income" ? "+" : "−"}
+                        {rubles(op.amount)}
+                      </b>
+                    </div>
+                  ))}
+                  <small>
+                    Регулярные платежи начинаются в выбранном месяце. Если счёт
+                    открыт позже дня платежа, первая дата переносится на
+                    следующий месяц. Переносы из-за выходных сверьте вручную.
+                  </small>
+                  {count.some(
+                    (r) =>
+                      r.kind === "salary" &&
+                      r.fields.advanceDay &&
+                      !r.fields.advanceAmount,
+                  ) && (
+                    <p className="note05">
+                      Сумма аванса неизвестна. В плане одна выплата за месяц.
+                      Для разделения укажите сумму аванса в условиях зарплаты.
+                    </p>
+                  )}
+                </div>
+              )}
               {result.error && <p role="alert">{result.error}</p>}
               <small>
                 Срез на сегодня. Планы не влияют на остатки. Платежи без

@@ -549,3 +549,43 @@ it("does not attribute units to a date before an instrument was first recorded",
   expect(earlier.wealth).toBe(0);
   expect(earlier.items.get(next.items[0].key)?.quantity).toBe("0");
 });
+
+it("starts recurring pay on or after the new account date and preserves the monthly total across New Year", async () => {
+  const j = await account();
+  j.items[0].date = "2025-12-19";
+  const rows = await rowsOf(j, {
+    ...candidate("salary", "План", 80000, {
+      payDay: "5",
+      advanceDay: "21",
+      advanceAmount: "17000",
+    }),
+    date: "2025-12-19",
+  });
+  const result = await commitRows(j, checked(rows));
+  expect(result.ops.map((o) => [o.date, o.amount])).toEqual([
+    ["2025-12-21", 1700000],
+    ["2026-01-05", 6300000],
+  ]);
+  expect(project(result, "2025-12").plannedIncome).toBe(1700000);
+  expect(project(result, "2026-01")).toMatchObject({
+    plannedIncome: 8000000,
+    income: 0,
+    wealth: 1000000,
+  });
+  expect(j.ops).toHaveLength(0);
+});
+
+it("does not shift one-off bills or silently normalise an impossible recurring day", async () => {
+  const j = await account();
+  j.items[0].date = "2025-12-19";
+  const rows = await rowsOf(j, {
+    ...candidate("plan", "Разовый платёж", 1100, { dueDay: "5" }),
+    date: "2025-12-19",
+  });
+  expect(() => stage(j, rows)).toThrow(/дату открытия/);
+  rows[0].fields.monthly = "true";
+  expect(stage(j, rows).next.ops.at(-1)?.date).toBe("2026-01-05");
+  rows[0].date = "2026-02-01";
+  rows[0].fields.dueDay = "31";
+  expect(() => stage(j, rows)).toThrow(/нет такого числа/);
+});

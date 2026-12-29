@@ -8,7 +8,7 @@ import {
 } from "../core/journal";
 import { catalog, proportional, units } from "../core/instruments";
 import { parseMoney } from "../core/ledger";
-import { today } from "../core/time";
+import { today, monthAt } from "../core/time";
 import { hash } from "../storage/cipher";
 import { sanitizeCapture, type Candidate } from "./parseCapture";
 
@@ -661,8 +661,31 @@ export function stage(j: Journal, rows: Row[]) {
       const payroll = r.kind === "salary";
       const part = payroll && f.advanceAmount ? amount(f.advanceAmount) : 0;
       if (part >= value) throw Error("Аванс должен быть меньше зарплаты");
-      const stamp = (day: string | undefined) =>
-        day ? date.slice(0, 8) + day.padStart(2, "0") : date;
+      const opening = next.items.find(
+        (p) => p.kind === "account" && p.key === r.from,
+      )?.date;
+      const stamp = (day: string | undefined) => {
+        if (!day) return date;
+        if (!/^\d{1,2}$/.test(day) || Number(day) < 1 || Number(day) > 31)
+          throw Error("Проверьте число платежа или поступления");
+        const dd = day.padStart(2, "0");
+        const month = date.slice(0, 7);
+        let first = month + "-" + dd;
+        // A recurring day is a rule, not a dated fact. A new account can start
+        // midway through the plan month. Never shift a one-off or backdate it.
+        if (
+          opening &&
+          first < opening &&
+          month === opening.slice(0, 7) &&
+          (payroll || f.monthly === "true")
+        )
+          first = monthAt(month, 1) + "-" + dd;
+        if (new Date(first).toISOString().slice(0, 10) !== first)
+          throw Error(
+            "В первом месяце плана нет такого числа. Проверьте дату вручную.",
+          );
+        return first;
+      };
       if (part && !f.advanceDay) throw Error("Нужна дата аванса");
       if (part)
         add("income", part, {

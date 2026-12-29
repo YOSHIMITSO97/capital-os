@@ -107,7 +107,7 @@
 
 ## Проверки и решение о переходе
 
-Полный прогон Vitest на ветке прошёл, 244 проверки в 24 файлах. Поздние браузерные проверки отражены в таблице ниже и в [протоколе](INTEGRATION.md). Для выборочного запуска основных тестов:
+Полный прогон Vitest на ветке прошёл, 247 проверок в 25 файлах. Поздние браузерные проверки отражены в таблице ниже и в [протоколе](INTEGRATION.md). Для выборочного запуска основных тестов:
 
 ```sh
 npx --no-install vitest run src/core/{journal,plan,ledger,portfolio,instruments}.test.ts src/storage/{cipher,vault,idle}.test.ts src/signature/math22.test.ts src/capture/{parseCapture,model}.test.ts --maxWorkers=2
