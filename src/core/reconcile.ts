@@ -1,3 +1,4 @@
+import { dueInMonth } from "./schedule";
 import { calendar, type CashEvent } from "./calendar";
 import { project, sum, type Journal, type Operation } from "./journal";
 import { monthAt } from "./time";
@@ -10,12 +11,7 @@ export function reconcile(j: Journal, asOf: string) {
   const base = project(j, month, asOf);
   const active = j.ops.filter((o) => !o.void);
   const flow = (o: Operation) => o.kind === "income" || o.kind === "expense";
-  const plans = active.filter(
-    (o) =>
-      o.plan &&
-      flow(o) &&
-      (o.date.startsWith(month) || (o.regular && o.date <= last)),
-  );
+  const plans = active.filter(o=>o.plan&&flow(o)).flatMap(o=>dueInMonth(o,month,base.items.get(o.from)?.date));
   const actual = active.filter(
     (o) => !o.plan && o.date.startsWith(month) && o.date <= asOf,
   );
@@ -38,13 +34,14 @@ export function reconcile(j: Journal, asOf: string) {
     source: string,
     target: number,
     fact: number,
+    key?: string,
   ) {
     const date = [month + source.slice(7), last].sort()[0];
     const remaining = Math.max(0, target - fact);
     const overdue = remaining > 0 && date < asOf;
     if (remaining && !(overdue && kind === "income"))
       events.push({ date: overdue ? asOf : date, kind, amount: remaining });
-    return { name, kind, date, target, fact, remaining, overdue };
+    return { name, kind, date, target, fact, remaining, overdue, key };
   }
   const rows = plans.map((p) =>
     row(
@@ -53,6 +50,7 @@ export function reconcile(j: Journal, asOf: string) {
       p.date,
       p.amount,
       paid.get(p.id) ?? 0,
+      p.id,
     ),
   );
   const unknown: string[] = [];
@@ -67,7 +65,8 @@ export function reconcile(j: Journal, asOf: string) {
       .sort((a, b) => a.date.localeCompare(b.date));
     if (!outstanding) continue;
     const scheduled = explicit.some((o) => !o.early);
-    if (!scheduled && (!d.payment || !d.due) && d.due <= last)
+    const staleMinimum = d.type==="Кредитная карта" && d.due.slice(0,7)<month;
+    if (!scheduled && (!d.payment || !d.due || staleMinimum) && d.due <= last)
       unknown.push(d.name);
     for (const early of [false, true]) {
       let credit = sum(
@@ -81,7 +80,7 @@ export function reconcile(j: Journal, asOf: string) {
             ]),
           ),
       );
-      if (!scheduled && !early && d.payment && d.due && d.due <= last) {
+      if (!scheduled && !early && !staleMinimum && d.payment && d.due && d.due <= last) {
         const remaining = Math.max(0, d.payment - credit);
         const interest = Math.min(d.accrued, remaining);
         d.accrued -= interest;
@@ -93,6 +92,7 @@ export function reconcile(j: Journal, asOf: string) {
             d.due,
             Math.min(d.payment, sum([outstanding, credit])),
             credit,
+            d.key,
           ),
         );
       }
@@ -119,6 +119,7 @@ export function reconcile(j: Journal, asOf: string) {
             p.date,
             capped,
             applied,
+            d.key,
           ),
         );
       }

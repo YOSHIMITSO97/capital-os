@@ -1,3 +1,4 @@
+import { dueInMonth } from "./schedule";
 import { reconcile } from "./reconcile";
 import { calendar, type CashEvent } from "./calendar";
 import { forecast, project, sum, type Journal } from "./journal";
@@ -40,9 +41,7 @@ export function plan(
     debt = opening.debt;
   const rows = Array.from({ length: horizon }, (_, index) => {
     const m = monthAt(month, index + 1);
-    const due = ops.filter((o) =>
-      o.regular ? o.date.slice(0, 7) <= m : o.date.startsWith(m),
-    );
+    const due = ops.flatMap(o=>dueInMonth(o,m,base.items.get(o.from)?.date));
     const total = (kind: string) =>
       sum(due.filter((o) => o.kind === kind).map((o) => o.amount));
     const income = total("income"),

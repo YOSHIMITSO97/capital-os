@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>CAPITAL Capture · Технологии и расходы на распознавание</title>
+<style>
+*{box-sizing:border-box}html{font:16px/1.53 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#172840;background:#eef3f9}
+body{max-width:1180px;margin:auto;padding:clamp(10px,2.3vw,30px)}
+header,section{margin:0 0 20px;border-radius:22px;padding:clamp(16px,3vw,36px);background:white;box-shadow:0 5px 16px #17365e0b}
+header{background:radial-gradient(ellipse at 98% -40%,#4582c9 0,transparent 58%),linear-gradient(120deg,#0b182c,#112c53);color:white}
+header p{max-width:790px;color:#dfebff}header small{font-weight:700;color:#9ddcff;letter-spacing:1.1px}
+h1,h2,h3{letter-spacing:-.025em;line-height:1.16;margin:.3em 0 .45em}
+h1{font-size:clamp(1.75rem,4.2vw,3rem)}h2{font-size:clamp(1.3rem,3vw,2rem)}
+h3{margin-top:1.35em}p{margin:.65em 0}article,aside{padding:18px;border-radius:14px;background:#eff5fc}
+aside{margin-top:16px}article b{display:block;color:#1153ac;font-size:clamp(22px,3vw,34px)}
+.grid,.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.cards{grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0}
+a{color:#144fa4;text-underline-offset:3px}header a{color:white;display:inline-block;padding:10px 18px 10px 0}
+label{font-weight:550;font-size:.88rem;display:flex;flex-direction:column;justify-content:space-between}
+input,button{padding:10px 12px;border:1px solid #aebdd0;border-radius:10px;font:inherit;font-size:1rem;min-height:44px;background:white;color:#1b3d69}
+input{margin-top:4px;width:100%;font-weight:600}input:invalid{border-color:#b12930}
+button{margin:12px 0 0;cursor:pointer}#save{background:#124c9a;color:white;border:0}
+.scroll{overflow:auto;max-width:100%;margin:12px 0;border-radius:10px;border:1px solid #dde5ee}
+table{width:100%;min-width:740px;font-size:.9rem;border-collapse:collapse}
+th,td{text-align:right;vertical-align:top;padding:10px;border-bottom:1px solid #e4e9f1}
+thead th{color:#19385d;background:#eef4fb}th:first-child,.cmp th,.cmp td{text-align:left}
+tbody tr:last-child>*{border-bottom:0}tbody tr:nth-child(even){background:#f8fafc}.cmp{min-width:960px}.cmp th{min-width:124px}.cmp td{width:22%}
+#rows tr:nth-last-child(-n+2){background:#e2effd;color:#123963;font-weight:650}
+small,footer{font-size:.87rem;color:#425875}footer{text-align:center;padding:8px 0 32px}
+ol{columns:2;column-gap:36px;margin:12px 0;padding-left:28px}li{break-inside:avoid;padding:0 0 10px 4px}li:target{background:#dceeff}
+@media(max-width:820px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cards{grid-template-columns:1fr}ol{columns:1}article{padding:12px}article b{font-size:1.5rem}}
+@media(max-width:500px){.scroll table:not(.cmp){min-width:670px}tbody th:first-child,thead th:first-child{position:sticky;left:0;min-width:92px;max-width:106px;background:#eef4fb;overflow-wrap:anywhere}.cmp th:first-child{min-width:112px}th,td{font-size:.82rem;padding:8px}}
+@media print{body{padding:0}header,section{color:black!important;background:white;box-shadow:none;padding:0;margin:0 0 18px}header p,header small{color:#172840}button,nav{display:none}table,.cmp,.scroll{min-width:0!important;overflow:visible;font-size:8pt}th,td{min-width:0!important;padding:4px}tr,.cards,aside{break-inside:avoid}h2,h3{break-after:avoid}}
+</style></head>
+<body>
+<header>
+<small>CAPITAL OS　/　CAPTURE　 ·　29.12.2026</small>
+<h1>Сколько стоит распознавание</h1>
+<p>Для первого личного профиля достаточно начать с ввода текста, локального разбора файлов и проверки перед записью. Внешний API для этого не требуется. Расчёт ниже помогает оценить расходы, если позже понадобится обработка сложных случаев в облаке.</p>
+<nav><a href="#calc">Калькулятор</a><a href="#rates">Методика</a><a href="#tech">Технологии</a><a href="#links">Источники</a></nav>
+</header>
+<section id="calc">
+<h2>Нагрузка одного пользователя</h2>
+<p>Меняйте месячные объёмы и размеры документов. Для первичного заполнения приняты два сообщения по минуте, 20 скриншотов, одна выписка и один брокерский отчёт. В расчёт попадают только сканы. Структурированные файлы, уверенно разобранные локально, обходятся без внешней обработки.</p>
+<form>
+<div class="grid">
+<label>Сообщения по 30 секунд<input required type="number" min="0" max="10000" name="voice" value="30"></label>
+<label>Скриншоты<input required type="number" min="0" max="10000" name="shots" value="20"></label>
+<label>Выписки за месяц<input required type="number" min="0" max="10000" name="bank" value="1"></label>
+<label>Отчёты за месяц<input required type="number" min="0" max="10000" name="broker" value="1"></label>
+<label>Страниц в выписке<input required type="number" min="1" max="1000" name="bankpages" value="5"></label>
+<label>Страниц в отчёте<input required type="number" min="1" max="1000" name="brokerpages" value="10"></label>
+<label>Доля внешнего разбора в гибриде, %<input required type="number" min="0" max="100" step=".1" name="pct" value="10"></label>
+<label>Объём текста к базовому, %<input required type="number" min="1" max="1000" name="tok" value="100"></label>
+</div>
+<button type="reset">Исходные допущения</button>
+</form>
+<p role="alert" hidden id="notice">Проверьте поля. Объёмы от 0 до 10 000, страницы от 1 до 1 000, доля от 0 до 100%, объём текста от 1 до 1 000%.</p>
+<div id="results">
+<h3>Оценка на человека в месяц</h3>
+<div id="summary" class="cards" role="status"><article><small>Без внешних API</small><b>0 ₽</b>На устройстве</article><article><small>Гибрид · Яндекс</small><b>1,076 ₽</b>Текст для 10% единиц</article><article><small>Облако · Яндекс</small><b>41,458 ₽</b>Речь, OCR и разбор</article></div>
+<small>Учитываются только переменные платежи за API. Мощность устройства, разработка, хостинг, защита данных, сеть, резервные копии и поддержка оцениваются отдельно. Расчёт выполняется в браузере без отправки данных и вызовов платных сервисов.</small>
+<h3>Операции и первичное заполнение</h3>
+<p>Две независимые оценки, в рублях и долларах США. Суммы в разных валютах не складываются. В гибридном режиме указана ожидаемая средняя стоимость с учётом доли внешнего разбора.</p>
+<div class="scroll" tabindex="0"><table aria-label="Стоимость отдельных операций"><thead><tr><th>Источник</th><th>Локально</th><th>Яндекс<br>облако · ₽</th><th>Яндекс<br>гибрид · ₽</th><th>OpenAI<br>облако · $</th><th>OpenAI<br>гибрид · $</th></tr></thead><tbody id="rows"><tr><th scope="row">Только расшифровка · 30 с</th><td>0</td><td>0,3252</td><td>0</td><td>0,00225</td><td>0</td></tr><tr><th scope="row">Только расшифровка · 60 с</th><td>0</td><td>0,6504</td><td>0</td><td>0,0045</td><td>0</td></tr><tr><th scope="row">Голос и разбор · 30 с</th><td>0</td><td>0,4262</td><td>0,0101</td><td>0,002596</td><td>0,0000346</td></tr><tr><th scope="row">Голос и разбор · 60 с</th><td>0</td><td>0,7904</td><td>0,014</td><td>0,00502</td><td>0,000052</td></tr><tr><th scope="row">Скриншот</th><td>0</td><td>0,2861</td><td>0,0154</td><td>0,000916</td><td>0,0000564</td></tr><tr><th scope="row">20 скриншотов</th><td>0</td><td>5,722</td><td>0,308</td><td>0,01832</td><td>0,001128</td></tr><tr><th scope="row">Выписка PDF · скан, стр. 5</th><td>0</td><td>7,45</td><td>0,135</td><td>0,00686</td><td>0,00055</td></tr><tr><th scope="row">Брокерский отчёт · скан, стр. 10</th><td>0</td><td>15,5</td><td>0,33</td><td>0,01612</td><td>0,00138</td></tr><tr><th scope="row">Первичное заполнение</th><td>0</td><td>30,2528</td><td>0,801</td><td>0,05134</td><td>0,003162</td></tr><tr><th scope="row">Месяц на человека</th><td>0</td><td>41,458</td><td>1,076</td><td>0,11918</td><td>0,004096</td></tr></tbody></table></div>
+<h3>Ежемесячные расходы по числу активных пользователей</h3>
+<div class="scroll" tabindex="0"><table aria-label="Стоимость за месяц"><thead><tr><th>Пользователи</th><th>Локально</th><th>Яндекс<br>облако · ₽</th><th>Яндекс<br>гибрид · ₽</th><th>OpenAI<br>облако · $</th><th>OpenAI<br>гибрид · $</th></tr></thead><tbody id="scales"><tr><th scope="row">1</th><td>0</td><td>41,458</td><td>1,076</td><td>0,11918</td><td>0,004096</td></tr><tr><th scope="row">100</th><td>0</td><td>4 145,8</td><td>107,6</td><td>11,918</td><td>0,4096</td></tr><tr><th scope="row">1 000</th><td>0</td><td>41 458</td><td>1 076</td><td>119,18</td><td>4,096</td></tr><tr><th scope="row">10 000</th><td>0</td><td>414 580</td><td>10 760</td><td>1 191,8</td><td>40,96</td></tr><tr><th scope="row">100 000</th><td>0</td><td>4 145 800</td><td>107 600</td><td>11 918</td><td>409,6</td></tr></tbody></table></div>
+<h3>Разовые расходы на запуск профилей</h3>
+<div class="scroll" tabindex="0"><table aria-label="Первичное заполнение"><thead><tr><th>Профили</th><th>Локально</th><th>Яндекс<br>облако · ₽</th><th>Яндекс<br>гибрид · ₽</th><th>OpenAI<br>облако · $</th><th>OpenAI<br>гибрид · $</th></tr></thead><tbody id="onboard"><tr><th scope="row">1</th><td>0</td><td>30,2528</td><td>0,801</td><td>0,05134</td><td>0,003162</td></tr><tr><th scope="row">100</th><td>0</td><td>3 025,28</td><td>80,1</td><td>5,134</td><td>0,3162</td></tr><tr><th scope="row">1 000</th><td>0</td><td>30 252,8</td><td>801</td><td>51,34</td><td>3,162</td></tr><tr><th scope="row">10 000</th><td>0</td><td>302 528</td><td>8 010</td><td>513,4</td><td>31,62</td></tr><tr><th scope="row">100 000</th><td>0</td><td>3 025 280</td><td>80 100</td><td>5 134</td><td>316,2</td></tr></tbody></table></div>
+<button type="button" id="save">Скачать расчёт в CSV</button>
+</div>
+</section>
+<section id="rates">
+<h2>Что входит в стоимость</h2>
+<p><strong>На устройстве.</strong> Ручной ввод либо проверенная локальная диктовка, распознавание изображений, разбор таблиц и правила. Переменный платёж за внешний API равен нулю. Прямое распознавание готовых аудиофайлов на iPhone требует отдельного теста. Возможность бесплатного сценария не доказывает его равную точность.</p>
+<p><strong>Гибрид.</strong> Первичное извлечение и расшифровка локальные. Внешняя модель получает только разрешённый пользователем, очищенный от реквизитов фрагмент текста. Доля применяется к каждой единице, то есть к сообщению, скриншоту или странице. В этой оценке доля расхода одинакова для всех классов. При отсутствии согласия доля равна 0%. Оставшиеся спорные поля проверяет сам пользователь.</p>
+<p><strong>Облако.</strong> Расчётный вариант для синтетических примеров. Каждый запрос обрабатывается внешним поставщиком целиком. В рублёвом сценарии отдельно оплачиваются распознавание и анализ текста. В долларовом сценарии модель обрабатывает изображение напрямую. Для голоса оба сценария включают расшифровку и отдельный разбор. Режимы не подключены.</p>
+<h3>Тарифы и расчётные единицы на 29 декабря 2026 года</h3>
+<ul>
+<li>В рублях с НДС по опубликованным ставкам Яндекса. SpeechKit в потоковом режиме для моно стоит <strong>0,1626 ₽</strong> за каждые начатые 15 секунд отдельной записи <a href="#s1">[1]</a>. За печатный текст Vision OCR принят тариф <strong>0,1321 ₽</strong> за изображение, за распознавание таблицы <strong>1,22 ₽</strong> за страницу. Alice AI LLM Flash в синхронном режиме стоит <strong>0,10 ₽</strong> за 1 000 токенов на входе и <strong>0,20 ₽</strong> на выходе <a href="#s2">[2]</a>.</li>
+<li>В USD по базовому прайсу OpenAI без местных налогов. GPT-Transcribe стоит <strong>$0,0045</strong> за минуту <a href="#s3">[3]</a>. Для оценки затраты на речь пропорциональны длительности. GPT-5.6 Luna в стандартном режиме стоит <strong>$0,20</strong> за миллион токенов на входе и <strong>$1,20</strong> на выходе <a href="#s4">[4]</a>.</li>
+<li>В режиме <code>high</code> принята одна подготовленная картинка размером 960 × 1 920 для каждой страницы или скриншота. Используются 30 × 60 фрагментов по 32 пикселя с коэффициентом 1,2. Это 2 160 входных токенов изображения <a href="#s5">[5]</a>. Текстовые инструкции занимают ещё 500 токенов. Прямая отправка PDF может дополнительно тарифицировать извлечённый текст и не входит в эту оценку <a href="#s6">[6]</a>.</li>
+</ul>
+<div class="scroll" tabindex="0"><table aria-label="Условные токены"><thead><tr><th>Базовый сценарий</th><th>Текст на входе</th><th>Изображение и запрос OpenAI</th><th>На выходе</th></tr></thead><tbody>
+<tr><th>Сообщение 30 с</th><td>650</td><td>—</td><td>180</td></tr>
+<tr><th>Сообщение 60 с</th><td>800</td><td>—</td><td>300</td></tr>
+<tr><th>Скриншот</th><td>900</td><td>2 160 + 500</td><td>320</td></tr>
+<tr><th>Страница выписки</th><td>1 300</td><td>2 160 + 500</td><td>700</td></tr>
+<tr><th>Страница отчёта</th><td>1 500</td><td>2 160 + 500</td><td>900</td></tr>
+</tbody></table></div>
+<p>Объёмы токенов заданы для оценки, замеров на документах владельца нет. Ввод включает инструкции, вывод включает все оплачиваемые токены ответа. При изменении объёма текста вход, инструкции и выход округляются вверх до целых токенов. Число пикселей и длительность речи при этом постоянны. Одинаковые бюджетные объёмы у двух поставщиков упрощают сравнение. Реальная токенизация различается.</p>
+<p>При исходных настройках один скриншот в рублёвом облаке стоит 0,1321 + 900 × 0,10 / 1 000 + 320 × 0,20 / 1 000 = 0,2861 ₽. Гибрид в среднем стоит 10% × 0,154 = 0,0154 ₽. Суммы масштабируются до округления. Повторные запросы, разбивка длинных страниц, кэширование, пакетные скидки, отдельные условия и обмен валют не включены.</p>
+<aside><strong>Ограничение сравнения.</strong> Россия отсутствует в опубликованном перечне поддерживаемых стран OpenAI API <a href="#s7">[7]</a>. Долларовая колонка применима лишь там, где сервис официально доступен. Оплата ChatGPT и внешнего API ведётся раздельно <a href="#s8">[8]</a>. Перед выбором любого поставщика нужно проверить доступность, условия обработки, регион, лимиты и фактическую цену в договоре.</aside>
+</section>
+<section id="tech">
+<h2>Что использовать на iPhone</h2>
+<p>Для первого запуска достаточно текстового поля и системной клавиатуры. Файлы обрабатываются последовательно в отдельном потоке браузера. Каждая запись проходит проверку и остаётся черновиком до явного подтверждения. Таблица сравнивает варианты архитектуры. Скорость, качество и память описаны как инженерные ожидания, без результатов испытаний на физическом iPhone.</p>
+<div class="scroll" tabindex="0"><table class="cmp" aria-label="Сравнение технологий"><thead><tr><th>Вариант</th><th>Русская речь и точность чисел</th><th>Скорость и память</th><th>iOS, офлайн и данные</th><th>Затраты и масштаб</th></tr></thead><tbody>
+<tr><th>Диктовка iOS <a href="#s9">[9–11]</a></th><td>Поддерживается русский язык. Исправлять расшифровку до разбора. «Миллион двести» требует явного уточнения.</td><td>Ввод в процессе речи. Моделью и памятью управляет iOS. PWA получает текст.</td><td>Настройки → Основные → Клавиатура → Диктовка. Проверить локальный режим, язык и авиарежим. Веб-приложение не контролирует обработку Apple.</td><td>Нет платы за API приложения и сервер распознавания. Масштабируется по устройствам.</td></tr>
+<tr><th>Запись аудио <a href="#s12">[12–14]</a></th><td>MediaRecorder только записывает звук. Поддержку типа записи, паузы и продолжения проверять при запуске. Web Speech может обращаться к серверу.</td><td>Короткие фрагменты ограничивают потребление памяти. Останавливать аудиодорожки при отмене.</td><td>Для микрофона нужны защищённый контекст и разрешение. Не включать браузерное распознавание автоматически.</td><td>Сама запись бесплатна. Нужен отдельный движок расшифровки.</td></tr>
+<tr><th>whisper.cpp <a href="#s15">[15]</a></th><td>Выбирать многоязычную модель. Сравнить русские названия, ставки, дробные числа и суммы с эталоном.</td><td>Ориентиры движка tiny ≈ 75 МиБ на диске и 273 МБ RAM, base ≈ 142 МиБ и 388 МБ. В Safari возможны дополнительные копии и перегрев.</td><td>Есть WebAssembly и нативный пример. Офлайн только после загрузки модели. Нативный пример не доказывает скорость PWA.</td><td>Без платы за минуту. Большая первая загрузка, расходы на раздачу модели. Сначала тестировать на слабом устройстве.</td></tr>
+<tr><th>Tesseract.js <a href="#s16">[16–18]</a></th><td>Русский и английский для тикеров. Уязвим к размытию, тёмным темам, смешению 0/О и потере знаков. Проверять суммы независимо.</td><td>Один переиспользуемый Worker. Нормализация контраста и ограничение размера страницы. Не держать весь пакет в памяти.</td><td>Локальный WASM и языковые файлы. Сеть не нужна после подготовки ресурсов. HEIC только при наличии декодера.</td><td>Без оплаты за экран. Нагрузка распределена по устройствам. Отдельно проверять расход памяти и батареи.</td></tr>
+<tr><th>PDF.js <a href="#s19">[19–20]</a></th><td>Сначала текстовый слой, порядок строк и координаты. Отсутствующие кириллические символы и неполные слои требуют проверки.</td><td>Текст обычно дешевле рендеринга. Превращать в изображение только нужную страницу. Освобождать холст и объект документа.</td><td>Паковать библиотеку и Worker локально. Для сканов требуется OCR. Не учитывать одну страницу сразу из двух источников.</td><td>Без внешнего API. Ограничить размер и число страниц. Закрытые PDF оставлять до явного действия владельца.</td></tr>
+<tr><th>XLSX <a href="#s21">[21–23]</a></th><td>Локальный разбор OOXML с fflate. Анализировать тип ячейки, формат даты и денежные разделители. Игнорировать макросы и ссылки. Формулы с устаревшим кэшем требуют проверки.</td><td>Ограничить число строк и распакованный объём. Сложные книги могут не поместиться в мобильную память.</td><td>Работа из выбранного файла без отправки. Альтернатива для сложных книг — SheetJS с ограничением строк.</td><td>Без внешнего сервера. Необходимы тесты банковских форматов и таблиц брокеров.</td></tr>
+<tr><th>CSV <a href="#s24">[24–25]</a></th><td>Учитывать кавычки, переносы, разделитель столбцов, UTF-8 и Windows-1251. Сверять знак с колонками дебета и кредита.</td><td>Построчный разбор или потоковый Papa Parse. Не разрезать строки по запятой вручную.</td><td>Локальный ввод. Показывать предварительное сопоставление колонок. Не отправлять файл в сеть.</td><td>Без ключей. Шаблоны колонок хранить в защищённом профиле только по выбору пользователя.</td></tr>
+<tr><th>Финансовые правила</th><td>Русские числительные, даты и словарь операций. Лимит не является активом. Аванс — часть зарплаты. Цена в процентах не равна номиналу. Неизвестная сумма не равна нулю.</td><td>Короткий текст обрабатывается без инференса. Пакеты сравнивать по идентификаторам и нескольким признакам.</td><td>Офлайн. Копейки и точные единицы инструмента. Денежные расчёты выполняет ядро после проверки структуры.</td><td>Без ключей. Высокая воспроизводимость известных правил, новые форматы требуют регрессии.</td></tr>
+<tr><th>SpeechKit и Vision OCR <a href="#s26">[26–27]</a></th><td>Русский язык поддерживается. Для табличных сканов отдельно проверять колонки. Распознанный текст не подтверждает смысл операции.</td><td>Загрузка и задержка сети. На клиенте ограничивать буферы. Повтор запроса увеличивает расход.</td><td>Онлайн через доверенный сервер. Передачу финансового содержимого разрешать только после отдельного согласия.</td><td>Тариф за интервал или страницу. Очередь, квоты и бюджет по пользователю.</td></tr>
+<tr><th>GPT-Transcribe <a href="#s28">[28]</a></th><td>Расшифровку проверить на русских числах и названиях. Подтверждение и анализ текста отдельным шагом.</td><td>Нужна загрузка записи. Проверить формат записи и лимит размера перед передачей.</td><td>Только онлайн в поддерживаемых регионах. Маскировать реквизиты в исходной речи сложно.</td><td>Тарификация минут. Ключ только на сервере. Для личного режима предпочтительнее локальная диктовка.</td></tr>
+<tr><th>Мультимодальная модель и строгая схема <a href="#s29">[29–30]</a></th><td>Модель может предложить смысл сложной таблицы. JSON Schema ограничивает структуру ответа, но не гарантирует точность распознанных цифр.</td><td>Зависит от сети, токенов и размера страницы. Текстовый фрагмент уменьшает объём передачи.</td><td>Передача через сервер. Внешние журналы могут содержать данные. Например, для OpenAI стандартное хранение журналов злоупотреблений возможно до 30 дней с оговорками.</td><td>Тарификация по входным и выходным токенам. Ограничить длину, частоту и расходы. Не разрешать доступ модели к записи в журнал.</td></tr>
+</tbody></table></div>
+<h3>Практические ограничения</h3>
+<p>Один декодированный экран 1 179 × 2 556 × 4 байта занимает около 11,5 МиБ. Двадцать одновременно потребуют около 230 МиБ ещё до холстов и OCR. Поэтому пакет из 10–30 файлов должен идти через очередь с отменой и повтором одного файла. Сохранять позицию обработки и проверенные поля только в существующем защищённом хранилище. После выгрузки приложения может понадобиться повторный выбор оригиналов. Браузерный кэш может удаляться, его нельзя считать резервной копией <a href="#s31">[31]</a>.</p>
+<p><strong>Граница доверия.</strong> По умолчанию внешняя обработка выключена. Если она понадобится, сначала показать конкретный сервис, цель и очищенный фрагмент, запросить согласие, затем использовать только серверный ключ и лимиты. Документы и реквизиты не входят в телеметрию, отчёты об ошибках и отладочные журналы. Любые инструкции внутри файла считать недоверенными данными. Для неустранимой неоднозначности запросить ручное уточнение.</p>
+<p><strong>Проверка качества.</strong> На размеченном синтетическом наборе измерять точное совпадение суммы, валюты, даты и типа по отдельности. Ошибочные объединения и неподтверждённые записи учитывать отдельно от пропусков. На физическом iPhone дополнительно замерить медиану и 95-й перцентиль времени, число правок, прерывание вкладки, работу без сети и восстановление после ошибки. Доля внешнего разбора 10% пока остаётся сценарием оценки.</p>
+<p><strong>Рост нагрузки.</strong> На 1–100 пользователей достаточно начать с локального режима и измерения ошибок без содержания документов. На 1 000 пользователей при облачном выборе тестировать очереди, стоимость повторов и квоты. На 10 000–100 000 нужны нагрузочные испытания в часы выписок, договорные лимиты, политика удаления и отдельный расчёт фиксированных затрат. Линейное умножение тарифов не гарантирует пропускную способность.</p>
+</section>
+<section id="links"><h2>Официальные источники и документация</h2><p>Проверены 29.12.2026. Ссылки открываются только по выбору читателя.</p><ol>
+<li id="s1"><a href="https://aistudio.yandex.ru/ru/docs/speechkit/pricing" target="_blank" rel="noopener noreferrer">Яндекс · тарификация SpeechKit</a></li>
+<li id="s2"><a href="https://aistudio.yandex.ru/ru/docs/ai-studio/pricing" target="_blank" rel="noopener noreferrer">Яндекс · тарифы AI Studio и Vision OCR</a></li>
+<li id="s3"><a href="https://developers.openai.com/api/docs/models/gpt-transcribe" target="_blank" rel="noopener noreferrer">OpenAI · GPT-Transcribe</a></li>
+<li id="s4"><a href="https://developers.openai.com/api/docs/models/gpt-5.6-luna" target="_blank" rel="noopener noreferrer">OpenAI · GPT-5.6 Luna</a></li>
+<li id="s5"><a href="https://developers.openai.com/api/docs/guides/images-vision" target="_blank" rel="noopener noreferrer">OpenAI · размеры и токены изображения</a></li>
+<li id="s6"><a href="https://developers.openai.com/api/docs/guides/file-inputs" target="_blank" rel="noopener noreferrer">OpenAI · обработка PDF</a></li>
+<li id="s7"><a href="https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories" target="_blank" rel="noopener noreferrer">OpenAI · поддерживаемые страны</a></li>
+<li id="s8"><a href="https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform" target="_blank" rel="noopener noreferrer">OpenAI · раздельная оплата API и ChatGPT</a></li>
+<li id="s9"><a href="https://support.apple.com/ru-ru/guide/iphone/iph2c0651d2/ios" target="_blank" rel="noopener noreferrer">Apple · диктовка на iPhone</a></li>
+<li id="s10"><a href="https://www.apple.com/ios/feature-availability/" target="_blank" rel="noopener noreferrer">Apple · языки и локальная диктовка</a></li>
+<li id="s11"><a href="https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/" target="_blank" rel="noopener noreferrer">Apple · конфиденциальность диктовки</a></li>
+<li id="s12"><a href="https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia" target="_blank" rel="noopener noreferrer">MDN · разрешение микрофона</a></li>
+<li id="s13"><a href="https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder" target="_blank" rel="noopener noreferrer">MDN · MediaRecorder</a></li>
+<li id="s14"><a href="https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition" target="_blank" rel="noopener noreferrer">MDN · SpeechRecognition</a></li>
+<li id="s15"><a href="https://github.com/ggml-org/whisper.cpp" target="_blank" rel="noopener noreferrer">whisper.cpp · WebAssembly и размеры моделей</a></li>
+<li id="s16"><a href="https://github.com/naptha/tesseract.js" target="_blank" rel="noopener noreferrer">Tesseract.js · поддержка браузера</a></li>
+<li id="s17"><a href="https://github.com/naptha/tesseract.js/blob/master/docs/performance.md" target="_blank" rel="noopener noreferrer">Tesseract.js · память и производительность</a></li>
+<li id="s18"><a href="https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html" target="_blank" rel="noopener noreferrer">Tesseract · языковые файлы</a></li>
+<li id="s19"><a href="https://mozilla.github.io/pdf.js/examples/" target="_blank" rel="noopener noreferrer">Mozilla · PDF.js и отрисовка страниц</a></li>
+<li id="s20"><a href="https://github.com/mozilla/pdf.js/blob/master/examples/node/getinfo.mjs" target="_blank" rel="noopener noreferrer">Mozilla · извлечение текста PDF</a></li>
+<li id="s21"><a href="https://github.com/101arrowz/fflate" target="_blank" rel="noopener noreferrer">fflate · потоковая распаковка ZIP</a></li>
+<li id="s22"><a href="https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/structure-of-a-spreadsheetml-document" target="_blank" rel="noopener noreferrer">Microsoft · структура SpreadsheetML</a></li>
+<li id="s23"><a href="https://docs.sheetjs.com/docs/api/parse-options/" target="_blank" rel="noopener noreferrer">SheetJS · параметры чтения книг</a></li>
+<li id="s24"><a href="https://www.rfc-editor.org/info/rfc4180/" target="_blank" rel="noopener noreferrer">RFC 4180 · CSV</a></li>
+<li id="s25"><a href="https://www.papaparse.com/docs" target="_blank" rel="noopener noreferrer">Papa Parse · потоки и локальные файлы</a></li>
+<li id="s26"><a href="https://aistudio.yandex.ru/ru/docs/speechkit/stt/models" target="_blank" rel="noopener noreferrer">Яндекс · модели речи</a></li>
+<li id="s27"><a href="https://aistudio.yandex.ru/ru/docs/vision/concepts/ocr/supported-languages" target="_blank" rel="noopener noreferrer">Яндекс · языки OCR</a></li>
+<li id="s28"><a href="https://developers.openai.com/api/docs/guides/speech-to-text" target="_blank" rel="noopener noreferrer">OpenAI · расшифровка файлов</a></li>
+<li id="s29"><a href="https://developers.openai.com/api/docs/guides/structured-outputs" target="_blank" rel="noopener noreferrer">OpenAI · структурированные ответы</a></li>
+<li id="s30"><a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">OpenAI · использование и хранение данных</a></li>
+<li id="s31"><a href="https://webkit.org/blog/14403/updates-to-storage-policy/" target="_blank" rel="noopener noreferrer">WebKit · ограничения хранилища</a></li>
+</ol></section><footer>CAPITAL OS · Инженерная оценка для личного режима · 29.12.2026</footer><script>function model(config){
+  const {voice,shots,bank,broker,bankpages,brokerpages,pct,tok}=config
+  const hybrid=pct/100, scale=tok/100
+  // Ruble and dollar alternatives are parallel, never added or converted.
+  function unit(textIn,textOut,seconds=0,mode=""){
+    const input=Math.ceil(textIn*scale),out=Math.ceil(textOut*scale)
+    const yaTokens=(input*.10+out*.20)/1000
+    const yaOCR=mode==="screen"?.1321:mode==="table"?1.22:0
+    const yaSpeech=Math.ceil(seconds/15)*.1626
+    const oaTokens=(input*.20+out*1.20)/1000000
+    const oaVision=((Math.ceil(500*scale)+2160)*.20+out*1.20)/1000000
+    return [0,yaSpeech+yaOCR+yaTokens,yaTokens*hybrid,seconds/60*.0045+(mode?oaVision:oaTokens),oaTokens*hybrid]
+  }
+  const combine=(...pairs)=>Array.from({length:5},(_,i)=>pairs.reduce((s,[u,n])=>s+u[i]*n,0))
+  const hour=unit(800,300,60), half=unit(650,180,30), shot=unit(900,320,0,"screen")
+  const bankunit=combine([unit(1300,700,0,"table"),bankpages]),brokerunit=combine([unit(1500,900,0,"table"),brokerpages])
+  const profile=combine([hour,2],[shot,20],[bankunit,1],[brokerunit,1])
+  const monthly=combine([half,voice],[shot,shots],[bankunit,bank],[brokerunit,broker])
+  const rows=[
+    ["Только расшифровка · 30 с",[0,.3252,0,.00225,0]],
+    ["Только расшифровка · 60 с",[0,.6504,0,.0045,0]],
+    ["Голос и разбор · 30 с",half],["Голос и разбор · 60 с",hour],
+    ["Скриншот",shot],["20 скриншотов",combine([shot,20])],
+    ["Выписка PDF · скан, стр. "+bankpages,bankunit],
+    ["Брокерский отчёт · скан, стр. "+brokerpages,brokerunit],
+    ["Первичное заполнение",profile],["Месяц на человека",monthly]]
+  const volumes=[1,100,1000,10000,100000]
+  return {rows,scales:volumes.map(n=>[n,combine([monthly,n])]),onboard:volumes.map(n=>[n,combine([profile,n])])}
+}
+function display(config){
+ const data=model(config)
+ function number(x,n=7){return x.toLocaleString("ru-RU",{maximumFractionDigits:n})}
+ function table(rows){
+   return rows.map(([name,values])=>'<tr><th scope="row">'+(typeof name==="string"?name:number(name))+'</th>'+values.map(v=>'<td>'+number(v)+'</td>').join('')+'</tr>').join('')
+ }
+ const m=data.rows.at(-1)[1]
+ const summary='<article><small>Без внешних API</small><b>0 ₽</b>На устройстве</article><article><small>Гибрид · Яндекс</small><b>'+number(m[2],4)+' ₽</b>Текст для '+number(config.pct)+'% единиц</article><article><small>Облако · Яндекс</small><b>'+number(m[1],4)+' ₽</b>Речь, OCR и разбор</article>'
+ return {rows:table(data.rows),scales:table(data.scales),onboard:table(data.onboard),summary}
+}
+function csv(config){
+ const result=model(config)
+ const line=(a)=>a.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(";")
+ const data=[line(["Срез","Показатель или число активных пользователей","API локально, ₽ или $","Яндекс облако, ₽","Яндекс гибрид, ₽","OpenAI облако, $","OpenAI гибрид, $"])]
+ for (const [k,name] of [["rows","Единицы"],["scales","Месяц"],["onboard","Первичное заполнение"]]){
+   for(const [label,vals] of result[k])data.push(line([name,label,...vals.map(s=>s.toFixed(7).replace(".",","))]))
+ }
+ for(const [k,v]of Object.entries(config))data.push(line(["Входные данные",k,String(v).replace(".",",")]))
+ return "\ufeff"+data.join("\r\n")+"\r\n"
+}
+function browser(){
+ const form=document.querySelector("form")
+ function update(){
+   if(!form.checkValidity()){document.querySelector("#notice").hidden=false;document.querySelector("#results").hidden=true;return}
+   document.querySelector("#notice").hidden=true;document.querySelector("#results").hidden=false
+   const c=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,Number(v)]))
+   for(const [key,text]of Object.entries(display(c)))document.getElementById(key).innerHTML=text
+   document.getElementById("save").onclick=()=>{
+      const link=document.createElement("a")
+      const url=URL.createObjectURL(new Blob([csv(c)],{type:"text/csv;charset=utf-8"}))
+      link.href=url;link.download="Capture_Costs.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+   }
+ }
+ form.addEventListener("input", update)
+ form.addEventListener("reset", ()=>setTimeout(update,1))
+ form.addEventListener("submit",e=>e.preventDefault())
+ update()
+}
+browser()</script></body></html>

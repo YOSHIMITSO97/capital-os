@@ -1,0 +1,12 @@
+{
+ "$schema":"./node_modules/wrangler/config-schema.json",
+ "name":"capital-os-personal-beta",
+ "main":".wrangler/beta/worker.js",
+ "build":{"command":"node scripts/beta-package.mjs"},
+ "compatibility_date":"2026-01-15",
+ "workers_dev":true,"preview_urls":false,
+ "version_metadata":{"binding":"WORKER_VERSION"},
+ "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":true},
+ "durable_objects":{"bindings":[{"name":"OWNER","class_name":"OwnerSessions"},{"name":"FINANCE","class_name":"FinanceReplica"}]},
+ "migrations":[{"tag":"beta-v1","new_sqlite_classes":["OwnerSessions","FinanceReplica"]}]
+}

@@ -1,10 +1,12 @@
 import { useMemo } from "react";
-import type { Journal } from "../core/journal";
+import { Liquidity } from "./Liquidity";
+import type { CalendarProps } from "./Payroll";
 import { rubles } from "../core/ledger";
 import { reconcile } from "../core/reconcile";
 import { dateLabel } from "../core/time";
 
-export function CashCalendar({ j, asOf }: { j: Journal; asOf: string }) {
+export function CashCalendar(props: CalendarProps) {
+  const { j, asOf } = props;
   const review = useMemo(() => {
     try {
       return reconcile(j, asOf);
@@ -16,6 +18,7 @@ export function CashCalendar({ j, asOf }: { j: Journal; asOf: string }) {
   if (!review)
     return <p role="alert">Календарь недоступен. Проверьте суммы в бюджете.</p>;
 
+  if (props.extended) return <Liquidity {...props} review={review}/>;
   const { timeline, unknown, rows } = review;
   const { entries, minimum, closing } = timeline;
   const delayed = rows.some((r) => r.kind === "income" && r.overdue);

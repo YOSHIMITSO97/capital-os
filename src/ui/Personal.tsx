@@ -1,3 +1,7 @@
+import {DraftProvider} from "../storage/drafts";
+import { Signature,tabIds,tabLabels,navIcons } from "../signature/Signature";
+import { MobileAcceptance } from "../signature/MobileAcceptance";
+import { Feedback } from "../signature/Feedback";
 import { Example } from "./Example";
 import { connect, accountProof, registerAccount } from "../storage/trusted";
 import { forget } from "../storage/passkey";
@@ -319,6 +323,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             const old = await legacyBooks();
             if (old.length !== db.legacy) throw Error();
             const journal = old.length ? migrate(old[0].book) : blank();
+            if (!old.length && location.hostname === "capital-os-personal-beta.danyatalipov97.workers.dev") journal.signature = { enabled: true };
             keys = await Keys.create(password, code);
             const previous = old[1]
               ? await keys.save(migrate(old[1].book), 1, db.device)
@@ -545,7 +550,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   useEffect(() => {
     if (movementPreset) setQuick(undefined);
   }, [movementPreset]);
+  const scrolls = useRef<Record<string, number>>({});
   function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer") {
+    if(live?.journal.signature?.enabled && tabs.includes(section)) scrolls.current[section]=window.scrollY;
+    if(live?.journal.signature?.enabled && tabs.includes(page) && page!==section) requestAnimationFrame(()=>window.scrollTo(0,scrolls.current[page]||0));
     setParent(
       tabs.includes(page)
         ? "Главная"
@@ -626,17 +634,32 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         {/* Static illustration only. Never copy user input into the app switcher. */}
         <article className="loginRest" aria-hidden="true" inert>
           <h1>CAPITAL OS</h1>
-          <div className="restLabel">Логин<div /></div>
+          <h2>Разблокировка журнала</h2>
           <div className="restLabel">Пароль<div /></div>
           <div className="primary">Войти</div>
           <div className="link">Восстановить доступ</div>
         </article>
         <article>
           <h1>CAPITAL OS</h1>
+          <h2>Разблокировка журнала</h2>
+          <p>
+            {paired
+              ? "Для возобновления сеанса на этом устройстве нужна мастер-фраза."
+              : ({
+                  start: "После запуска приложения нужно открыть защищённый журнал.",
+                  background: "Истекло время работы в фоне.",
+                  idle: "Истекло время бездействия.",
+                  network: "Изменилось подключение к сети.",
+                  verification: "Сетевую проверку не удалось завершить.",
+                  session: "Нужно повторно открыть журнал.",
+                  local: "Журнал заблокирован на устройстве.",
+                })[personalVault.reason()]}
+            {!paired && (online
+              ? " Вы уже вошли в аккаунт. Введите мастер-фразу журнала."
+              : " Введите мастер-фразу для доступа к локальной копии.")}
+          </p>
           <form method="post" onSubmit={submit}>
-            <label>Логин
-              <input name="username" autoComplete="username" defaultValue="owner" required autoCapitalize="none" spellCheck={false} />
-            </label>
+            <input type="hidden" name="username" aria-label="Логин" autoComplete="username" value="owner" />
             <label>Пароль
               <input type="password" autoComplete="current-password" name="password"
                 required minLength={12} maxLength={512} spellCheck={false} />
@@ -1046,32 +1069,9 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     </>
   );
   if(example && !conflict && !rejected) return <Example controls={controls} hidden={hidden} exit={()=>{showExample(false);navigate("Главная")}}/>;
-  return (
-    <div className="pf">
-      {title}
-      <button className="sync-chip" onClick={() => navigate("Синхронизация")}>
-        <RefreshCw size={14} /> {syncLabel}
-        {slot!.dirty > 0 && " · ожидает " + slot!.dirty}
-      </button>
-      {(!slot!.backup || Date.now() - slot!.backup >= 86400000) && (
-        <button className="reminder" onClick={() => navigate("Копии")}>
-          Сделать копию →
-        </button>
-      )}
-      {(rejected || envelopeSize(box!) >= maxBytes * 0.9) && (
-        <article>
-          {rejected
-            ? "Последнее изменение не записано."
-            : "Журнал близок к лимиту."}{" "}
-          Сохраните копию перед дальнейшими изменениями.
-          <button className="link" onClick={() => navigate("Копии")}>
-            Перейти к копиям
-          </button>
-        </article>
-      )}
-      {status}
-      <fieldset disabled={!!busy}>
-        {section === "Безопасность" ? (
+  const signature=!!journal.signature?.enabled;
+  const details=(<fieldset disabled={!!busy}>
+        {section === "Приёмка на iPhone" ? <MobileAcceptance keys={keys} device={db!.device} hidden={hidden} /> : section === "Обратная связь" ? <Feedback keys={keys} device={db!.device} theme={journal.signature?.theme||"light"} screen={parent} /> : section === "Безопасность" ? (
           security
         ) : section === "Копии" ? (
           backupPage
@@ -1083,7 +1083,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             {...{
               journal,
               preview:()=>{showExample(true);window.scrollTo(0,0)},
-              section,
+              section: section==="Все цели"?"Цели":section==="Инструменты"?"Рынки":section,
               navigate,
               hidden,
               save,
@@ -1091,16 +1091,10 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             }}
           />
         )}
-      </fieldset>
-      {section === "Ещё" && (
-        <>
-          {exit}
-          {about}
-        </>
-      )}
-      <nav>
-        {tabs.map((p, i) => {
-          const Icon = [
+      </fieldset>);
+  const navigation=(<nav>
+        {(signature?tabIds:tabs).map((p, i) => {
+          const Icon = signature?navIcons[i]:[
             LayoutDashboard,
             WalletCards,
             Target,
@@ -1109,7 +1103,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           ][i];
           return (
             <button
-              key={p}
+              key={signature?tabLabels[i]:p}
               aria-current={
                 p === (tabs.includes(section) ? section : parent)
                   ? "page"
@@ -1118,11 +1112,47 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               onClick={() => navigate(p)}
             >
               <Icon size={20} />
-              {p}
+              {signature?tabLabels[i]:p}
             </button>
           );
         })}
-      </nav>
+      </nav>);
+  const warning=<>{(rejected || envelopeSize(box!) >= maxBytes * 0.9) && (
+        <article>
+          {rejected
+            ? "Последнее изменение не записано."
+            : "Журнал близок к лимиту."}{" "}
+          Сохраните копию перед дальнейшими изменениями.
+          <button className="link" onClick={() => navigate("Копии")}>
+            Перейти к копиям
+          </button>
+        </article>
+      )}</>;
+  const protect=(children:ReactNode)=><DraftProvider {...{keys,device:db!.device,box:box!,section,parent,hidden}} resume={(s,p)=>{navigate(s);setParent(p)}}>{children}</DraftProvider>;
+  if(signature)return protect(<Signature {...{journal,section,parent,hidden,hide,navigate,save,navigation,warning,status,lock,busy:!!busy,syncLabel:syncLabel+(slot!.dirty?" · ожидает "+slot!.dirty:"")}} footer={<>{exit}{about}</>}>{details}</Signature>);
+  return protect(
+    <div className="pf">
+      {title}
+      {section==="Главная"&&<button className="primary enable05" disabled={!!busy||!!conflict} onClick={()=>save({...journal,signature:{...journal.signature,enabled:true}},()=>navigate("Главная"))}>Включить Signature 2.2 и Capture</button>}
+      <button className="sync-chip" onClick={() => navigate("Синхронизация")}>
+        <RefreshCw size={14} /> {syncLabel}
+        {slot!.dirty > 0 && " · ожидает " + slot!.dirty}
+      </button>
+      {(!slot!.backup || Date.now() - slot!.backup >= 86400000) && (
+        <button className="reminder" onClick={() => navigate("Копии")}>
+          Сделать копию →
+        </button>
+      )}
+      {warning}
+      {status}
+      {details}
+      {section === "Ещё" && (
+        <>
+          {exit}
+          {about}
+        </>
+      )}
+      {navigation}
     </div>
   );
 }

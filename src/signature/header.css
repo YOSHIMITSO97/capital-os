@@ -1,0 +1,185 @@
+/* One top bar and measurement grid. The same geometry applies to every palette. */
+.s2 .screen {
+  animation: none;
+  overflow-anchor: none;
+}
+.s2 .scroll {
+  overflow-anchor: none;
+}
+.s2 .top .topline.unified22 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 0;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  height: auto;
+  margin: 0 -11px 0 -7px;
+}
+.s2 .unified22 .inline {
+  display: grid;
+  grid-template-columns: repeat(4, 44px);
+  gap: 0;
+  justify-items: center;
+}
+.s2 .unified22 .ib {
+  margin: 0;
+  width: 44px;
+  height: 44px;
+}
+.s2 .label22 {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.s2 .unified22 .label22 h1 {
+  padding-left: 7px;
+  line-height: 1.13;
+  font-size: clamp(17px, 5.7cqw, 23px);
+  font-weight: 770;
+  letter-spacing: -0.043em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.s2 .unified22 .label22 .ib + h1 {
+  padding-left: 0;
+  font-size: clamp(13px, 4.35cqw, 19px);
+}
+.s2 .unified22 .label22 .brand {
+  margin-left: 5px;
+  font-size: clamp(10px, 3cqw, 12px);
+  letter-spacing: 0.155em;
+  white-space: nowrap;
+  gap: 8px;
+  line-height: 1.16;
+}
+.s2 .unified22 .avatar,
+.s2 .unified22 .label22 .ib {
+  flex: none;
+}
+.s2 .financial22 {
+  --graph22: clamp(48px, 14.25cqw, 58px);
+  --value22: clamp(24px, 6.9cqw, 28px);
+}
+.phone.s2 .top.financial22 .chron21 .readout {
+  display: grid;
+  grid-template-columns: 100%;
+  text-align: left;
+  justify-items: start;
+  gap: 0;
+}
+.phone.s2 .top.financial22 .chron21 .capname {
+  align-items: center;
+  align-content: center;
+  width: calc(100% - 46px);
+  max-width: 100%;
+  display: flex;
+  justify-content: start;
+  line-height: 1.23;
+  min-height: 44px;
+  gap: 5px;
+  color: inherit;
+  opacity: 1;
+  font-size: clamp(12.5px, 3.54cqw, 14px);
+  margin: -10px 0 -10px;
+  text-align: left;
+  white-space: normal;
+  flex-wrap: wrap;
+}
+.phone.s2 .top.financial22 .chron21 .stamp {
+  display: inline-flex;
+  font-size: clamp(11px, 3.08cqw, 13px);
+  line-height: 1.27;
+  white-space: nowrap;
+}
+.phone.s2 .top.financial22 .chron21 .sum {
+  font-size: var(--value22);
+  min-height: calc(var(--value22) * 1.2);
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+}
+.phone.s2 .top.financial22 .chron21 .sum.long {
+  font-size: min(6cqw, 25px);
+}
+.phone.s2 .top.financial22 .chron21 .delta {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: start;
+  text-align: left;
+  max-width: 100%;
+  width: 100%;
+  font-size: clamp(11.5px, 3.35cqw, 14px);
+  font-weight: 700;
+  line-height: 1.21;
+  gap: 4px;
+  padding-block: 4px;
+  margin: -5px 0 -7px;
+}
+.phone.s2 .top.financial22 .chron21 .delta:disabled {
+  opacity: 0.9;
+  color: inherit;
+}
+.phone.s2 .top.financial22 .chron21 :is(.plot, .empty22) {
+  height: var(--graph22);
+  min-height: 48px;
+  display: block;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+}
+.phone.s2 .top.financial22 .chron21 .empty22 {
+  display: grid;
+  place-items: center;
+}
+.s2 .top.financial22 .chron21 .open21 {
+  right: 0;
+  top: 3px;
+}
+.phone.s2 .top.financial22 .chron21 .empty22 button {
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.s2 .dock22:empty {
+  display: none;
+}
+.s2 .dock22 .precision21 {
+  margin: 0;
+  animation: none;
+}
+.s2 .dock22 .note21 {
+  font-size: 13px;
+  margin: 6px 0 2px;
+}
+.s2 .portDeck22 .source22 {
+  margin: -5px 0 -8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  justify-content: flex-start;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 6px;
+}
+.s2 .portDeck22 .source22 small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.s2 .portDeck22 .section:first-of-type header {
+  min-height: 38px;
+}
+.s2 .financial22 .suppressed22 {
+  min-height: calc(51px + 1.2 * var(--value22) + var(--graph22));
+  display: grid;
+  place-items: center;
+}
+.phone.s2 .top.financial22 .chron21 .stamp[data-history="true"] {
+  padding: 1px 5px;
+}

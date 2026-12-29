@@ -1,3 +1,5 @@
+import {useFormDraft} from "../storage/drafts";
+import { ContractFields, ContractSummary, readContract } from "./Contract";
 import {Hint} from "./Details";
 import { Home } from "./Home";
 import { Daily } from "./Daily";
@@ -149,11 +151,13 @@ export function Finance({
   hidden,
   save,
 }: Props) {
-  const [month, select] = useState(today().slice(0, 7));
-  const [pending, resume] = useState(section === "Счета" ? quick : undefined);
-  const [edit, change] = useState(quick ? "new" : "");
-  const [fromMarkets] = useState(quick==="buy" || quick==="sell" || quick==="value");
-  const [type, choose] = useState<Movement>(quick ?? "expense");
+  const work=useFormDraft<{edit:string;type:Movement;month:string;pending?:Props["quick"];fromMarkets:boolean}>("finance");
+  const old=work.initial?.meta;
+  const [month, select] = useState(old?.month??today().slice(0, 7));
+  const [pending, resume] = useState(old?.pending??(section === "Счета" ? quick : undefined));
+  const [edit, change] = useState(old?.edit??(quick ? "new" : ""));
+  const [fromMarkets] = useState(old?.fromMarkets??(quick==="buy" || quick==="sell" || quick==="value"));
+  const [type, choose] = useState<Movement>(old?.type??quick ?? "expense");
   const [text, search] = useState("");
   const [account, filter] = useState("");
   const [error, warn] = useState("");
@@ -164,6 +168,9 @@ export function Finance({
   const [direction, setDirection] = useState("all");
   const [past, history] = useState(false);
   const [limit, more] = useState(40);
+  const [page, selectPage] = useState(0);
+  const pageSize = 50;
+  const query = text.trim().toLowerCase();
   const asOf = today();
   const report = useMemo(() => project(j, month), [j, month]);
   const currentItems = useMemo(()=> !hidden && !edit && (section==="Цели"||section==="Главная") && j.goals.length ? project(j,asOf.slice(0,7),asOf).items : report.items,[j,hidden,edit,section,asOf,report]);
@@ -171,14 +178,12 @@ export function Finance({
     () =>
       section === "Операции"
         ? j.ops
-            .slice()
-            .sort((a, b) => b.date.localeCompare(a.date))
             .filter(
               (o) =>
                 (past || !o.void) &&
                 (direction === "all" || direction === o.kind) &&
                 (!account || [o.from, o.to].includes(account)) &&
-                [
+                (!query || [
                   types[o.kind],
                   o.category,
                   o.note,
@@ -188,11 +193,29 @@ export function Finance({
                 ]
                   .join(" ")
                   .toLowerCase()
-                  .includes(text.trim().toLowerCase()),
-            )
+                  .includes(query)),
+            ).sort((a,b)=>a.date===b.date?0:a.date>b.date?-1:1)
         : [],
-    [j, report, section, text, past, account, direction],
+    [j, report, section, query, past, account, direction],
   );
+  const pagesCount = Math.ceil(filtered.length / pageSize);
+  const selectedPage = Math.max(0, Math.min(page, pagesCount-1));
+  const historyByKey = useMemo(() => {
+    const groups = new Map<string,Operation[]>();
+    const add=(key:string,o:Operation)=>{
+      const group=groups.get(key);
+      if(group) group.push(o);
+      else groups.set(key,[o]);
+    };
+    if(section==="Операции") for(const h of j.history) add(h.id,h);
+    else if(pages[section]) for(const o of j.ops){
+      if(o.void) continue;
+      add(o.from,o);
+      if(o.to) add(o.to,o);
+    }
+    return groups;
+  },[section,j]);
+
 
   const outlook = useMemo(() => {
     if (!calculator || hidden || section !== "Долги") return null;
@@ -257,7 +280,9 @@ export function Finance({
         throw Error("Для будущей даты отметьте план");
       if (category) {
         const key = pos?.key ?? uuid();
+        const contract = category==="debt" ? readContract(form) : undefined;
         const entry: Position = {
+          ...(contract?{contract}:{}),
           key,
           kind: category,
           name: get("name"),
@@ -270,6 +295,10 @@ export function Finance({
           ...(pos?.instrument?{instrument:pos.instrument,quantity:get("openingUnits")} : {}),
           archived: !!pos?.archived,
           rate: val("rate"),
+          ...(category==="debt" && (j.signature?.enabled || pos?.missingRate) && !get("rate")?{missingRate:true}:{}),
+          ...(category==="debt" && get("type")==="Кредитная карта" && (get("cardLimit") || get("graceEnd") || get("graceAmount") || contract)?{
+            cardTerms:{asOf:get("termsDate")||current,...(get("cardLimit")?{limit:val("cardLimit")}:{}),...(get("graceEnd")?{graceEnd:get("graceEnd")}:{}),...(get("graceAmount")?{graceAmount:val("graceAmount")}:{})}
+          }:{}),
           payment: val("payment"),
           due: get("due"),
           term: Number(get("term")),
@@ -286,6 +315,11 @@ export function Finance({
         if (pos) next.items[next.items.findIndex((p) => p.key === key)] = entry;
         else next.items.push(entry);
       } else if (section === "Операции") {
+        if(j.signature?.enabled && !form.has("plan") &&
+          (form.has("regular")||get("until")||(get("shift")&&get("shift")!=="none")||(get("interval")&&get("interval")!=="1")))
+          throw Error("Для повторения или переноса включите «План без движения денег»");
+        if(j.signature?.enabled && form.has("plan") && form.has("regular") && type!=="expense" && type!=="income")
+          throw Error("Повторение доступно для доходов и расходов. Для кредита задайте регулярный взнос в условиях обязательства.");
         const event: Operation = {
           id: op?.id ?? uuid(),
           kind: type,
@@ -300,6 +334,12 @@ export function Finance({
           interest: val("interest"),
           fee: val("fee"),
           fine: val("fine"),
+          ...(form.has("plan") && (type==="income"||type==="expense")?{
+            ...(get("shift") && get("shift")!=="none"?{shift:get("shift") as Operation["shift"]}:{}),
+            ...(form.has("regular") && get("interval")?{interval:Number(get("interval")) as Operation["interval"]}:{}),
+            ...(form.has("regular") && get("until")?{until:get("until")} : {}),
+            ...(op?.payroll&&type==="income"?{payroll:op.payroll}:{}),
+          }:{}),
           regular: form.has("regular"),
           plan: form.has("plan"),
           early: form.has("early"),
@@ -334,7 +374,7 @@ export function Finance({
           .filter((x) => x.month !== month || x.category !== category)
           .concat({ month, category, amount: val("limit") });
       } else throw Error("Откройте форму заново");
-      save(next, () => (pending ? navigate("Операции", pending) : start("")));
+      save(next, () => {work.clearDraft(); if(pending)navigate("Операции",pending);else start("")});
     } catch (e) {
       warn(e instanceof Error ? e.message : "Не удалось сохранить");
     }
@@ -471,6 +511,8 @@ export function Finance({
         ))}
     </datalist>
   );
+  if(edit && edit!=="new" && old?.edit===edit && !pos && !op && !goal && section!=="Бюджет")
+    return <article role="alert">Записи больше нет в журнале. Изменения не применены.<button onClick={()=>navigate("Главная")}>К обзору</button></article>;
   if (edit)
     return (
       <article className="narrow">
@@ -486,6 +528,7 @@ export function Finance({
           </h2>
           <button
             onClick={() => {
+              work.clearDraft();
               resume(undefined);
               start("");
             }}
@@ -504,6 +547,12 @@ export function Finance({
           onSubmit={submit}
           autoComplete="off"
           key={section + edit}
+          ref={work.attach}
+          onChange={e=>{
+            const form=e.currentTarget;
+            const movement=form.elements.namedItem("movementType");
+            work.record(form,{edit,type:movement instanceof HTMLSelectElement ? movement.value as Movement : type,month,pending,fromMarkets});
+          }}
         >
           {category ? (
             <>
@@ -553,7 +602,15 @@ export function Finance({
               )}
               {category === "debt" && (
                 <>
-                  {cash("Годовая ставка, %", "rate", pos?.rate)}
+                  {cash("Годовая ставка, %", "rate", pos?.missingRate?undefined:pos?.rate)}
+                  {(j.signature?.enabled || pos?.cardTerms) && <details open={pos?.type==="Кредитная карта"}><summary>Условия кредитной карты</summary>
+                     <small>Для типа «Кредитная карта». Укажите данные выписки. Лимит не входит в капитал.</small>
+                     {cash("Общий лимит, ₽","cardLimit",pos?.cardTerms?.limit)}
+                     {field("Льготный период до","graceEnd",pos?.cardTerms?.graceEnd,"date")}
+                     {cash("Для сохранения льготы, ₽","graceAmount",pos?.cardTerms?.graceAmount)}
+                     {field("Дата выписки","termsDate",pos?.cardTerms?.asOf??current,"date")}
+                     <ContractFields pos={pos} card/>
+                  </details>}
                   {cash("Обязательный платёж, ₽", "payment", pos?.payment)}
                   {field("Следующий платёж", "due", pos?.due, "date")}
                   {field(
@@ -562,6 +619,7 @@ export function Finance({
                     String(pos?.term ?? 0),
                     "number",
                   )}
+                  {(j.signature?.enabled || pos?.contract) && <ContractFields pos={pos}/>}
                   <Hint label="Новый кредит">
                     При зачислении нового кредита укажите начальный долг 0 и
                     добавьте «Получение кредита».
@@ -574,7 +632,7 @@ export function Finance({
               <label>
                 Вид операции
                 <select
-                  value={type}
+                  name="movementType" value={type}
                   onChange={(e) => choose(e.target.value as Movement)}
                 >
                   {Object.entries(types).map(([v, t]) => (
@@ -642,8 +700,22 @@ export function Finance({
                   name="regular"
                   defaultChecked={op?.regular}
                 />{" "}
-                Повторять план ежемесячно
+                {j.signature?.enabled?"Повторять план":"Повторять план ежемесячно"}
               </label>
+              {(j.signature?.enabled||op?.interval||op?.shift||op?.until) && (type==="income"||type==="expense")&&<>
+                <label>Интервал повторения<select name="interval" defaultValue={op?.interval??1}>
+                  <option value="1">Ежемесячно</option>
+                  <option value="3">Ежеквартально</option>
+                  <option value="12">Ежегодно</option>
+                </select></label>
+                <label>Последний месяц повторения<input name="until" type="month" defaultValue={op?.until}/></label>
+                <label>Перенос плана с выходного<select name="shift" defaultValue={op?.shift??"none"}>
+                  <option value="none">По указанным датам</option>
+                  <option value="earlier">На предыдущий рабочий день</option>
+                  <option value="later">На следующий рабочий день</option>
+                </select></label>
+                <small>Для плана доходов или расходов. Пятидневка РФ, федеральные переносы 2026–2027.</small>
+              </>}
             </>
           ) : editingGoal ? (
             <>
@@ -732,9 +804,7 @@ export function Finance({
     </button>
   );
   function historyRows(key: string) {
-    const rows = j.ops.filter(
-      (o) => !o.void && (o.from === key || o.to === key),
-    );
+    const rows = historyByKey.get(key)??[];
     return (
       <>
         {rows.slice(-limit).reverse().map(row)}
@@ -757,7 +827,9 @@ export function Finance({
         <small>
           {dateLabel(o.date)} · {items.get(o.from)?.name}{" "}
           {o.to && "→ " + items.get(o.to)?.name} · {o.category}{" "}
-          {o.regular && "· ежемесячно"} {o.plan && "· План"}{" "}
+          {o.regular && (o.interval===3?"· ежеквартально":o.interval===12?"· ежегодно":"· ежемесячно")} {o.plan && "· План"}{" "}
+          {o.until&&"до "+period(o.until)+" включительно "}
+          {o.shift&&o.shift!=="none"&&(o.shift==="earlier"?"· перенос раньше ":"· перенос позже ")}
           {o.void && "· Отменено"}
         </small>
         {o.kind === "sell" && <p>Списано с оценки {money(o.bookValue!)}</p>}
@@ -768,6 +840,12 @@ export function Finance({
           </p>
         )}
         {o.note && <p>{o.note}</p>}
+        {o.payroll&&o.category==="Зарплата"&&<small>План месяца при создании графика · {money(o.payroll.monthly)}
+          {o.payroll.before!=null&&" · до удержаний "+money(o.payroll.before)}
+          {o.payroll.withheld!=null&&" · удержано "+money(o.payroll.withheld)}
+          {o.payroll.accrued!=null&&" · начислено "+money(o.payroll.accrued)}
+          {o.payroll.worked!=null&&" · дней "+o.payroll.worked+" из "+o.payroll.norm}
+        </small>}
       </div>
     );
   }
@@ -1186,11 +1264,19 @@ export function Finance({
                 {category === "debt" && (
                   <>
                     {metric("Начислено", p.accrued)}
-                    {metric("Ставка", decimal(p.rate) + "%")}
-                    {metric("Платёж", p.payment)}
+                    {metric("Ставка", p.missingRate?"Не указана":decimal(p.rate) + "%")}
+                    {p.cardTerms && <>
+                      <small>Выписка на {dateLabel(p.cardTerms.asOf)}. После платежа обновите условия по данным банка.</small>
+                      {p.cardTerms.limit!=null&&metric("Кредитный лимит",p.cardTerms.limit)}
+                      {p.cardTerms.graceEnd&&metric("Льготный период до",dateLabel(p.cardTerms.graceEnd))}
+                      {p.cardTerms.graceAmount!=null&&metric("Для сохранения льготы",p.cardTerms.graceAmount)}
+                    </>}
+                    {metric(p.type==="Кредитная карта"?"Минимальный платёж":"Платёж", p.payment || "Не указан")}
+                    {p.due&&metric("Ближайшая дата",dateLabel(p.due))}
+                    {(j.signature?.enabled||p.contract)&&<ContractSummary d={p} asOf={asOf}/>}
                     <small>
                       {p.balance || p.accrued ? "Активен" : "Погашен"} ·{" "}
-                      {p.term} мес.
+                      {p.term?p.term+" мес.":"Срок не указан"}
                     </small>
                   </>
                 )}
@@ -1262,7 +1348,7 @@ export function Finance({
         <article>
           <div className="chips" role="group" aria-label="Тип операции">
             {Object.entries({all: "Все", income: "Доходы", expense: "Расходы"}).map(([key, title]) => (
-              <button key={key} aria-pressed={direction === key} onClick={() => { setDirection(key); more(40); }}>
+              <button key={key} aria-pressed={direction === key} onClick={() => { setDirection(key); selectPage(0); }}>
                 {title}
               </button>
             ))}
@@ -1273,12 +1359,12 @@ export function Finance({
               type="search"
               autoComplete="off"
               value={text}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => {search(e.target.value);selectPage(0)}}
             />
           </label>
           <label>
             Счёт
-            <select value={account} onChange={(e) => filter(e.target.value)}>
+            <select value={account} onChange={(e) => {filter(e.target.value);selectPage(0)}}>
               <option value="">Все</option>
               {accounts.map((a) => (
                 <option key={a.key} value={a.key}>
@@ -1291,12 +1377,21 @@ export function Finance({
             <input
               type="checkbox"
               checked={past}
-              onChange={(e) => history(e.target.checked)}
+              onChange={(e) => {history(e.target.checked);selectPage(0)}}
             />{" "}
             Показать отменённые записи
           </label>
         </article>
-        {filtered.slice(0, limit).map((o) => (
+        {pagesCount>1&&<article className="row" aria-label="Страницы операций">
+          <button type="button" aria-label="Предыдущая страница" disabled={!selectedPage} onClick={()=>selectPage(selectedPage-1)}>‹</button>
+          <label>Страница из {pagesCount}
+            <input type="number" min={1} max={pagesCount} key={selectedPage} defaultValue={selectedPage+1}
+              onBlur={e=>{const value=Number(e.target.value);if(Number.isInteger(value)&&value>=1&&value<=pagesCount)selectPage(value-1);else e.target.value=String(selectedPage+1)}}
+              onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}} />
+          </label>
+          <button type="button" aria-label="Следующая страница" disabled={selectedPage===pagesCount-1} onClick={()=>selectPage(selectedPage+1)}>›</button>
+        </article>}
+        {filtered.slice(selectedPage*pageSize,(selectedPage+1)*pageSize).map((o) => (
           <article key={o.id}>
             {row(o)}
             {!o.void && (
@@ -1321,11 +1416,10 @@ export function Finance({
                 </button>
               </div>
             )}
-            {j.history.some((h) => h.id === o.id) && (
+            {historyByKey.has(o.id) && (
               <details>
                 <summary>История изменений</summary>
-                {j.history
-                  .filter((h) => h.id === o.id)
+                {historyByKey.get(o.id)!
                   .map((h, i) => (
                     <div key={i}>{row(h)}</div>
                   ))}
@@ -1334,9 +1428,9 @@ export function Finance({
           </article>
         ))}
         {!filtered.length && <p>Нет операций</p>}
-        {limit < filtered.length && (
-          <button className="primary" onClick={() => more(limit + 40)}>
-            Показать ещё
+        {selectedPage+1 < pagesCount && (
+          <button className="primary" onClick={() => {selectPage(selectedPage+1);window.scrollTo(0,0)}}>
+            Следующие 50 операций
           </button>
         )}
       </>

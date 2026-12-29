@@ -1,0 +1,42 @@
+[
+  {
+    "id": "arctic-blue",
+    "name": "Arctic Blue",
+    "ink": "#0B214E"
+  },
+  {
+    "id": "midnight-capital",
+    "name": "Midnight Capital",
+    "ink": "#F8FBFF"
+  },
+  {
+    "id": "royal-indigo",
+    "name": "Royal Indigo",
+    "ink": "#FFFFFF"
+  },
+  {
+    "id": "aurora",
+    "name": "Aurora",
+    "ink": "#FBFDFF"
+  },
+  {
+    "id": "ocean-glass",
+    "name": "Ocean Glass",
+    "ink": "#051E35"
+  },
+  {
+    "id": "graphite",
+    "name": "Graphite",
+    "ink": "#FFFFFF"
+  },
+  {
+    "id": "silver-mist",
+    "name": "Silver Mist",
+    "ink": "#182230"
+  },
+  {
+    "id": "custom",
+    "name": "Собственное изображение",
+    "ink": "#FFFFFF"
+  }
+]

@@ -23,7 +23,7 @@ export function Plan({ journal }: { journal: Journal }) {
   if (!result)
     return (
       <article role="alert">
-        Не удалось рассчитать прогноз. Проверьте суммы и параметры долгов.
+        Не удалось рассчитать прогноз. Проверьте суммы, сроки и ставки по долгам. Для беспроцентного долга укажите ставку 0.
       </article>
     );
   const { base, rows, empty, missing } = result;

@@ -77,3 +77,34 @@ it("legacy minutes mapped independently, shorter policy applies immediately", ()
   expect(lock).toHaveBeenCalledOnce();
   expect(seconds("idle")).toBe(1800);
 });
+
+for (const [idle, background] of [
+  [45, 30],
+  [30, 60],
+  [120, 60],
+  [300, 120],
+  [300, 300],
+  [300, 0],
+]) {
+  for (const duration of [10, 30, 60, 120]) {
+    it(`return after ${duration}s uses earliest deadline (idle ${idle}, background ${background})`, () => {
+      const { guard, advance, lock, data } = harness();
+      data.set("capital-seconds-idle", String(idle));
+      data.set("capital-seconds-background", String(background));
+      guard.leave();
+      advance(duration / 2);
+      guard.leave();
+      advance(duration / 2);
+      guard.resume();
+      guard.resume();
+      if (duration < Math.min(idle, background))
+        expect(lock).not.toHaveBeenCalled();
+      else {
+        expect(lock).toHaveBeenCalledTimes(1);
+        expect(lock).toHaveBeenCalledWith(
+          idle < background ? "idle" : "background",
+        );
+      }
+    });
+  }
+}

@@ -1,3 +1,4 @@
+import { dueInMonth } from "./schedule";
 import {units,formatUnits,instruments} from "./instruments";
 import type { Reward } from "./questRewards";
 import type { Revision } from "./quests";
@@ -27,6 +28,10 @@ export const classes = {
   debt: ["Кредит", "Кредитная карта", "Рассрочка", "Ипотека", "Прочий долг"],
 };
 export type Position = Item & {
+  contract?: import("./agreement").DebtAgreement;
+  // Statement terms, never part of personal funds or a source of realised income.
+  cardTerms?: { limit?: number; graceEnd?: string; graceAmount?: number; asOf: string };
+  missingRate?: boolean;
   instrument?:string;
   quantity?:string;
   type: string;
@@ -39,6 +44,10 @@ export type Position = Item & {
   term: number;
 };
 export type Operation = {
+  shift?: import("./schedule").Shift;
+  interval?: 1|3|12;
+  until?: string;
+  payroll?: import("./payroll").Payroll;
   id: string;
   date: string;
   kind: keyof typeof types;
@@ -68,6 +77,8 @@ export type Goal = {
 };
 export type Limit = { month: string; category: string; amount: number };
 export type Journal = {
+  capture?: import("../capture/model").CaptureStore;
+  signature?: import("../signature/preferences").Preferences;
   version: 3;
   questRewards?: readonly Reward[];
   questRevisions?: readonly Revision[];
@@ -144,6 +155,7 @@ export function project(
   j: Journal,
   month = today().slice(0, 7),
   cutoff = "9999-12-31",
+  timeline?: {dates: readonly string[], emit: (date: string, balances: readonly Balance[]) => void},
 ) {
   assert(
     j.version === 3 &&
@@ -178,10 +190,30 @@ export function project(
         typeof p.archived === "boolean" &&
         (!p.due || validDate(p.due)),
     );
+    if (p.contract) {
+      const t=p.contract;
+      assert(p.kind==="debt" && [t.original,t.initialInterest,t.usedLimit,t.ownFunds,t.spendable,t.graceDays,t.insurance,t.fees]
+        .every(v=>v===undefined||amount(v)) && [t.fullCost,t.purchaseRate,t.cashRate].every(v=>v===undefined||(amount(v)&&v<=100000)) &&
+        [t.issued,t.statementStart,t.statementEnd,t.paymentStart,t.graceStart,t.changed,t.holidayUntil].every(v=>v===undefined||validDate(v)) &&
+        [t.policy,t.scheme,t.cashTerms,t.exclusions,t.refinanced].every(v=>v===undefined||(typeof v==="string"&&v.length<=500)),
+        "Проверьте реквизиты договора");
+      assert(!t.statementStart||!t.statementEnd||t.statementStart<=t.statementEnd,"Проверьте расчётный период");
+      assert(!t.paymentStart||!p.due||t.paymentStart<=p.due,"Проверьте платёжный период");
+      assert(!t.graceStart||!p.cardTerms?.graceEnd||t.graceStart<=p.cardTerms.graceEnd,"Проверьте льготный период");
+      assert(!t.holidayUntil||!p.due||p.due>t.holidayUntil,"Укажите первый платёж после каникул");
+    }
+    if (p.cardTerms) {
+      const t=p.cardTerms
+      assert(p.kind==="debt" && p.type==="Кредитная карта" && validDate(t.asOf) &&
+        (t.graceEnd===undefined||validDate(t.graceEnd)) &&
+        (t.limit===undefined||amount(t.limit)) && (t.graceAmount===undefined||amount(t.graceAmount)),
+        "Проверьте параметры кредитной карты")
+    }
     items.set(p.key, {
       ...p,
       balance: p.date <= cutoff ? p.opening : 0,
-      accrued: 0,
+      ...(p.instrument && p.date > cutoff ? { quantity: "0" } : {}),
+      accrued: p.date <= cutoff ? (p.contract?.initialInterest ?? 0) : 0,
     });
   }
   for (const g of j.goals) {
@@ -213,6 +245,17 @@ export function project(
     plannedExpense = 0,
     investments = 0,
     adjustments = 0;
+  // Observe only completed days. Use the same ledger pass for the header
+  // as for balances. A later account must not leak into an earlier date.
+  let sample = 0;
+  function flush(until: string) {
+    if (!timeline) return;
+    while (sample < timeline.dates.length && timeline.dates[sample] < until) {
+      const day = timeline.dates[sample++];
+      if (day > cutoff) return;
+      timeline.emit(day, [...items.values()].filter(p => p.date <= day).map(p=>({...p})));
+    }
+  }
   for (const op of [...j.ops].sort((a, b) => a.date.localeCompare(b.date))) {
     unique(op.id);
     const { kind, from, to, date } = op;
@@ -268,13 +311,21 @@ export function project(
     else assert(to === "");
     if (op.void) continue;
     if (op.plan) {
-      if ((op.regular && date.slice(0, 7) <= month) || date.startsWith(month)) {
+      assert((op.shift===undefined||["none","earlier","later"].includes(op.shift)) &&
+        (op.interval===undefined||[1,3,12].includes(op.interval)) &&
+        (op.until===undefined||(validDate(op.until+"-01") && op.until>=date.slice(0,7))),
+        "Проверьте параметры повторения");
+      if (op.payroll) assert(label(op.payroll.employer)&&amount(op.payroll.monthly)&&
+        [op.payroll.before,op.payroll.withheld,op.payroll.accrued,op.payroll.worked,op.payroll.norm].every(n=>n===undefined||amount(n)),
+        "Проверьте начисления");
+      for (const _ of dueInMonth(op,month,a.date)) {
         if (kind === "income") plannedIncome = safe(plannedIncome + total);
         if (kind === "expense") plannedExpense = safe(plannedExpense + total);
       }
       continue;
     }
     if (date > cutoff) continue;
+    if (timeline) flush(date);
     if (kind === "value") {
       if(a.instrument)assert(units(a.instrument,a.quantity!)>0n||!total,"Нет единиц для оценки");
       a.balance = total;
@@ -328,6 +379,7 @@ export function project(
         safe((breakdown.get(op.category) ?? 0) + cost),
       );
   }
+  if (timeline) flush("9999-12-32");
   const list = [...items.values()].filter((p) => p.date <= cutoff);
   const debts = list.filter((p) => p.kind === "debt");
   const assets = sum(
@@ -409,6 +461,7 @@ export function forecast(
   const debts = input
     .filter((x) => x.balance || x.accrued)
     .map((x) => ({ ...x }));
+  assert(!debts.some(d=>d.missingRate), "Для расчёта укажите ставку. При беспроцентном долге введите 0.")
   const rank = typeof order === "string" ? null : new Map(order.map((id,i)=>[id,i]));
   const opening = sum(debts.map((d) => safe(d.balance + d.accrued)));
   const closed: string[] = [];

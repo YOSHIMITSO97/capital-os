@@ -18,7 +18,7 @@ export function seconds(kind: Policy) {
   return options[kind].find((n) => String(n) === value) ?? fallback;
 }
 const stamp = () => ({ wall: Date.now(), tick: performance.now() });
-export function idleGuard(lock: () => void) {
+export function idleGuard(lock: (reason: Policy) => void) {
   let last = stamp(),
     away: ReturnType<typeof stamp> | undefined,
     timer = 0,
@@ -33,12 +33,11 @@ export function idleGuard(lock: () => void) {
         Math.max(now.wall - start.wall, now.tick - start.tick)
       );
     }
-    const remaining = Math.min(
-      left(last, "idle"),
-      away ? left(away, "background") : Infinity,
-    );
+    const idle = left(last, "idle");
+    const background = away ? left(away, "background") : Infinity;
+    const remaining = Math.min(idle, background);
     if (remaining <= 0) {
-      if (!expired) lock();
+      if (!expired) lock(background <= idle ? "background" : "idle");
       expired = true;
       return false;
     }

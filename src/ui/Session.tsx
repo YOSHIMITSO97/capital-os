@@ -1,6 +1,7 @@
 import { idleGuard } from "../storage/idle";
 import { useLayoutEffect, useState, useRef } from "react";
 import { personalVault } from "../storage/vault";
+import { nativePrompt } from "./nativePrompt";
 
 async function closeSession() {
   localStorage.setItem("capital-denied", "1");
@@ -95,12 +96,24 @@ export function useSession() {
   const retry = useRef<() => void>(() => {});
   const logout = useRef<(scope: Scope) => void>(() => {});
   const suspended = useRef(false);
+  const prompt = useRef<ReturnType<typeof nativePrompt> | null>(null);
+  const scroll = useRef<{ top: number; epoch: number } | null>(null);
   // Only uncover after React commits the new (possibly restricted) tree.
   useLayoutEffect(() => {
     if (suspended.current || document.hidden || view.status === "checking")
       return;
+    const cover = document.getElementById("privacy")!;
+    if (cover.hidden) return;
     document.getElementById("root")!.inert = false;
-    document.getElementById("privacy")!.hidden = true;
+    cover.hidden = true;
+    const allowed =
+      !view.pending &&
+      (view.status === "online" || view.status === "offline" || view.status === "limited");
+    const saved = scroll.current;
+    scroll.current = null;
+    if (allowed && saved?.epoch === personalVault.epoch())
+      window.scrollTo({ top: saved.top, behavior: "instant" });
+    prompt.current?.verified(allowed);
   }, [view]);
 
   useLayoutEffect(() => {
@@ -117,7 +130,11 @@ export function useSession() {
     const root = document.getElementById("root")!;
     const cover = document.getElementById("privacy")!;
     const back = cover.querySelector("button")!;
-    const idle = idleGuard(() => personalVault.lock());
+    const idle = idleGuard((reason) => personalVault.lock(reason));
+    const picker = nativePrompt(root, cover, () => {
+      if (suspended.current) foreground();
+    });
+    prompt.current = picker;
     function lock(destroy = true) {
       generation++;
       request?.abort();
@@ -126,8 +143,11 @@ export function useSession() {
       authenticated = false;
       if (destroy) personalVault.lock();
     }
-    function conceal() {
+    function conceal(event?: Event) {
+      if (cover.hidden && !suspended.current)
+        scroll.current = { top: window.scrollY, epoch: personalVault.epoch() };
       suspended.current = true;
+      picker.conceal(event?.type === "blur");
       cover.hidden = false;
       root.inert = true;
       idle.leave();
@@ -171,7 +191,7 @@ export function useSession() {
     ) {
       // Only a previously restricted, locally unlocked session may survive
       // another immediate transport failure. A pending response is ambiguous.
-      if (!restricted || !transportFailure || pending) personalVault.lock();
+      if (!restricted || !transportFailure || pending) personalVault.lock("verification");
       restricted = true;
       show(navigator.onLine ? "limited" : "offline", pending);
       // One probe for silent VPN recovery. Further attempts need an event or user action.
@@ -217,7 +237,7 @@ export function useSession() {
           (document.hidden || suspended.current)
         ) {
           localStorage.setItem("capital-denied", "1");
-          personalVault.lock();
+          personalVault.lock("session");
         }
         if (
           ticket !== generation ||
@@ -227,7 +247,7 @@ export function useSession() {
           return;
         if (!late && !pending && response.status === 204 &&
             response.headers.get("X-Capital-Locked") === "1") {
-          personalVault.lock();
+          personalVault.lock("session");
           show("paired");
           return;
         }
@@ -270,7 +290,12 @@ export function useSession() {
     function foreground() {
       if (document.hidden) return conceal();
       if (suspended.current) idle.resume();
-      else idle.check();
+      else {
+        idle.check();
+        // A picker completion, visibilitychange and focus can all arrive for
+        // one return. Do not abort the pending foreground verification.
+        if (!cover.hidden && request) return;
+      }
       suspended.current = false;
       resume();
     }
@@ -337,7 +362,7 @@ export function useSession() {
     navigator.serviceWorker?.addEventListener("message", message);
     window.addEventListener("capital-denied", rejected);
     function network() {
-      personalVault.lock();
+      personalVault.lock("network");
       resume();
     }
     window.addEventListener("capital-resumed", resume);
@@ -352,6 +377,8 @@ export function useSession() {
     navigator.serviceWorker?.addEventListener("controllerchange", resume);
     return () => {
       disposed = true;
+      picker.dispose();
+      prompt.current = null;
       idle.dispose();
       window.removeEventListener("idle-change", idle.check);
       lock();

@@ -1,0 +1,48 @@
+CAPITAL OS · Signature 2.2 и Capture
+Проверка двух независимых браузерных контекстов · 29.12.2026
+
+Локальный HTTPS Worker привязан к 127.0.0.1. Использовались сборка dist и
+изолированные хранилища Wrangler. Исходная сессия владельца создавалась
+только локальным тестовым обработчиком пакета scripts/local-worker.js.
+Второй контекст входил штатно через /auth/account без общих cookies
+или локальной базы. В обоих контекстах проверялся контроллер Service Worker.
+Рабочие службы, реальные учётные записи и документы не использовались.
+
+Сценарий
+1. Создать защищённый профиль и включить Signature 2.2.
+2. Передать в Capture единый синтетический текст.
+   «На счёте 12840 рублей. Получил премию 4900 рублей. Обед 850 рублей.»
+3. Подтвердить три строки одним пакетом. Дождаться синхронизации.
+4. Проверить 12 840 + 4 900 − 850 = 16 890 ₽ в шапке.
+5. Проверить ответ 401 в независимом контексте до входа и 204 при входе.
+6. Сравнить тег зашифрованного контейнера, сумму, видимый номер и состав
+   единственного пакета в истории. Проверить три суммы в журнале импорта.
+7. Повторно разобрать текст. Убедиться, что ни одна строка не выбрана,
+   запись заблокирована и в истории остался ровно один пакет.
+
+После локальной сборки и установки Playwright выполнить из корня проекта
+BOTH_ENGINES=1 WRANGLER_SEND_METRICS=false node --test scripts/capture-worker.test.mjs
+Для отдельного Chromium путь можно указать в CHROMIUM_PATH.
+
+WebKit и Chromium проверены отдельно, в каждом движке созданы два контекста.
+Проверка не охватывает физический iPhone, сеть production или первичный вход
+без тестового обработчика. Время в журнале относится ко всему сценарию.
+
+Вывод локального теста
+
+✔ Capture · encrypted profile through the loopback Worker · chromium (18108.474289ms)
+ℹ First browser · 3 rows, 1 batch, header 16.890 ₽ · shared encrypted revision 3 · 1 segment(s)
+ℹ Replay · 3 found, 0 selected, commit disabled, 1 batch remains
+ℹ Second context · /api/vault 401 before login, /auth/account 204, same envelope tag, header 16.890 ₽, same 1 batch and 3 rows
+✔ Capture · encrypted profile through the loopback Worker · webkit (24689.332569ms)
+ℹ First browser · 3 rows, 1 batch, header 16.890 ₽ · shared encrypted revision 3 · 1 segment(s)
+ℹ Replay · 3 found, 0 selected, commit disabled, 1 batch remains
+ℹ Second context · /api/vault 401 before login, /auth/account 204, same envelope tag, header 16.890 ₽, same 1 batch and 3 rows
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45474.108837
