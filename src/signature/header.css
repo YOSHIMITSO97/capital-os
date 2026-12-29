@@ -68,6 +68,8 @@
   gap: 0;
 }
 .phone.s2 .top.financial22 .chron21 .capname {
+  align-items: center;
+  align-content: center;
   width: calc(100% - 46px);
   max-width: 100%;
   display: flex;

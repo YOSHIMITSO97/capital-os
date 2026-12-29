@@ -413,7 +413,7 @@ export function Signature(props: Props) {
                 style={{
                   backgroundImage:
                     "linear-gradient(0deg,#060e22db,#060e2244),url(" +
-                    (photoURL(p.goals?.[g.id]) ||
+                    ((!hidden && photoURL(p.goals?.[g.id])) ||
                       art(
                         "light-" +
                           ["home-interior", "premium-car", "travel-city"][
@@ -424,7 +424,7 @@ export function Signature(props: Props) {
                 }}
               >
                 <button onClick={() => go("Все цели")}>
-                  <strong>{g.name}</strong>
+                  <strong>{hidden ? "Цель" : g.name}</strong>
                   <span>{hidden ? "••" : n + "%"}</span>
                   <small>
                     {fmt(saved)} из {fmt(g.target)}
@@ -440,6 +440,7 @@ export function Signature(props: Props) {
                       accept="image/*"
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
+                        e.target.value = "";
                         if (f)
                           try {
                             const data = await picture(f);
@@ -713,10 +714,12 @@ export function Signature(props: Props) {
         <label>
           Своё изображение
           <input
+            key={theme}
             type="file"
             accept="image/*"
             onChange={async (e) => {
               const f = e.target.files?.[0];
+              e.target.value = "";
               if (f)
                 try {
                   const src = await picture(f, 650);
