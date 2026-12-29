@@ -1,3 +1,4 @@
+import { reviewFixture } from "./captureReview";
 import { test, expect } from "@playwright/test";
 
 test("Capture · CSV проводит пакет один раз и отменяет его после перезапуска", async ({
@@ -39,10 +40,11 @@ test("Capture · CSV проводит пакет один раз и отменя
   await expect(capture.locator("[data-state=duplicate]")).toHaveCount(1);
   await button("Проверить документы · 1").click();
   await expect(capture).toContainText("3 найдено · 3 выбрано");
+  await reviewFixture(page);
   await expect(
     capture.locator(".impact").filter({ hasText: "Чистый капитал" }),
   ).toContainText("0 ₽ → 11 650 ₽");
-  await button("Подтвердить и сохранить").click();
+  await button("Подтвердить импорт").click();
   await expect(capture.getByText("История импорта")).toBeVisible();
   await expect(capture).toContainText("3 записей");
   await button("Обзор").click();

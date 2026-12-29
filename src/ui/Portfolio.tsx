@@ -1,3 +1,4 @@
+import {useDraft,type FormDraft} from "../storage/drafts";
 import {Delta,Hint} from "./Details";
 import {Badge,MarketDesk,type Save} from "./Instrument";
 import {instruments} from "../core/instruments";
@@ -18,7 +19,8 @@ export function Portfolio({journal,month,picker,navigate,save}:{
   journal:Journal; month:string; picker:ReactNode;
   navigate:(page:string,action?:"buy"|"sell"|"value")=>void;
 }) {
-  const [desk,show]=useState<string|null>(null);
+  const work=useDraft<FormDraft<{id:string}>>("instrument");
+  const [desk,show]=useState<string|null>(work.initial?.meta.id??null);
 
   const p=useMemo(()=>{try{return portfolio(journal,month)}catch{return null}},[journal,month]);
   if(desk!==null) return <MarketDesk journal={journal} save={save} initial={desk} close={()=>show(null)}/>;

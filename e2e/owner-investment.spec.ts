@@ -1,3 +1,4 @@
+import { reviewFixture } from "./captureReview";
 import { test, expect } from "@playwright/test";
 
 // Synthetic prices on a manual account. No quote service, no broker requests.
@@ -19,10 +20,8 @@ test("Signature · покупка, переоценка, частичная пр
     await btn("CAPITAL Capture").click();
     await page.getByLabel("Описание финансов").fill(text);
     await btn("Разобрать").click();
-    await page.locator(".impact").first().waitFor();
-    for (const check of await page.getByLabel(/Проверил сумму/).all())
-      await check.check();
-    await btn("Подтвердить и сохранить").click();
+    await reviewFixture(page);
+    await btn("Подтвердить импорт").click();
     await page.getByText("История импорта").first().waitFor();
   };
   const instrument = async () => {

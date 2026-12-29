@@ -1,0 +1,56 @@
+.draft55 {
+  position: fixed;
+  z-index: 101;
+  bottom: calc(86px + env(safe-area-inset-bottom));
+  inset-inline: 12px;
+  max-width: 464px;
+  width: auto;
+  margin: auto;
+  padding: 16px;
+  border: 1px solid #9dbbe850;
+  border-radius: 22px;
+  box-shadow: 0 10px 38px #123c782b;
+  background: #f9fcff;
+  color: #102643;
+  font:
+    500 15px/1.45 Manrope,
+    system-ui,
+    sans-serif;
+}
+.draft55 p {
+  font-size: 13px;
+  margin: 6px 0 12px;
+  color: inherit;
+}
+.draft55 div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.draft55 button {
+  border: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: inherit;
+  background: transparent;
+  border-radius: 13px;
+  font-weight: 650;
+}
+.draft55 button:first-child {
+  color: white;
+  background: #2253c9;
+}
+.draft55.mini55 {
+  padding: 0;
+  left: auto;
+  right: max(12px, calc(50% - 228px));
+  width: max-content;
+  border: 0;
+  border-radius: 14px;
+}
+#root:has(.phone.s2[data-theme="dark"]) .draft55,
+body.dark .draft55 {
+  background: #122747;
+  color: #f5f8ff;
+}

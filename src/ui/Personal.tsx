@@ -1,3 +1,4 @@
+import {DraftProvider} from "../storage/drafts";
 import { Signature,tabIds,tabLabels,navIcons } from "../signature/Signature";
 import { MobileAcceptance } from "../signature/MobileAcceptance";
 import { Feedback } from "../signature/Feedback";
@@ -633,17 +634,32 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         {/* Static illustration only. Never copy user input into the app switcher. */}
         <article className="loginRest" aria-hidden="true" inert>
           <h1>CAPITAL OS</h1>
-          <div className="restLabel">Логин<div /></div>
+          <h2>Разблокировка журнала</h2>
           <div className="restLabel">Пароль<div /></div>
           <div className="primary">Войти</div>
           <div className="link">Восстановить доступ</div>
         </article>
         <article>
           <h1>CAPITAL OS</h1>
+          <h2>Разблокировка журнала</h2>
+          <p>
+            {paired
+              ? "Для возобновления сеанса на этом устройстве нужна мастер-фраза."
+              : ({
+                  start: "После запуска приложения нужно открыть защищённый журнал.",
+                  background: "Истекло время работы в фоне.",
+                  idle: "Истекло время бездействия.",
+                  network: "Изменилось подключение к сети.",
+                  verification: "Сетевую проверку не удалось завершить.",
+                  session: "Нужно повторно открыть журнал.",
+                  local: "Журнал заблокирован на устройстве.",
+                })[personalVault.reason()]}
+            {!paired && (online
+              ? " Вы уже вошли в аккаунт. Введите мастер-фразу журнала."
+              : " Введите мастер-фразу для доступа к локальной копии.")}
+          </p>
           <form method="post" onSubmit={submit}>
-            <label>Логин
-              <input name="username" autoComplete="username" defaultValue="owner" required autoCapitalize="none" spellCheck={false} />
-            </label>
+            <input type="hidden" name="username" aria-label="Логин" autoComplete="username" value="owner" />
             <label>Пароль
               <input type="password" autoComplete="current-password" name="password"
                 required minLength={12} maxLength={512} spellCheck={false} />
@@ -1112,8 +1128,9 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           </button>
         </article>
       )}</>;
-  if(signature)return <Signature {...{journal,section,parent,hidden,hide,navigate,save,navigation,warning,status,lock,busy:!!busy,syncLabel:syncLabel+(slot!.dirty?" · ожидает "+slot!.dirty:"")}} footer={<>{exit}{about}</>}>{details}</Signature>;
-  return (
+  const protect=(children:ReactNode)=><DraftProvider {...{keys,device:db!.device,box:box!,section,parent,hidden}} resume={(s,p)=>{navigate(s);setParent(p)}}>{children}</DraftProvider>;
+  if(signature)return protect(<Signature {...{journal,section,parent,hidden,hide,navigate,save,navigation,warning,status,lock,busy:!!busy,syncLabel:syncLabel+(slot!.dirty?" · ожидает "+slot!.dirty:"")}} footer={<>{exit}{about}</>}>{details}</Signature>);
+  return protect(
     <div className="pf">
       {title}
       {section==="Главная"&&<button className="primary enable05" disabled={!!busy||!!conflict} onClick={()=>save({...journal,signature:{...journal.signature,enabled:true}},()=>navigate("Главная"))}>Включить Signature 2.2 и Capture</button>}

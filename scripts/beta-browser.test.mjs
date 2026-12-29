@@ -175,7 +175,7 @@ for (const engine of process.env.BOTH_ENGINES
         await first.getByLabel("Описание финансов").fill(content);
         await button(first, "Разобрать").click();
         await first
-          .getByText("3 найдено · 3 выбрано", { exact: true })
+          .locator('.cap55stats[data-found="3"][data-selected="3"]')
           .waitFor();
         stage = "journal commit and sync";
         const [published] = await Promise.all([
@@ -185,7 +185,7 @@ for (const engine of process.env.BOTH_ENGINES
               r.request().method() === "PUT",
             { timeout: 28000 },
           ),
-          button(first, "Подтвердить и сохранить").click(),
+          button(first, "Подтвердить импорт").click(),
         ]);
         assert.equal(published.status(), 204);
         const ref = await batchId(first);
@@ -264,10 +264,10 @@ for (const engine of process.env.BOTH_ENGINES
         await other.getByLabel("Описание финансов").fill(content);
         await button(other, "Разобрать").click();
         await other
-          .getByText("3 найдено · 0 выбрано", { exact: true })
+          .locator('.cap55stats[data-found="3"][data-selected="0"]')
           .waitFor();
         assert.equal(
-          await button(other, "Подтвердить и сохранить").isDisabled(),
+          await button(other, "Подтвердить импорт").isDisabled(),
           true,
         );
         assert.deepEqual(errors, []);

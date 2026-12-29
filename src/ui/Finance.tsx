@@ -1,3 +1,4 @@
+import {useFormDraft} from "../storage/drafts";
 import { ContractFields, ContractSummary, readContract } from "./Contract";
 import {Hint} from "./Details";
 import { Home } from "./Home";
@@ -150,11 +151,13 @@ export function Finance({
   hidden,
   save,
 }: Props) {
-  const [month, select] = useState(today().slice(0, 7));
-  const [pending, resume] = useState(section === "Счета" ? quick : undefined);
-  const [edit, change] = useState(quick ? "new" : "");
-  const [fromMarkets] = useState(quick==="buy" || quick==="sell" || quick==="value");
-  const [type, choose] = useState<Movement>(quick ?? "expense");
+  const work=useFormDraft<{edit:string;type:Movement;month:string;pending?:Props["quick"];fromMarkets:boolean}>("finance");
+  const old=work.initial?.meta;
+  const [month, select] = useState(old?.month??today().slice(0, 7));
+  const [pending, resume] = useState(old?.pending??(section === "Счета" ? quick : undefined));
+  const [edit, change] = useState(old?.edit??(quick ? "new" : ""));
+  const [fromMarkets] = useState(old?.fromMarkets??(quick==="buy" || quick==="sell" || quick==="value"));
+  const [type, choose] = useState<Movement>(old?.type??quick ?? "expense");
   const [text, search] = useState("");
   const [account, filter] = useState("");
   const [error, warn] = useState("");
@@ -371,7 +374,7 @@ export function Finance({
           .filter((x) => x.month !== month || x.category !== category)
           .concat({ month, category, amount: val("limit") });
       } else throw Error("Откройте форму заново");
-      save(next, () => (pending ? navigate("Операции", pending) : start("")));
+      save(next, () => {work.clearDraft(); if(pending)navigate("Операции",pending);else start("")});
     } catch (e) {
       warn(e instanceof Error ? e.message : "Не удалось сохранить");
     }
@@ -508,6 +511,8 @@ export function Finance({
         ))}
     </datalist>
   );
+  if(edit && edit!=="new" && old?.edit===edit && !pos && !op && !goal && section!=="Бюджет")
+    return <article role="alert">Записи больше нет в журнале. Изменения не применены.<button onClick={()=>navigate("Главная")}>К обзору</button></article>;
   if (edit)
     return (
       <article className="narrow">
@@ -523,6 +528,7 @@ export function Finance({
           </h2>
           <button
             onClick={() => {
+              work.clearDraft();
               resume(undefined);
               start("");
             }}
@@ -541,6 +547,12 @@ export function Finance({
           onSubmit={submit}
           autoComplete="off"
           key={section + edit}
+          ref={work.attach}
+          onChange={e=>{
+            const form=e.currentTarget;
+            const movement=form.elements.namedItem("movementType");
+            work.record(form,{edit,type:movement instanceof HTMLSelectElement ? movement.value as Movement : type,month,pending,fromMarkets});
+          }}
         >
           {category ? (
             <>
@@ -620,7 +632,7 @@ export function Finance({
               <label>
                 Вид операции
                 <select
-                  value={type}
+                  name="movementType" value={type}
                   onChange={(e) => choose(e.target.value as Movement)}
                 >
                   {Object.entries(types).map(([v, t]) => (

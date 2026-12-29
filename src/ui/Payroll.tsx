@@ -1,3 +1,4 @@
+import {useFormDraft} from "../storage/drafts";
 import { useState, type FormEvent } from "react";
 import { salaryPlan } from "../core/payroll";
 import type { Journal } from "../core/journal";
@@ -14,10 +15,12 @@ export type CalendarProps = {
 };
 
 export function Payroll({ j, asOf, busy, save }: CalendarProps) {
-  const [month, choose] = useState(monthAt(asOf.slice(0, 7), 1));
-  const [before, toggle] = useState(false),
-    [extra, third] = useState(false),
-    [once, single] = useState(false);
+  const work=useFormDraft<null>("salary");
+  const fields=work.initial?.fields;
+  const [month, choose] = useState(String(fields?.month||monthAt(asOf.slice(0, 7), 1)));
+  const [before, toggle] = useState(fields?.basis==="before"),
+    [extra, third] = useState(fields?.extra===true),
+    [once, single] = useState(fields?.frequency==="once");
   const [error, warn] = useState(""),
     [saved, status] = useState(false);
   const [draft, preview] = useState<{
@@ -76,7 +79,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
     }
   }
   return (
-    <details className="sigCard sigForm">
+    <details className="sigCard sigForm" open={work.initial?true:undefined}>
       <summary>Зарплата и аванс</summary>
       {!accounts.length ? (
         <p>Для графика поступлений добавьте счёт.</p>
@@ -86,7 +89,9 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           autoComplete="off"
           className="sigForm"
           onSubmit={submit}
-          onChange={() => {
+          ref={work.attach}
+          onChange={(e) => {
+            work.record(e.currentTarget,null);
             preview(undefined);
             status(false);
             warn("");
@@ -124,7 +129,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           <label>
             Периодичность
             <select
-              value={once ? "once" : "repeat"}
+              name="frequency" value={once ? "once" : "repeat"}
               onChange={(e) => single(e.target.value === "once")}
             >
               <option value="repeat">Ежемесячно</option>
@@ -134,7 +139,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           <label>
             Основа расчёта
             <select
-              value={before ? "before" : "net"}
+              name="basis" value={before ? "before" : "net"}
               onChange={(e) => toggle(e.target.value === "before")}
             >
               <option value="net">После удержаний</option>
@@ -194,7 +199,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           <label>
             <input
               type="checkbox"
-              checked={extra}
+              name="extra" checked={extra}
               onChange={(e) => third(e.target.checked)}
             />{" "}
             Третья выплата
@@ -267,6 +272,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
                 onClick={() =>
                   save?.(proposed.next, () => {
                     preview(undefined);
+                    work.clearDraft();
                     status(true);
                   })
                 }

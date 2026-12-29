@@ -1,3 +1,4 @@
+import { mixedDocument } from "./mixedDocument";
 /** Pure extraction. No I/O, no balance writes, no automatic posting.
  * Major-unit amounts. A missing value is distinct from an explicit zero.
  * today is a local calendar day supplied by the calling profile (YYYY-MM-DD).
@@ -24,6 +25,7 @@ export type Candidate = {
   date?: string;
   fields: Record<string, string>;
   estimated?: boolean;
+  schedule?: { date: string; amount: number }[];
   issues: string[];
   snippet: string;
 };
@@ -1239,7 +1241,9 @@ function extract(c: Candidate, s: string) {
     note(c, "Выберите разные счета перевода");
 }
 export function parseCapture(text: string, today: string): Candidate[] {
-  const cleaned = sanitizeCapture(text);
+  return mixedDocument(sanitizeCapture(text), today, narrative, bank);
+}
+function narrative(cleaned: string, today: string) {
   const parts = segments(cleaned),
     out: Candidate[] = [];
   for (const fragment of parts) {
@@ -1271,6 +1275,12 @@ export function parseCapture(text: string, today: string): Candidate[] {
       );
     if (uncertain) note(c, "Проверьте неясное число или ошибку распознавания");
     else extract(c, safe);
+    if (kind === "plan" && !c.fields.category) {
+      const description = snippet.match(
+        /^((?:(?:плановые|регулярные)\s+)?расходы\s+на\s+[а-яё -]{2,45})\s*:/i,
+      )?.[1];
+      if (description) c.fields.category = c.title = description.trim();
+    }
     out.push(c);
   }
   return out;

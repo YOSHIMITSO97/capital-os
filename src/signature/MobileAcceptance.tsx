@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
+import { observeTrace, snapshotTrace, startTrace, stopTrace } from "../ui/lifecycleTrace";
 import { openDB } from "idb";
 import { type Keys, type Box } from "../storage/cipher";
 import { imageData } from "./Feedback";
@@ -9,7 +10,7 @@ const cases = [
   [
     "Открытие приложения",
     "Откройте адрес Personal Beta в Safari. Проверьте сборку в меню.",
-    "Адрес содержит capital-os-personal-beta, версия 0.5.4. Нет примеров в личном профиле.",
+    "Адрес содержит capital-os-personal-beta, версия 0.5.5. Нет примеров в личном профиле.",
   ],
   [
     "Авторизация",
@@ -166,6 +167,30 @@ function exportChecks(log: Check[]) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+function PickerCheck() {
+  const events = useSyncExternalStore(observeTrace, snapshotTrace);
+  return (
+    <details open={events !== null || undefined} style={{ marginBlock: 12 }}>
+      <summary style={{ minHeight: 44 }}>Диагностика выбора фото и возврата</summary>
+      <p>
+        Включите проверку, откройте выбор фото в цели, выберите снимок или
+        отмените выбор и вернитесь сюда. Видны только последние 20 событий и
+        время от начала проверки. Содержимое и имена файлов не записываются.
+        Проверка не входит в экспорт и очищается через 5 минут, при блокировке
+        или перезапуске.
+      </p>
+      <button type="button" className="link" onClick={events ? stopTrace : startTrace}>
+        {events ? "Выключить и очистить" : "Включить на 5 минут"}
+      </button>
+      {events && (
+        <ol aria-label="События возврата">
+          {events.map(({ label, ms }, i) => <li key={i}>{ms} мс · {label}</li>)}
+        </ol>
+      )}
+    </details>
+  );
+}
+
 export function MobileAcceptance({ keys, device, hidden }: Props) {
   const [log, update] = useState<Check[]>([]),
     [busy, wait] = useState(true),
@@ -217,6 +242,7 @@ export function MobileAcceptance({ keys, device, hidden }: Props) {
       >
         <Download size={18} /> Экспорт статусов
       </button>
+      <PickerCheck />
       {hidden ? (
         <p>Для журнала включите показ сумм.</p>
       ) : (

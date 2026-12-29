@@ -418,7 +418,7 @@ export class Keys {
     journal: unknown,
     revision: number,
     device: string,
-    layout: "auto" | "v1" = "auto",
+    layout: "auto" | "v1" | "local-edit" = "auto",
   ) {
     const refs: string[] = [],
       chunks: Wrap[] = [];
@@ -545,7 +545,7 @@ export class Keys {
         refs.length ? chunks : undefined,
       );
       this.key();
-      this.cache = next;
+      if (layout !== "local-edit") this.cache = next;
       return box;
     } finally {
       data.fill(0);

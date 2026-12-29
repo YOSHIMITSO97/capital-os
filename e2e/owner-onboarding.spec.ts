@@ -1,3 +1,4 @@
+import { reviewFixture } from "./captureReview";
 import { test, expect } from "@playwright/test";
 test("Capture · первый счёт, ежедневные операции и описание профиля без двойного учёта", async ({
   page,
@@ -27,6 +28,7 @@ test("Capture · первый счёт, ежедневные операции и
     await expect(page.locator(".capture05")).toContainText(
       rows + " найдено · " + rows + " выбрано",
     );
+    const checked = await reviewFixture(page);
     await expect(
       page.locator(".impact").filter({ hasText: "Чистый капитал" }),
     ).toContainText(expected.replaceAll(".", " "));
@@ -38,14 +40,12 @@ test("Capture · первый счёт, ежедневные операции и
         "Сумма аванса неизвестна",
       );
     }
-    const list = await page.getByLabel(/Проверил сумму/).all();
-    for (const a of list) await a.check();
-    await click("Подтвердить и сохранить");
+    await click("Подтвердить импорт");
     await page.getByText("История импорта").first().waitFor();
     console.log(
       rows,
       "rows;",
-      list.length + 4,
+      checked * 3 + 5,
       "automated steps in",
       Math.round(performance.now() - start),
       "ms",

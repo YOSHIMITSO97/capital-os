@@ -1,3 +1,4 @@
+import { reviewFixture } from "./captureReview";
 import { test, expect } from "@playwright/test";
 test("Signature · единая шапка, пакет, настройка, локальная операция и возврат", async ({
   page,
@@ -23,15 +24,17 @@ test("Signature · единая шапка, пакет, настройка, ло
     await btn("CAPITAL Capture").click();
     await page.getByLabel("Описание финансов").fill(text);
     await btn("Разобрать").click();
-    await page.locator(".impact").first().waitFor();
-    if (earlier)
+
+    if (earlier) {
+      await page.locator(".cap55row").first().click();
       await page
         .locator(".capture05 input[type=date]")
         .first()
         .fill("2025-11-25");
-    for (const a of await page.getByLabel(/Проверил сумму/).all())
-      await a.check();
-    await btn("Подтвердить и сохранить").click();
+      await btn("Готово").click();
+    }
+    await reviewFixture(page);
+    await btn("Подтвердить импорт").click();
     await page.getByText("История импорта").first().waitFor();
     await tab("Обзор");
   }

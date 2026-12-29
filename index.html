@@ -38,6 +38,30 @@
       #privacy:not([hidden]) ~ #root {
         visibility: hidden;
       }
+      /* A modal in the top layer could otherwise sit above the privacy mask. */
+      #privacy:not([hidden]) ~ #root dialog,
+      #privacy:not([hidden]) ~ #root dialog *,
+      #privacy:not([hidden]) ~ #root dialog::backdrop {
+        visibility: hidden !important;
+      }
+      /* The system chooser is shown over a neutral, fully opaque surface.
+         Preserve a delayed retry for browsers with no cancel or focus signal. */
+      #privacy[data-system] {
+        background: linear-gradient(160deg, #162e55, #090f23);
+        place-content: end center;
+        padding-bottom: calc(24px + env(safe-area-inset-bottom));
+      }
+      #privacy[data-system] :is(b,p) {
+        display: none;
+      }
+      #privacy[data-system] button {
+        animation: show-retry 0s 8s backwards;
+        border: 0;
+        border-radius: 16px;
+        padding: 14px 20px;
+        background: #223b67;
+        color: white;
+      }
       .cover[role="status"] p,
       .cover[role="status"] a {
         animation: show-retry 0s 2s backwards;

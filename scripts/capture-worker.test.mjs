@@ -67,13 +67,11 @@ for (const engine of process.env.BOTH_ENGINES
         engine,
       );
       assert.equal(new URL(baseURL).hostname, "127.0.0.1");
-      const fresh = await context
-        .browser()
-        .newContext({
-          baseURL,
-          ignoreHTTPSErrors: true,
-          viewport: { width: 393, height: 852 },
-        });
+      const fresh = await context.browser().newContext({
+        baseURL,
+        ignoreHTTPSErrors: true,
+        viewport: { width: 393, height: 852 },
+      });
       const btn = (p, name) => p.getByRole("button", { name, exact: true });
       const monitor = async (ctx) => {
         const page = await ctx.newPage();
@@ -155,9 +153,11 @@ for (const engine of process.env.BOTH_ENGINES
         await btn(a, "CAPITAL Capture").click();
         await a.getByLabel("Описание финансов").fill(content);
         await btn(a, "Разобрать").click();
-        await a.getByText("3 найдено · 3 выбрано", { exact: true }).waitFor();
+        await a
+          .locator('.cap55stats[data-found="3"][data-selected="3"]')
+          .waitFor();
         step = "commit";
-        await btn(a, "Подтвердить и сохранить").click();
+        await btn(a, "Подтвердить импорт").click();
         const ref = await history(a);
         step = "encrypted sync";
         await synced(a);
@@ -205,11 +205,10 @@ for (const engine of process.env.BOTH_ENGINES
         await btn(b, "К вводу").click();
         await b.getByLabel("Описание финансов").fill(content);
         await btn(b, "Разобрать").click();
-        await b.getByText("3 найдено · 0 выбрано", { exact: true }).waitFor();
-        assert.equal(
-          await btn(b, "Подтвердить и сохранить").isDisabled(),
-          true,
-        );
+        await b
+          .locator('.cap55stats[data-found="3"][data-selected="0"]')
+          .waitFor();
+        assert.equal(await btn(b, "Подтвердить импорт").isDisabled(), true);
         await btn(b, "История").click();
         assert.equal(await history(b), ref);
         t.diagnostic(

@@ -113,6 +113,7 @@ try {
       await expect(capture).toContainText("Найдено 4");
       await click("Разобрать");
       await expect(capture).toContainText("4 найдено · 4 выбрано");
+      await click("Дополнить");
       await click("Фото");
       const photo = await page.evaluate(async () => {
         const c = document.createElement("canvas");
@@ -157,18 +158,26 @@ try {
       await field.fill(lines[4]);
       await click("Использовать текст");
       await click("Проверить документы · 3");
-      await expect(capture.getByText("16 найдено · 16 выбрано")).toBeVisible();
+      await expect(capture.locator('[data-stat="0"] strong')).toHaveText("16");
+      const checks = Number(
+        await capture.locator('[data-stat="2"] strong').innerText(),
+      );
+      for (let i = 0; i < checks; i++) {
+        await capture.locator(".cap55row[data-review=true]").first().click();
+        await page.getByLabel(/Проверил сумму/).check();
+        await click("Готово");
+      }
+      await expect(capture.locator('[data-stat="1"] strong')).toHaveText("16");
+      await capture.getByText("Влияние на журнал", { exact: true }).click();
       await expect(
         page.locator(".impact").filter({ hasText: "Чистый капитал" }),
       ).toContainText("660 000 ₽");
-      const checks = await page.getByLabel(/Проверил сумму/).all();
-      for (const q of checks) await q.check();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
         ),
       ).toBeLessThanOrEqual(1);
-      await click("Подтвердить и сохранить");
+      await click("Подтвердить импорт");
       await page.getByText("История импорта").first().waitFor();
       await expect(capture).toContainText("16 записей");
       await click("Далее");
@@ -183,7 +192,7 @@ try {
       console.log(
         name,
         "PASS",
-        checks.length,
+        checks,
         "confirmations",
         (Date.now() - started) / 1000,
         "s",

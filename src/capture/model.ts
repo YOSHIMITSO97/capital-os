@@ -169,6 +169,12 @@ function evidence(
     fields["fields." + k] = k.startsWith("conflict_")
       ? "CONFLICT"
       : "EXTRACTED";
+  if (r.fields.currencySource) fields.currency = "CALCULATED";
+  if (r.fields.inferredDate) fields["fields.dueDate"] = "CALCULATED";
+  if (r.fields.dueDay && r.issues.some((x) => x.includes("число платежа")))
+    fields["fields.dueDay"] = "REVIEW_REQUIRED";
+  if (r.schedule)
+    fields.schedule = r.fields.inferredYear ? "REVIEW_REQUIRED" : "EXTRACTED";
   if (conflict) fields.match = "CONFLICT";
   if (r.issues.length) fields.review = "REVIEW_REQUIRED";
   return {
@@ -285,6 +291,19 @@ const matchKey = (c: Candidate, date?: string) =>
   JSON.stringify([
     c.kind,
     keyName(c.title),
+    // Same provider and due day are not identifiers. Distinct table rows
+    // with different terms remain separate positions. Identical terms
+    // require explicit review rather than merging or double counting.
+    ...(c.fields.table === "debt"
+      ? [
+          c.amount,
+          c.currency,
+          c.fields.rate,
+          c.fields.payment,
+          c.fields.dueDay,
+          c.fields.limit,
+        ]
+      : []),
     ...(pos(c.kind) || c.kind === "goal" ? [] : [date, c.amount]),
   ]);
 const opKey = (
@@ -342,18 +361,62 @@ export async function makeRows(
   const accounts = report.list.filter(
     (p) => p.kind === "account" && !p.archived,
   );
+  const personalNames = new Set(
+    report.list
+      .filter(
+        (p) => p.kind === "debt" && p.type === "Прочий долг" && !p.archived,
+      )
+      .map((p) => keyName(p.name).slice(0, 3)),
+  );
+  for (const c of [...prior.filter((r) => !r.skip), ...incoming])
+    if (
+      c.kind === "loan" &&
+      c.fields.debtType === "Прочий долг" &&
+      c.fields.status !== "Погашено"
+    )
+      personalNames.add(keyName(c.title).slice(0, 3));
   for (const d of data) {
     const doc = await digest(d.text || d.candidates.map(record));
+    const snapshots = new Map<string, number>();
+    const mixed = d.candidates.some(
+      (c) => c.fields.table === "debt" || c.schedule,
+    );
     for (const [idx, c] of d.candidates.entries()) {
       const f = c.fields;
       const date = effective(c);
       // Undated daily text may be repeated on a different day. Document replays remain idempotent.
-      const byDay = d.source.startsWith("Текст или диктовка") && !c.date;
-      const ref = await digest([doc, idx, record(byDay ? { ...c, date } : c)]);
+      const byDay =
+        !mixed && d.source.startsWith("Текст или диктовка") && !c.date;
+      let ref: string;
+      if (f.table === "debt" || f.status === "Погашено" || c.schedule) {
+        const fields = { ...f };
+        if (fields.inferredDate) delete fields.dueDate;
+        // An undated schedule replayed next year is still the same source.
+        // Do not turn a revised calendar inference into a new set of payments.
+        const fingerprint =
+          c.schedule && f.inferredYear && c.snippet
+            ? await digest([
+                "undated-schedule-1",
+                c.snippet.trim().replace(/\s+/g, " "),
+              ])
+            : await digest([
+                "snapshot-1",
+                record({ ...c, fields }),
+                c.schedule,
+              ]);
+        const ordinal = snapshots.get(fingerprint) || 0;
+        snapshots.set(fingerprint, ordinal + 1);
+        ref = await digest([fingerprint, ordinal]);
+      } else {
+        ref = await digest([doc, idx, record(byDay ? { ...c, date } : c)]);
+      }
       const duplicate = seen.has(ref);
       seen.add(ref);
       const candidates = report.list.filter((p) => match(c, p));
-      const target = candidates.length === 1 ? candidates[0] : undefined;
+      const target =
+        candidates.length === 1 && f.status !== "Погашено"
+          ? candidates[0]
+          : undefined;
       const pick = (which: string, key?: string) => {
         const choices = report.list.filter(
           (p) => p.kind === which && !p.archived,
@@ -397,17 +460,25 @@ export async function makeRows(
       const similar =
         operations.has(opKey(op, f.category)) ||
         operations.has(opKey(op, undefined, c.title));
-      const conflict = pending(c)
-        ? "Операция не проведена. Исключите строку до получения подтверждения."
-        : candidates.length > 1
-          ? "Несколько совпадений. Выберите запись."
-          : target
-            ? "Сверьте остаток и способ обновления"
-            : same || similar
-              ? "Возможно повторение или другой срез. Проверьте источник."
-              : (f.ticker || f.isin) && !known
-                ? "Нет однозначного инструмента в каталоге. Уточните идентификатор или подтвердите ручной учёт без привязки."
-                : "";
+      const alias =
+        f.status === "Погашено" &&
+        f.debtType === "Прочий долг" &&
+        keyName(c.title).length >= 3 &&
+        personalNames.has(keyName(c.title).slice(0, 3));
+      const conflict =
+        f.status === "Погашено" && (alias || candidates.length)
+          ? "Проверьте связь с действующим долгом. В истории будет только отметка без изменения остатка."
+          : pending(c)
+            ? "Операция не проведена. Исключите строку до получения подтверждения."
+            : candidates.length > 1
+              ? "Несколько совпадений. Выберите запись."
+              : target
+                ? "Сверьте остаток и способ обновления"
+                : same || similar
+                  ? "Возможно повторение или другой срез. Проверьте источник."
+                  : (f.ticker || f.isin) && !known
+                    ? "Нет однозначного инструмента в каталоге. Уточните идентификатор или подтвердите ручной учёт без привязки."
+                    : "";
       const externalId = f.externalId?.trim();
       const externalKey =
         externalOperation(c.kind) &&
@@ -485,6 +556,84 @@ export function needs(r: Row) {
     r.kind === "buy"
   );
 }
+const rank = (r: Row) => (!pos(r.kind) ? 1 : r.target ? 2 : 0);
+const executionOrder = (a: Row, b: Row) =>
+  rank(a) - rank(b) || (a.date || "").localeCompare(b.date || "");
+
+function reviewReason(r: Row): string {
+  if (r.duplicate) return "Источник уже учтён";
+  if (r.kind === "other" || !r.title.trim()) return "Выберите тип и название";
+  if (r.fields.status !== "Погашено") {
+    if (r.amount == null) return "Укажите сумму";
+    if (r.currency && r.currency !== "RUB")
+      return "Сверьте сумму и валюту. Учёт ведётся в рублях";
+    if (!pos(r.kind) && r.kind !== "goal" && !r.from) return "Выберите счёт";
+    if (dest(r.kind) && !r.to) return "Укажите получателя";
+  }
+  if (!needs(r) || r.accept) return "";
+  return (
+    r.conflict ||
+    r.issues[0] ||
+    (r.estimated ? "Подтвердите приблизительную оценку" : "Проверьте параметры")
+  );
+}
+
+// Preview and confirmation use exactly the same financial validation. On a
+// failed batch bisect in execution order, keeping the already valid prefix.
+// Never change the journal or post partly validated records in this pass.
+export function partitionRows(j: Journal, rows: Row[]) {
+  const reasons: Record<string, string> = {};
+  const selected = rows.filter((r) => !r.skip);
+  const candidates = selected
+    .filter((r) => {
+      const reason = reviewReason(r);
+      if (reason) reasons[r.id] = reason;
+      return !reason;
+    })
+    .sort(executionOrder);
+  const valid: Row[] = [];
+  function check(group: Row[]) {
+    if (!group.length) return;
+    try {
+      stage(j, [...valid, ...group]);
+      valid.push(...group);
+    } catch (e) {
+      if (group.length === 1) {
+        reasons[group[0].id] =
+          e instanceof Error ? e.message : "Проверьте запись";
+        return;
+      }
+      const mid = Math.floor(group.length / 2);
+      check(group.slice(0, mid));
+      check(group.slice(mid));
+    }
+  }
+  check(candidates);
+  return {
+    ready: selected.filter((r) => !reasons[r.id]),
+    review: selected.filter((r) => reasons[r.id]),
+    reasons,
+  };
+}
+
+export async function commitReady(j: Journal, rows: Row[]) {
+  const { ready, review } = partitionRows(j, rows);
+  if (!ready.length) throw Error("Нет готовых записей");
+  const next = await commitRows(j, ready);
+  const links = new Map(
+    ready.filter((r) => pos(r.kind)).map((r) => [r.id, r.target || r.id]),
+  );
+  if (review.length)
+    next.capture!.draft = review.map((r) =>
+      clean({
+        ...r,
+        from: links.get(r.from) || r.from,
+        to: links.get(r.to) || r.to,
+        target: links.get(r.target) || r.target,
+      }),
+    );
+  return next;
+}
 export function stage(j: Journal, rows: Row[]) {
   const next: Journal = {
     ...j,
@@ -509,12 +658,7 @@ export function stage(j: Journal, rows: Row[]) {
   const changed = new Set<string>();
   // Open positions before operations. Reconcile an existing closing snapshot
   // only AFTER the batch's same-day transactions, so they are not counted twice.
-  const rank = (r: Row) => (!pos(r.kind) ? 1 : r.target ? 2 : 0);
-  for (const r of chosen
-    .slice()
-    .sort(
-      (a, b) => rank(a) - rank(b) || (a.date || "").localeCompare(b.date || ""),
-    )) {
+  for (const r of chosen.slice().sort(executionOrder)) {
     if (refs.has(r.ref))
       throw Error("Повтор источника. Исключите повторную строку.");
     refs.add(r.ref);
@@ -534,6 +678,15 @@ export function stage(j: Journal, rows: Row[]) {
       throw Error("Выберите актуальные значения в спорных полях");
     if (r.kind === "other" || !r.title.trim())
       throw Error("Выберите тип и название");
+    // A closure notice is evidence only. Without a verified payment the
+    // ledger must not silently discharge any existing balance or post cash.
+    if (r.fields.status === "Погашено") {
+      if ((r.kind !== "loan" && r.kind !== "card") || r.target)
+        throw Error(
+          "Погашение сохраняется только как отдельная отметка в истории",
+        );
+      continue;
+    }
     if (r.currency && r.currency !== "RUB")
       throw Error(
         "Модель ведёт учёт в рублях. Сохраните валютную строку как черновик.",
@@ -570,7 +723,30 @@ export function stage(j: Journal, rows: Row[]) {
       });
       opIds.push(id);
     };
-    if (r.kind === "goal") {
+    if (r.schedule) {
+      if (r.kind !== "plan" || !r.schedule.length || r.schedule.length > 120)
+        throw Error("Проверьте график рассрочки");
+      let total = 0,
+        last = "";
+      for (const item of r.schedule) {
+        const cents = amount(item.amount);
+        if (!cents || item.date <= last)
+          throw Error("Проверьте суммы и даты рассрочки");
+        total += cents;
+        last = item.date;
+        add("expense", cents, {
+          date: item.date,
+          plan: true,
+          category: "Рассрочка",
+        });
+      }
+      if (
+        !Number.isSafeInteger(total) ||
+        total !== value ||
+        r.schedule[0].date !== date
+      )
+        throw Error("Итог или первая дата не совпадает с графиком");
+    } else if (r.kind === "goal") {
       if (!f.goalDate) throw Error("Укажите дату достижения цели");
       if (next.goals.some((g) => keyName(g.name) === keyName(r.title)))
         throw Error(
@@ -599,10 +775,19 @@ export function stage(j: Journal, rows: Row[]) {
         );
       const contract: NonNullable<Position["contract"]> = { ...p?.contract };
       if (kind === "debt") {
+        if (f.dueDay && !/^(?:0?[1-9]|[12][0-9]|3[01])$/.test(f.dueDay))
+          throw Error("Число платежа должно быть от 1 до 31");
         if (f.initialPrincipal) contract.original = amount(f.initialPrincipal);
         if (f.issued) contract.issued = f.issued;
         if (f.graceStart) contract.graceStart = f.graceStart;
         if (f.cashRate) contract.cashRate = amount(f.cashRate);
+        if (r.kind === "card" && f.cashLimit) {
+          amount(f.cashLimit);
+          const caption = "Снятие до " + f.cashLimit + " ₽ в месяц";
+          if (contract.cashTerms && contract.cashTerms !== caption)
+            throw Error("Проверьте прежние условия снятия наличных по карте");
+          contract.cashTerms = caption;
+        }
         if (f.purchaseRate) contract.purchaseRate = amount(f.purchaseRate);
         if (f.fullCost) contract.fullCost = amount(f.fullCost);
         if (f.usedLimit) contract.usedLimit = amount(f.usedLimit);

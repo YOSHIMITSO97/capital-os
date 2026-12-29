@@ -1,6 +1,7 @@
 import { inflateSync } from "fflate";
 import type { Candidate } from "./parseCapture";
-import { sanitizeCapture } from "./parseCapture";
+import { parseCapture, sanitizeCapture } from "./parseCapture";
+import { debtColumns } from "./mixedDocument";
 import { CaptureFileError, MAX_CHARS } from "./localDocuments";
 
 const tooBig = () =>
@@ -229,6 +230,8 @@ export const columnNames = {
   cashRate: "Ставка за снятие, %",
   purchaseRate: "Ставка по покупкам, %",
   payment: "Платёж в месяц",
+  dueDay: "Число платежа",
+  debtStatus: "Статус обязательства",
   rate: "Ставка, %",
   graceEnd: "Льготный период до",
   dueDate: "Дата следующего платежа",
@@ -345,14 +348,16 @@ export function gridOf(
 ): Grid | undefined {
   const header = rows
     .slice(0, 20)
-    .findIndex((r) => r.filter((c) => infer(c) !== "skip").length >= 2);
+    .findIndex(
+      (r) => debtColumns(r) || r.filter((c) => infer(c) !== "skip").length >= 2,
+    );
   const idx = Math.max(0, header);
   if (header < 0 && rows[idx]?.some((c) => /^[+-]?\d/.test(c))) return;
   if (!rows[idx] || rows[idx].length < 2 || rows.length <= idx + 1) return;
   return {
     headers: rows[idx].map(short),
     rows: rows.slice(idx + 1),
-    map: rows[idx].map(infer),
+    map: debtColumns(rows[idx]) || rows[idx].map(infer),
     excel,
     is1904,
   };
@@ -475,6 +480,8 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       "Проверьте назначение столбцов. Каждое поле можно выбрать только один раз.",
     );
   const results: Candidate[] = [];
+  const debtMap = debtColumns(headers);
+  const debtSheet = debtMap && map.every((key, i) => debtMap[i] === key);
   for (const [idx, row] of rows.entries()) {
     if (row.length > headers.length && row.slice(headers.length).some(Boolean))
       throw new CaptureFileError(
@@ -492,6 +499,46 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
     if (!Object.keys(values).length) continue;
     if (map.every((item, i) => item === "skip" || infer(row[i] || "") === item))
       continue;
+    if (debtSheet) {
+      if (headers.every((v, i) => normal(v) === normal(row[i] || ""))) continue;
+      const cells = headers.map((_, i) => row[i]?.trim() || "-");
+      if (excel) {
+        const due = map.indexOf("dueDay");
+        if (due >= 0 && /^\d{4,5}$/.test(cells[due]))
+          cells[due] = dateValue(cells[due], true, is1904) || cells[due];
+      }
+      const parsed = parseCapture(
+        headers.join("|") + "\n" + cells.join("|"),
+        today,
+      );
+      if (
+        parsed.length !== 1 ||
+        !["loan", "card"].includes(parsed[0].kind) ||
+        (!parsed[0].fields.table && parsed[0].fields.status !== "Погашено")
+      )
+        throw new CaptureFileError(
+          "Проверьте поля обязательства в строке " + (idx + 2),
+        );
+      const candidate = parsed[0];
+      // The spreadsheet reader gets raw cell values without display formats.
+      // A decimal fraction could represent either a unit rate or an Excel percent.
+      if (
+        excel &&
+        values.rate &&
+        !values.rate.includes("%") &&
+        Number(candidate.fields.rate) > 0 &&
+        Number(candidate.fields.rate) <= 1
+      )
+        candidate.issues.push(
+          "Сверьте ставку с отображением процентов в Excel",
+        );
+      results.push(candidate);
+      continue;
+    }
+    if (values.dueDay || values.debtStatus)
+      throw new CaptureFileError(
+        "Для числа платежа и статуса нужна таблица обязательств с указанием названия и остатка",
+      );
     const c: Candidate = {
       title: short(
         values.title ||

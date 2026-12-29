@@ -19,6 +19,7 @@ import {
   type Col,
   type Grid,
 } from "./statements";
+import { useDraft } from "../storage/drafts";
 import "./captureDocs.css";
 
 type Data = { source: string; text: string; candidates: Candidate[] };
@@ -30,7 +31,7 @@ type Props = {
 };
 type Doc = {
   id: number;
-  file: File;
+  file?: File;
   label: string;
   state: "wait" | "reading" | "ok" | "error" | "duplicate";
   info: string;
@@ -190,16 +191,60 @@ function ImagePreview({ file }: { file: File }) {
   return <div ref={node}>{error ? "Предпросмотр недоступен." : null}</div>;
 }
 
+// Only material already extracted for review enters a local, sealed draft.
+// An interrupted read has to be retried with the original on this device.
+function draftDocument({
+  id,
+  state,
+  label,
+  hash,
+  grid,
+  text,
+  template,
+  ocr,
+  pasted,
+}: Doc): Doc {
+  const complete = state === "ok" || state === "duplicate";
+  const sanitized = grid && {
+    ...grid,
+    headers: grid.headers.map((v, i) =>
+      grid.map[i] === "skip" ? "[скрыто]" : sanitizeCapture(v),
+    ),
+    rows: grid.rows.map((row) =>
+      grid.headers.map((_, i) =>
+        grid.map[i] === "skip" ? "" : sanitizeCapture(row[i] || ""),
+      ),
+    ),
+  };
+  return {
+    id,
+    label,
+    hash: complete ? hash : undefined,
+    state: complete ? state : "error",
+    info:
+      state === "duplicate"
+        ? "Повтор. Пропущен."
+        : complete
+          ? "Из черновика · сверьте распознанные данные"
+          : "Выберите оригинал заново и исключите эту строку.",
+    grid: sanitized,
+    template,
+    ocr,
+    pasted,
+    text: text && sanitizeCapture(text),
+  };
+}
 // Source files and previews are ephemeral. Only selected, redacted records enter review.
 // No reading or writing to localStorage, no sending financial data to an external parser.
 export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
   const input = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
-  const files = useRef<Doc[]>([]),
-    seq = useRef(0),
+  const { initial, updateDraft, clearDraft } = useDraft<Doc[]>("files");
+  const files = useRef<Doc[]>(initial || []),
+    seq = useRef(Math.max(0, ...(initial || []).map((d) => d.id))),
     sessionMap = useRef<Record<string, string>>({});
-  const [list, setList] = useState<Doc[]>([]),
+  const [list, setList] = useState<Doc[]>(initial || []),
     [status, setStatus] = useState(""),
     [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false),
@@ -213,6 +258,9 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
   const replace = (docs: Doc[]) => {
     files.current = docs;
     setList(docs);
+    if (!docs.length) clearDraft();
+    else if (!docs.some((d) => d.state === "reading"))
+      updateDraft(docs.map(draftDocument));
   };
   const patch = (id: number, part: Partial<Doc>) =>
     replace(files.current.map((d) => (d.id === id ? { ...d, ...part } : d)));
@@ -233,7 +281,7 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
       // One source, bitmap, PDF page and OCR worker at a time.
       for (const id of ids) {
         const src = files.current.find((d) => d.id === id);
-        if (!src || signal.aborted) break;
+        if (!src?.file || signal.aborted) break;
         const update = (info: string) => {
           if (!signal.aborted) patch(id, { info });
         };
@@ -435,7 +483,7 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
                 <article key={d.id} data-state={d.state}>
                   <strong>{d.label}</strong>
                   <p>{d.info}</p>
-                  {!disabled && d.label.startsWith("Фото") && (
+                  {!disabled && d.file && d.label.startsWith("Фото") && (
                     <>
                       <button
                         type="button"
@@ -542,7 +590,7 @@ export function CaptureFiles({ today, onData, templates, onTemplate }: Props) {
                   <div className="cdActions">
                     <button
                       type="button"
-                      disabled={disabled}
+                      disabled={disabled || !d.file}
                       onClick={() => void run([d.id])}
                     >
                       Повторить

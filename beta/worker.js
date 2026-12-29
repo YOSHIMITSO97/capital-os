@@ -64,9 +64,9 @@ function activation(status = 401) {
  <title>CAPITAL OS · Personal Beta</title><style>
  :root{font:16px -apple-system,system-ui,sans-serif;color:#10294c;background:linear-gradient(145deg,#c7e5ff,#f3f8ff);min-height:100%}body{margin:0;padding:16px}main{max-width:400px;margin:12vh auto 0;background:#ffffffed;border-radius:26px;padding:24px;box-shadow:0 16px 42px #16468b1a}
  h1{font-size:26px;letter-spacing:-.7px}small{color:#1854b9;font-weight:700;letter-spacing:.08em}p{line-height:1.45;color:#415576;font-size:15px}label{font-weight:550}input,button{box-sizing:border-box;font:inherit;width:100%;border-radius:14px;padding:14px;margin:10px 0;border:1px solid #a9bed9}button{background:#1458c8;color:white;border:0;font-weight:650}strong{color:#9e371d}</style>
- <main><small>CAPITAL OS · 0.5.4</small><h1>Первый вход владельца</h1>
+ <main><small>CAPITAL OS · 0.5.5</small><h1>Первый вход владельца</h1>
  <p>Personal Beta · Отдельное хранилище. До завершения проверки используйте только учебные данные.</p>
- ${status === 403 ? "<p><strong>Код недействителен или уже использован.</strong></p>" : ""}
+ ${status === 403 ? "<p><strong>Код недействителен или уже использован.</strong></p><p>Если профиль уже создан, вернитесь к приложению на этом устройстве. <a href='/'>Открыть журнал</a></p>" : ""}
  <form action="/beta/activate" method="post" autocomplete="off"><label>Одноразовый код приглашения<input name="code" type="password" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false"></label><button>Открыть Personal Beta</button></form>
  <p>Сразу после входа выберите «Создать». Сохраните ключ восстановления отдельно и дождитесь синхронизации, прежде чем закрывать Safari.</p></main></html>`,
     { "Content-Type": "text/html; charset=utf-8" },

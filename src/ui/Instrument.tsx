@@ -1,3 +1,4 @@
+import {useFormDraft} from "../storage/drafts";
 import {useState} from "react";
 import {ArrowLeft,Search,ChevronRight,ChartNoAxesCombined,Coins,Gamepad2,Landmark} from "lucide-react";
 import {catalog,categories,formatUnits,instruments,markedValue,proportional,units,type Instrument} from "../core/instruments";
@@ -37,15 +38,17 @@ function Card({item,journal,save,close}:{item:Instrument;journal:Journal;save:Sa
   const day=today(),state=project(journal,day.slice(0,7),day);
   const pos=state.list.find(p=>p.instrument===item.id);
   const accounts=state.list.filter(a=>a.kind==="account"&&!a.archived);
-  const [mode,set]=useState(pos?"value":"opening");
-  const [qty,change]=useState("1");
-  const [price,quote]=useState("");
+  const work=useFormDraft<{id:string;mode:string}>("instrument");
+  const old=work.initial?.meta.id===item.id?work.initial:undefined;
+  const [mode,set]=useState(old?.meta.mode??(pos?"value":"opening"));
+  const [qty,change]=useState(String(old?.fields.qty??"1"));
+  const [price,quote]=useState(String(old?.fields.price??""));
   const [error,warn]=useState("");
   const trade=mode==="buy"||mode==="sell";
   const payout=mode==="income";
   const cash=trade||payout;
   const payoutName=item.group==="bond"?"Купон":item.group==="stock"?"Дивиденды":"Поступление";
-  const [date,asOf]=useState(day);
+  const [date,asOf]=useState(String(old?.fields.date??day));
   const recent=pos?journal.ops.filter(o=>!o.void&&!o.plan&&o.date<=day&&
     ((o.kind==="value"&&o.from===pos.key)||(["buy","sell"].includes(o.kind)&&o.to===pos.key)))
     .sort((a,b)=>b.date.localeCompare(a.date)):[];
@@ -74,7 +77,7 @@ function Card({item,journal,save,close}:{item:Instrument;journal:Journal;save:Sa
     {pos?.archived?<p>Актив в архиве. Сначала верните его через «Мои активы».</p>:<article>
       <div className="chips">{actions.map(([key,title])=><button key={key} aria-pressed={mode===key} onClick={()=>{set(key);warn("");quote("");asOf(day)}}>{title}</button>)}</div>
       {cash&&!accounts.length?<p>Для записи сделки добавьте счёт в разделе «Финансы».</p>:
-      <form onSubmit={e=>{
+      <form ref={old?work.attach:undefined} onChange={e=>work.record(e.currentTarget,{id:item.id,mode})} onSubmit={e=>{
         e.preventDefault();
         try{
           const {amount,n,book}=calc();
@@ -94,13 +97,13 @@ function Card({item,journal,save,close}:{item:Instrument;journal:Journal;save:Sa
             from:trade?account:key,to:trade?key:"",
             ...(trade?{quantity:formatUnits(n)}:{}),...(mode==="sell"?{bookValue:book}:{})});
           if(fee)next.ops.push({...defaults,id:crypto.randomUUID(),date,amount:fee,category:"Комиссии",note:item.symbol,kind:"expense",from:account,to:""});
-          project(next);save(next,close);
+          project(next);save(next,()=>{work.clearDraft();close()});
         }catch(e){warn(e instanceof Error?e.message:"Проверьте данные")}
       }}>
         <label>{mode==="opening"?"Дата начальной оценки":mode==="value"?"Дата оценки":"Дата операции"}<input name="date" type="date" required min={earliest} max={day} value={date} onChange={e=>asOf(e.target.value)}/></label>
         {cash&&<label>Счёт<select name="account">{accounts.map(a=><option key={a.key} value={a.key}>{a.name} · {rubles(a.balance)}</option>)}</select></label>}
-        {!payout&&mode!=="value"&&<label>Количество<input required inputMode="decimal" value={qty} onChange={e=>{change(e.target.value);warn("")}}/></label>}
-        <label>{payout?"Зачислено после удержаний, ₽":"Цена за единицу, ₽"}<input required inputMode="decimal" placeholder="0,00" value={price} onChange={e=>{quote(e.target.value);warn("")}}/></label>
+        {!payout&&mode!=="value"&&<label>Количество<input name="qty" required inputMode="decimal" value={qty} onChange={e=>{change(e.target.value);warn("")}}/></label>}
+        <label>{payout?"Зачислено после удержаний, ₽":"Цена за единицу, ₽"}<input name="price" required inputMode="decimal" placeholder="0,00" value={price} onChange={e=>{quote(e.target.value);warn("")}}/></label>
         {trade&&<><label>Комиссия, ₽<input name="fee" placeholder="0,00" inputMode="decimal"/></label><small>Укажите полную сумму сделки без комиссии. Комиссия отразится отдельным расходом на том же счёте. При отмене проверьте обе записи.</small></>}
         {!payout&&item.group==="bond"&&<small>Полная цена с НКД в рублях за облигацию.</small>}
         {preview&&<p>{trade?"Сумма сделки":"Итого"} · <b>{rubles(preview.amount)}</b></p>}

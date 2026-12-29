@@ -3,12 +3,24 @@ export interface UnlockedVault {
   lock(): void;
 }
 
+// In-memory only. This explains the current lock, never authorizes an unlock.
+type LockReason =
+  | "start"
+  | "local"
+  | "idle"
+  | "background"
+  | "network"
+  | "verification"
+  | "session";
+
 export class VaultGate {
   private current?: UnlockedVault;
   private generation = 0;
+  private lastReason: LockReason = "start";
 
   private listeners = new Set<() => void>();
   epoch = () => this.generation;
+  reason = () => this.lastReason;
   subscribe = (notify: () => void) => {
     this.listeners.add(notify);
     return () => {
@@ -20,7 +32,8 @@ export class VaultGate {
     this.current?.lock();
     this.current = handle;
   }
-  lock() {
+  lock(reason: LockReason = "local") {
+    if (this.current || reason !== "local") this.lastReason = reason;
     this.generation++;
     const prior = this.current;
     this.current = undefined;
