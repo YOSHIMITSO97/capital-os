@@ -118,6 +118,8 @@ const pending = (c: Candidate) =>
   /(?:ожидает|в обработке|на проверке|отклон[её]н|заблокирован|отмен[её]н|не провед[её]н|pending|declined|reversed|on hold)/iu.test(
     [c.fields.status, c.title].join(" "),
   );
+const excludedField =
+  /(password|secret|cvv|cvc|pin|token|key|seed|phrase|externalId|original|otp)/i;
 const structuredFields = (f: Candidate["fields"]) =>
   Object.fromEntries(
     Object.entries(f)
@@ -127,9 +129,7 @@ const structuredFields = (f: Candidate["fields"]) =>
           v &&
           safe(v) === v &&
           !/\d{10}/.test(v) &&
-          !/(password|secret|cvv|cvc|pin|token|key|seed|phrase|externalId|original|otp)/i.test(
-            k,
-          ),
+          !excludedField.test(k),
       )
       .map(([k, v]) => [k, v.slice(0, 80)]),
   );
@@ -616,6 +616,33 @@ export function partitionRows(j: Journal, rows: Row[]) {
   };
 }
 
+// A local edit can predate a draft saved from another device. Only retire
+// rows that actually belonged to the reviewed batch, including exclusions.
+export function otherDraftRows(j: Journal, rows: Row[]) {
+  const submitted = new Set(rows.map((row) => row.id));
+  return (j.capture?.draft || []).filter((row) => !submitted.has(row.id));
+}
+
+// Keep references within a pending batch, but invalidate approvals based on
+// vanished positions. A detached snapshot must not silently open a position.
+export function reviewLinks(j: Journal, rows: Row[]) {
+  const live = new Set(j.items.map((p) => p.key));
+  const pending = new Set(
+    rows.filter((r) => !r.skip && !r.target && pos(r.kind)).map((r) => r.id),
+  );
+  const keep = (id: string) => (live.has(id) || pending.has(id) ? id : "");
+  let changed = false;
+  const result = rows.map((r) => {
+    const from = keep(r.from);
+    const to = keep(r.to);
+    const target = live.has(r.target) ? r.target : "";
+    if (r.from === from && r.to === to && r.target === target) return r;
+    changed = true;
+    return { ...r, from, to, target, accept: false, manual: true };
+  });
+  return changed ? result : rows;
+}
+
 export async function commitReady(j: Journal, rows: Row[]) {
   const { ready, review } = partitionRows(j, rows);
   if (!ready.length) throw Error("Нет готовых записей");
@@ -623,15 +650,20 @@ export async function commitReady(j: Journal, rows: Row[]) {
   const links = new Map(
     ready.filter((r) => pos(r.kind)).map((r) => [r.id, r.target || r.id]),
   );
-  if (review.length)
-    next.capture!.draft = review.map((r) =>
+  const remaining = [
+    ...otherDraftRows(j, rows),
+    ...review.map((r) =>
       clean({
         ...r,
         from: links.get(r.from) || r.from,
         to: links.get(r.to) || r.to,
         target: links.get(r.target) || r.target,
       }),
-    );
+    ),
+  ];
+  next.capture!.draft = remaining.length
+    ? reviewLinks(next, remaining)
+    : undefined;
   return next;
 }
 export function stage(j: Journal, rows: Row[]) {
@@ -648,6 +680,8 @@ export function stage(j: Journal, rows: Row[]) {
     external = new Set<string>();
   const chosen = rows.filter((r) => !r.skip);
   if (!chosen.length) throw Error("Нет выбранных записей");
+  if (chosen.length > 500)
+    throw Error("До 500 строк за один импорт. Разделите пакет.");
   const withId = chosen.some((r) => r.externalKey);
   eachActive(j, (r) => {
     refs.add(r.ref);
@@ -1094,14 +1128,25 @@ export function stage(j: Journal, rows: Row[]) {
 // Free text and attachments are transient. Retain only validated labels and bounded structured evidence.
 export function clean(r: Row): Row {
   const fields = structuredFields(r.fields);
+  // A financial value can look like an identifier. Keep the existing
+  // redaction intact and require review of any resulting change of terms.
+  const issues = r.issues.map(safe);
+  const warning =
+    "Часть реквизитов скрыта. Повторно сверьте условия с источником.";
+  const changed = Object.entries(r.fields).some(
+    ([key, value]) =>
+      value && !excludedField.test(key) && fields[key] !== value,
+  );
+  if (changed && !issues.includes(warning)) issues.unshift(warning);
   return {
     ...r,
+    accept: changed ? false : r.accept,
     fields,
     title: safe(r.title),
     source: r.source.startsWith("Текст") ? "Текст" : "Файл",
     snippet: "",
     original: "",
-    issues: r.issues.map(safe),
+    issues,
     evidence: reviewedEvidence(r),
   };
 }
@@ -1125,10 +1170,11 @@ export async function commitRows(j: Journal, rows: Row[]) {
     before,
     guard: await lockState(next),
   };
+  const remaining = otherDraftRows(j, rows);
   next.capture = {
     ...j.capture,
     entries: [entry, ...(j.capture?.entries || [])],
-    draft: undefined,
+    draft: remaining.length ? reviewLinks(next, remaining) : undefined,
   };
   return next;
 }
@@ -1140,7 +1186,15 @@ export async function undo(j: Journal) {
     );
   const created = new Set(entry.created),
     opIds = new Set(entry.opIds);
-  const next = {
+  if (j.signature?.reserve && created.has(j.signature.reserve))
+    throw Error(
+      "Счёт выбран для резерва. Перед отменой проверьте настройки резерва.",
+    );
+  if (Object.keys(j.signature?.goals || {}).some((id) => created.has(id)))
+    throw Error(
+      "У импортированной цели есть фото. Проверьте его перед отменой.",
+    );
+  const next: Journal = {
     ...j,
     goals: j.goals.filter((g) => !created.has(g.id)),
     items: j.items
@@ -1152,6 +1206,10 @@ export async function undo(j: Journal) {
       entries: [{ ...entry, reversed: new Date().toISOString() }, ...rest],
     },
   };
+  if (next.capture?.preferred && created.has(next.capture.preferred))
+    delete next.capture.preferred;
+  if (next.capture?.draft)
+    next.capture.draft = reviewLinks(next, next.capture.draft);
   project(next);
   return next;
 }

@@ -21,6 +21,8 @@ import {
   names,
   makeRows,
   partitionRows,
+  otherDraftRows,
+  reviewLinks,
   commitReady,
   undo,
   pos,
@@ -296,7 +298,9 @@ export function Capture({
     restoreFiles || (initial?.composing ?? !!initial?.text),
   );
   const [suggestions, suggest] = useState<Candidate[] | null>(null);
-  const [rows, set] = useState<Row[]>(initial?.rows || j.capture?.draft || []),
+  const [rows, set] = useState<Row[]>(() =>
+      reviewLinks(j, initial?.rows || j.capture?.draft || []),
+    ),
     [text, write] = useState(initial?.text || ""),
     [page, view] = useState(0),
     [err, warn] = useState(""),
@@ -968,9 +972,14 @@ export function Capture({
       view(0);
       window.scrollTo(0, 0);
     };
-    if (j.capture?.draft?.length)
-      save({ ...j, capture: { ...j.capture, draft: undefined } }, reset);
-    else reset();
+    if (j.capture?.draft?.length) {
+      const kept = otherDraftRows(j, rows);
+      const draft = kept.length ? reviewLinks(j, kept) : undefined;
+      save({ ...j, capture: { ...j.capture, draft } }, () => {
+        reset();
+        if (draft) set(draft);
+      });
+    } else reset();
   }
   if (hidden)
     return (
@@ -1202,9 +1211,20 @@ export function Capture({
                             "Отменить последний импорт? Более поздние изменения защищены.",
                           )
                         )
-                          void run(async () =>
-                            save(await undo(j), () => warn("Импорт отменён")),
-                          );
+                          void run(async () => {
+                            const next = await undo(j);
+                            save(next, () => {
+                              // Keep locally edited fields while detaching the same
+                              // references as the persisted review draft.
+                              set((current) =>
+                                current === j.capture?.draft
+                                  ? next.capture?.draft || []
+                                  : reviewLinks(next, current),
+                              );
+                              if (a.created.includes(preferred)) prefer("");
+                              warn("Импорт отменён");
+                            });
+                          });
                       }}
                     >
                       Отменить последний импорт
@@ -1380,7 +1400,10 @@ export function Capture({
                 <button
                   disabled={hasInput}
                   onClick={() => {
-                    const draft = rows.map(clean);
+                    const draft = reviewLinks(j, [
+                      ...otherDraftRows(j, rows),
+                      ...rows.map(clean),
+                    ]);
                     save(
                       { ...context, capture: { ...context.capture, draft } },
                       () => {

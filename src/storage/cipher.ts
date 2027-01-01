@@ -1,3 +1,4 @@
+import { fileKind, fileVersion } from "./fileFormat";
 import { pack, unpack, EnvelopeLimit } from "./pages";
 import type { Journal } from "../core/journal";
 export { EnvelopeLimit };
@@ -412,8 +413,8 @@ export class Keys {
     inspect(box);
     return box;
   }
-  // Explicit v1 packing is for compatibility rehearsals and exports to old
-  // clients. It never truncates an oversized profile.
+  // Explicit v1 packing is only for legacy fixture rehearsals. Never select
+  // a reader generation by journal size or presence of optional features.
   async save(
     journal: unknown,
     revision: number,
@@ -458,17 +459,12 @@ export class Keys {
       }
     };
     const source = journal as Journal | undefined;
-    if (
-      layout === "auto" &&
-      source?.version === 3 &&
-      Array.isArray(source.ops) &&
-      Array.isArray(source.history) &&
-      (this.cache.get(0)?.key ||
-        source.capture ||
-        source.signature?.photos ||
-        source.signature?.goals ||
-        source.ops.length + source.history.length >= 2048)
-    ) {
+    if (source && typeof source === "object" && "version" in source && source.version !== 3)
+      throw Error("Неизвестная версия журнала");
+    // All journal writes, even a single opening balance without operations,
+    // use the pages understood by Personal Beta. Older main refuses this
+    // layout instead of ignoring initial interest or other contract fields.
+    if (layout === "auto" && source?.version === 3) {
       const emit = async (
         i: number,
         key: string,
@@ -584,11 +580,11 @@ export class Keys {
       ),
     );
     this.key();
-    return JSON.stringify({ date, box, proof });
+    return JSON.stringify({ fileVersion, date, box, proof });
   }
   async checkBackup(file: { date: string; box: Box; proof: string }) {
+    if (fileKind(file) !== "backup") throw Error();
     await this.verify(file.box);
-    if (file.box.refs) await this.open(file.box);
     if (
       new Date(file.date).toISOString() !== file.date ||
       !(await web.verify(
@@ -600,5 +596,6 @@ export class Keys {
     )
       throw Error("Файл повреждён");
     this.key();
+    return this.open(file.box);
   }
 }

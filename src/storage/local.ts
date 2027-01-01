@@ -1,6 +1,8 @@
+import { fileKind } from "./fileFormat";
+import { project, type Journal } from "../core/journal";
 import { today } from "../core/time";
 import { openDB } from "idb";
-import { Keys, id, inspect, manifest, fileLimit, type Box } from "./cipher";
+import { Keys, chunkId, id, inspect, manifest, fileLimit, type Box } from "./cipher";
 import { summarize, type Book } from "../core/ledger";
 import { lease } from "./vault";
 
@@ -104,6 +106,29 @@ export async function fingerprint(box: Box) {
   );
   return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
+// Bound temporary hashing buffers and IndexedDB clones on large profiles.
+const batchSize = 8;
+async function checkedChunks(box: Box, prior?: Box) {
+  const parts = new Map<string, NonNullable<Box["chunks"]>[number]>();
+  for (const source of [prior, box]) {
+    if (!source) continue;
+    inspect(source);
+    for (const [i, ref] of (source.refs ?? []).entries()) {
+      const part = source.chunks?.[i];
+      if (!part) throw Error("Отсутствуют сегменты");
+      parts.set(ref, part);
+    }
+  }
+  const entries = [...parts];
+  for (let i = 0; i < entries.length; i += batchSize) {
+    await Promise.all(
+      entries.slice(i, i + batchSize).map(async ([ref, part]) => {
+        if ((await chunkId(part)) !== ref) throw Error("Повреждён сегмент");
+      }),
+    );
+  }
+  return entries;
+}
 // Compare the tab's read stamp inside the same transaction as the write.
 // Never perform cryptography while an IndexedDB transaction is active.
 export async function commit(
@@ -114,7 +139,7 @@ export async function commit(
   migration?: { old: Legacy[]; previous?: Box },
 ) {
   guard();
-  inspect(next.box);
+  const parts = await checkedChunks(next.box, migration?.previous);
   if (
     next.dirty &&
     previous &&
@@ -166,13 +191,17 @@ export async function commit(
         .map((k) => chunks.delete(k)),
     );
     const missing = new Set([...used].filter((ref) => !known.has(ref)));
-    for (const source of [migration?.previous, next.box]) {
-      if (!source) continue;
+    // A surviving key does not prove that the local segment is intact.
+    // Repair a damaged shared part from the checked source in the same
+    // transaction as the manifest, without rewriting unchanged segments.
+    for (let i = 0; i < parts.length; i += batchSize) {
       await Promise.all(
-        (source.refs ?? []).map((ref, i) => {
-          const w = source.chunks?.[i];
-          if (!w) throw Error();
-          if (missing.delete(ref)) return chunks.put(w, ref);
+        parts.slice(i, i + batchSize).map(async ([ref, part]) => {
+          if (
+            missing.delete(ref) ||
+            JSON.stringify(await chunks.get(ref)) !== JSON.stringify(part)
+          )
+            await chunks.put(part, ref);
         }),
       );
     }
@@ -201,19 +230,15 @@ export async function commit(
 export async function readBackup(file: Blob, input: string, recovery: boolean) {
   if (file.size > fileLimit) throw Error("Слишком большой файл");
   const data = JSON.parse(await file.text());
-  if (Object.keys(data).join() === "snapshot") {
-    const box: Box = data.snapshot;
-    return {
-      box,
-      keys: await Keys.unlock(box, input, recovery),
-      date: box.date,
-    };
-  }
-  if (Object.keys(data).sort().join() !== "box,date,proof") throw Error();
-  const keys = await Keys.unlock(data.box, input, recovery);
+  const kind = fileKind(data);
+  const box: Box = kind === "snapshot" ? data.snapshot : data.box;
+  const keys = await Keys.unlock(box, input, recovery);
   try {
-    await keys.checkBackup(data);
-    return { keys, box: data.box as Box, date: data.date as string };
+    // Verify every page and the financial projection before offering a
+    // replacement, including an emergency snapshot with no backup proof.
+    const journal: Journal = kind === "snapshot" ? await keys.open(box) : await keys.checkBackup(data);
+    project(journal);
+    return { keys, box, journal, date: kind === "snapshot" ? box.date : data.date as string };
   } catch (e) {
     keys.lock();
     throw e;

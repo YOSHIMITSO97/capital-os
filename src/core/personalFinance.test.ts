@@ -195,11 +195,17 @@ it("opening accrued interest reduces wealth once, principal and accrual settleme
     interest: 12000,
     fee: 100,
   });
-  expect(project(j)).toMatchObject({
+  expect(project(j, "2026-12")).toMatchObject({
     debt: 470000,
     wealth: 487900,
     liquid: 957900,
     principal: 30000,
+  });
+  expect(project(j, "2027-01")).toMatchObject({
+    debt: 470000,
+    wealth: 487900,
+    liquid: 957900,
+    principal: 0,
   });
   j.ops.push({
     ...op,

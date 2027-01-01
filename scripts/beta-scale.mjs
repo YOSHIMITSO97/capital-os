@@ -447,8 +447,7 @@ async function run(n) {
         if ((await app.local()).current) throw Error("expected empty storage");
         const file = new Blob(window.chunks),
           start = t();
-        const { keys, box } = await app.readBackup(file, code, true);
-        const j = await app.unseal(keys, box);
+        const { journal: j, box } = await app.readBackup(file, code, true);
         await app.commit(
           undefined,
           app.edited(undefined, box),
@@ -493,7 +492,7 @@ const sizes = process.argv.slice(2).map(Number);
 const results = [];
 for (const n of sizes.length
   ? sizes
-  : [1000, 5000, 10000, 25000, 50000, 100000]) {
+  : [100, 1000, 5000, 10000, 25000, 50000, 100000]) {
   const record = await run(n);
   results.push(record);
   console.log(JSON.stringify(record));
