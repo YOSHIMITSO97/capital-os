@@ -145,6 +145,9 @@ describe("Capture · reversal and independent pending work", () => {
     await expect(
       undo({ ...saved, signature: { goals: { [goal.id]: "synthetic" } } }),
     ).rejects.toThrow(/фото/);
+    await expect(undo({...saved, signature: {covers: {
+      [goal.id]: {scene:"car",x:45,y:52,zoom:1,dim:23,usePhoto:false},
+    }}})).rejects.toThrow(/оформление/);
     const unlinked = await undo({ ...saved, signature: { theme: "dark" } });
     expect(unlinked.signature?.theme).toBe("dark");
   });

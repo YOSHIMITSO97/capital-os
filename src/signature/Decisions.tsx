@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import type { Journal } from "../core/journal";
 import { decimal, rubles } from "../core/ledger";
@@ -18,7 +19,7 @@ import {
 type Profile = ReturnType<typeof decisionInputs>;
 const amount = (text: string) => parts(text) ?? NaN;
 const months = (text: string) => (/^\d{1,4}$/.test(text) ? Number(text) : NaN);
-const money = (n: number) => rubles(n).replaceAll("\u00a0", " ");
+const money = rubles;
 const percentage = (n: number) =>
   n.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 const touch = { minHeight: 44, minWidth: 44 };
@@ -530,6 +531,14 @@ export function Decisions({
     [reset, restart] = useState(0);
   const [p, load] = useState(() => decisionInputs(journal));
   const [visited, visit] = useState([0]);
+  // Detach the simulation subtree while masked. A stable portal preserves
+  // unsaved local edits without exposing named options in the document.
+  const host = useRef<HTMLDivElement>(null);
+  const [forms] = useState(() => document.createElement("div"));
+  useLayoutEffect(() => {
+    if (!hidden) host.current?.append(forms);
+    return () => forms.remove();
+  }, [hidden, forms]);
   return (
     <div className={form} data-testid="decisions">
       <Choice
@@ -548,18 +557,22 @@ export function Decisions({
       {hidden && (
         <p role="status">Включите показ сумм, чтобы работать с расчётами.</p>
       )}
-      {visited.map((i) => {
-        const Scenario = scenarios[i];
-        return (
-          <div
-            key={reset + "-" + i}
-            className={form}
-            style={hidden || index !== i ? { display: "none" } : undefined}
-          >
-            <Scenario p={p} />
-          </div>
-        );
-      })}
+      <div ref={host} hidden={hidden} />
+      {createPortal(
+        visited.map((i) => {
+          const Scenario = scenarios[i];
+          return (
+            <div
+              key={reset + "-" + i}
+              className={form}
+              style={index !== i ? { display: "none" } : undefined}
+            >
+              <Scenario p={p} />
+            </div>
+          );
+        }),
+        forms,
+      )}
       {!hidden && (
         <button
           style={touch}

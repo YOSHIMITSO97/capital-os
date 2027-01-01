@@ -1,0 +1,427 @@
+/* Each finish uses the same content, tap targets and measurements. */
+.phone.s2[data-look="depth"] {
+  --surface: #fff;
+  --base: #eaf1fc;
+  --glass: none;
+  --shadow:
+    0 9px 15px -7px #183e882e, 0 2px 3px #0e357c0d, inset 0 1px #fff,
+    inset 0 -2px #cbd9ed99;
+}
+.phone.s2[data-look="depth"][data-theme="dark"] {
+  --surface: #19273f;
+  --base: #0c1628;
+  --shadow:
+    0 9px 15px -7px #020b1a77, inset 0 1px #e1edff28, inset 0 -2px #050d1880;
+}
+.s2[data-look="depth"] .deck05 {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--base) 82%, #84adfa),
+    var(--base) 450px
+  );
+  box-shadow: inset 0 1px #eff6ff55;
+}
+.s2[data-look="depth"] .sigCard {
+  background: linear-gradient(
+    144deg,
+    var(--surface) 44%,
+    color-mix(in srgb, var(--surface) 54%, var(--soft))
+  );
+}
+.s2[data-look="depth"] .sigCard.quick05 {
+  background: linear-gradient(118deg, #245cce, #153f96 62%, #112f72);
+  color: #fff;
+  box-shadow:
+    0 9px 15px -8px #002d8754,
+    inset 0 1px #ffffff57;
+}
+.s2[data-look="depth"] .quick05 button {
+  color: inherit;
+}
+.s2[data-look="depth"] .quick05 i {
+  background: linear-gradient(144deg, #fff, #bdd7ff);
+  color: #103f90;
+  box-shadow:
+    inset 1px 1px 1px #fff,
+    0 2px #91b9f1,
+    0 4px 6px #041e4c49;
+}
+.phone.s2[data-look="refined"] {
+  --shadow: inset 0 0 0 1px var(--line), 0 7px 16px -12px #1e407348;
+  --glass: none;
+}
+.s2[data-look="refined"] .deck05 {
+  background: linear-gradient(var(--surface), var(--base) 410px);
+}
+.s2[data-look="refined"] .quick05 {
+  background: color-mix(in srgb, var(--surface) 65%, var(--soft));
+}
+.s2[data-look="refined"] .quick05 i {
+  background: var(--surface);
+  border-radius: 50%;
+  box-shadow:
+    0 3px 6px -2px #123c7430,
+    inset 0 0 0 1px var(--line);
+}
+.phone.s2[data-look="immersive"] {
+  --glass: none;
+}
+.s2 .top[data-vista] {
+  --cos-ink: #fff;
+  --cos-glint: radial-gradient(ellipse at 68% 30%, #bfe7ff21, transparent 53%);
+}
+.s2 .top[data-vista]::before {
+  background:
+    linear-gradient(100deg, #021930de 0%, #05193280 66%, #05223a44),
+    linear-gradient(#0b203657, transparent 42%, #061c3099),
+    url("./summit.svg?inline") center / cover;
+}
+.s2[data-look="immersive"] .deck05 {
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--base) 83%, #64b3c9),
+    var(--base) 440px
+  );
+}
+.s2[data-look="immersive"] .quick05 i {
+  background: linear-gradient(143deg, #215474, #0a263f);
+  color: #e2f7ff;
+}
+.s2[data-look="immersive"] .tile05 {
+  background: linear-gradient(115deg, #11273e, #214762 75%, #3b617e);
+  color: white;
+}
+.s2[data-look="immersive"] .tile05 small {
+  color: #dcf0ff;
+}
+.s2 .look58 {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  text-align: center;
+  padding: 6px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.s2 .look58[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+}
+.s2 .look58 i {
+  height: 43px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  background: #e9f1fc;
+}
+.s2 .look58 i::after {
+  content: "";
+  width: 17px;
+  height: 17px;
+  border-radius: 6px;
+  background: #5277ac;
+  box-shadow:
+    -26px 0 currentColor,
+    26px 0 currentColor;
+  color: #5277ac;
+}
+.s2 .look58[data-style="refined"] i {
+  background: #dce7f1;
+}
+.s2 .look58[data-style="refined"] i::after {
+  border-radius: 50%;
+  color: #fff;
+  background: #fff;
+}
+.s2 .look58[data-style="depth"] i {
+  background: linear-gradient(123deg, #2862d1, #102f72);
+}
+.s2 .look58[data-style="depth"] i::after {
+  background: #ecf5ff;
+  color: #ecf5ff;
+}
+.s2 .look58[data-style="immersive"] i {
+  background: url("./summit.svg?inline") 50% 38% / cover;
+}
+.s2 .look58[data-style="immersive"] i::after {
+  content: none;
+}
+.s2 .sigForm h2 {
+  margin: 14px 0 7px;
+}
+.s2 .sigForm .look58 {
+  color: var(--ink);
+}
+.s2 .overview58 {
+  font-size: 18px;
+  line-height: 1.35;
+  margin: 0 2px -2px;
+  letter-spacing: -0.04em;
+}
+/* No transition snapshot contains private imagery. Keep camera controls outside the open button. */
+.s2 .scene58 {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff;
+  background-color: #173861;
+  background-size: cover;
+}
+.s2 .scene58::before,
+.s2 .scene58::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.s2 .scene58::before {
+  z-index: -3;
+  background: inherit;
+  transform: scale(var(--scale));
+  transform-origin: var(--scene-origin);
+}
+.s2 .scene58::after {
+  z-index: -1;
+  background:
+    linear-gradient(
+      180deg,
+      #06162e44,
+      transparent 26%,
+      #06172e9c 59%,
+      #031329ee
+    ),
+    linear-gradient(rgb(0 10 29 / var(--shade)), rgb(0 10 29 / var(--shade)));
+}
+.s2 .scene-object {
+  position: absolute;
+  z-index: -2;
+  top: 3%;
+  right: 5%;
+  width: 42%;
+  height: 65%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.s2 .goal05 .open58 {
+  grid-template-columns: minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px #071a35;
+}
+.s2 .goals05 .open58 {
+  padding: 56px 18px 17px;
+}
+.s2 .goals05 .scene58 {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 184px;
+}
+.s2 .goal05 label:focus-within {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+.s2 .protected58 {
+  background: #233e67;
+}
+.s2 .hero58 {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  min-height: max(350px, 44svh);
+  padding: calc(10px + env(safe-area-inset-top)) 18px 58px;
+}
+.s2 .hero58::after {
+  background:
+    linear-gradient(#04122b9c, transparent 23%, #051832a8 53%, #051328ff),
+    linear-gradient(rgb(0 10 29 / var(--shade)), rgb(0 10 29 / var(--shade)));
+}
+.s2 .scene-bar58,
+.s2 .scene-facts58 div,
+.s2 .goal-tools58 button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.s2 .scene-bar58 {
+  margin-inline: -6px;
+}
+.s2 .scene-bar58 span {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 720;
+  text-shadow: 0 1px 3px #081c35;
+}
+.s2 .scene-bar58 button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #10274496;
+  color: white;
+  border: 1px solid #ffffff50;
+}
+.s2 .scene-facts58 h1 {
+  display: block;
+  color: white;
+  font-size: clamp(23px, 6.6cqw, 31px);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  margin: 0 0 10px;
+}
+.s2 .scene-facts58 strong {
+  font-size: clamp(20px, 5.6cqw, 28px);
+  margin-right: 8px;
+}
+.s2 .scene-facts58 progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin: 12px 0 8px;
+  accent-color: #91dcff;
+}
+.s2 .scene-facts58 b {
+  margin-left: auto;
+}
+.s2 .goal-tools58 button {
+  justify-content: center;
+  padding: 12px 4px;
+  color: var(--accent);
+  font-weight: 710;
+  min-height: 48px;
+}
+.s2 .goal-summary58 h2 {
+  margin: 6px 0 0;
+}
+.s2 .goal-summary58 > strong {
+  font-size: 24px;
+}
+.s2 .goal-summary58 .duo {
+  margin: 12px 0 14px;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.s2 .goal-summary58 small {
+  display: block;
+}
+.s2 .goal-check58 summary {
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 44px;
+}
+.s2 .cover58 output {
+  float: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.s2 .cover58 label {
+  margin: 0;
+}
+.s2 .cover58 h2 {
+  margin: 0;
+}
+.s2 .cover58 button {
+  min-height: 44px;
+}
+.s2 .sigForm.cover58 .primary {
+  background: var(--accent);
+  color: var(--base);
+}
+.phone.s2[data-lite] {
+  --glass: none;
+  --shadow: none;
+  --contact: none;
+}
+#root .s2[data-lite] :is(.sigCard, .quick05 i, nav, .label22 .ib svg) {
+  box-shadow: none;
+}
+@container (max-width:365px) {
+  .s2 .label22 .ib[aria-label="Заблокировать"] {
+    display: grid;
+  }
+  .s2 .unified22 .label22 .brand {
+    font-size: 10px;
+    letter-spacing: 0.025em;
+    white-space: normal;
+    gap: 4px;
+  }
+  .s2 .unified22 .brand i {
+    display: none;
+  }
+}
+/* The input remains the native chooser behind our two labelled controls. */
+#root .s2 .capDocs input[type="file"][hidden] {
+  display: none;
+}
+#root .s2 .sigForm :is(.look58, .swatch05) i {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+#root .s2 .scene-facts58 h1 {
+  display: block;
+  font-size: clamp(23px, 6.6cqw, 31px);
+}
+#root .s2 .scene-facts58 h1::before {
+  content: none;
+}
+.s2 .scene58 progress {
+  appearance: none;
+  border: none;
+  display: block;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff45;
+}
+.s2 .scene58 progress::-webkit-progress-bar {
+  background: transparent;
+}
+.s2 .scene58 progress::-webkit-progress-value {
+  background: #98dfff;
+  border-radius: 8px;
+}
+.s2 .scene58 progress::-moz-progress-bar {
+  background: #98dfff;
+  border-radius: 8px;
+}
+#root .s2 .sigForm label.custom-file58 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  min-height: 46px;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 14px;
+}
+#root .s2 .sigForm label.custom-file58 input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.s2 .custom-file58:focus-within {
+  outline: 2px solid var(--accent);
+}
+#root
+  .s2:is(
+    [data-look="depth"],
+    [data-look="immersive"],
+    [data-lite]
+  )[data-theme="light"]
+  nav {
+  background: #fff;
+}
+#root
+  .s2:is(
+    [data-look="depth"],
+    [data-look="immersive"],
+    [data-lite]
+  )[data-theme="dark"]
+  nav {
+  background: #19273f;
+}

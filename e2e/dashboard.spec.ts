@@ -3,7 +3,7 @@ for (const width of [320, 390, 1280]) {
   test("dashboard " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/#demo");
-    await expect(page.locator("strong")).toHaveText("1 250 000 ₽");
+    await expect(page.locator("strong")).toHaveText("1.250.000 ₽");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width);
@@ -15,9 +15,9 @@ for (const width of [320, 390, 1280]) {
     await page.getByLabel("Скрыть суммы").click();
     await expect(page.locator("strong")).toHaveText("•••••");
     await page.getByText("Финансы", { exact: true }).click();
-    await expect(page.getByText("150 000 ₽")).toBeHidden();
+    await expect(page.getByText("150.000 ₽")).toBeHidden();
     await page.getByLabel("Показать суммы").click();
-    await expect(page.getByText("150 000 ₽")).toBeVisible();
+    await expect(page.getByText("150.000 ₽")).toBeVisible();
     for (const name of ["Цели", "Рынки", "Ещё", "Действия"])
       await page.getByText(name, { exact: true }).click();
     const action = page.getByText("Оценить размер резерва");

@@ -68,7 +68,7 @@ test("Personal Beta · две выплаты, ликвидность, начис
   const deferred = dateLabel(monthAt(first, 1) + "-08");
   await expect(
     page.locator("form .sigRow").filter({ hasText: deferred }),
-  ).toContainText("100 000 ₽");
+  ).toContainText("100.000 ₽");
   await by("settlementNextMonth").uncheck();
   await expect(b("Сохранить график")).toBeHidden();
   await by("shift").selectOption("earlier");
@@ -83,7 +83,7 @@ test("Personal Beta · две выплаты, ликвидность, начис
       .locator(".sigRow")
       .filter({ has: page.getByLabel("Следующий день", { exact: true }) })
       .locator("b"),
-  ).toHaveText("210 000 ₽");
+  ).toHaveText("210.000 ₽");
   await openDebts();
   await by("name").fill("Банк");
   await by("opening").fill("50000");
@@ -102,7 +102,7 @@ test("Personal Beta · две выплаты, ликвидность, начис
     .click();
   await page.getByText("Помесячный расчёт", { exact: true }).waitFor();
   await page.getByLabel(/Досрочно в основной/).fill("10000");
-  await expect(page.getByText(/Изменение общей/)).toContainText("-1 024,65 ₽");
+  await expect(page.getByText(/Изменение общей/)).toContainText("-1.024,65 ₽");
   await widths();
   await b("Обзор").click();
   await expect(page.locator(".sum")).toHaveText("59.880 ₽");

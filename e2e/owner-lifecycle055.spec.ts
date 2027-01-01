@@ -167,7 +167,7 @@ for (const [seconds, idle, background, reason] of [
       ).toHaveCount(0);
     } else {
       await expect(creditor).toHaveValue("Тестовая организация");
-      await expect(page.getByLabel("Начальный долг")).toHaveValue("7000");
+      await expect(page.getByLabel("Начальный долг")).toHaveValue("7.000");
       expect(await page.evaluate(() => scrollY)).toBe(y);
     }
   });

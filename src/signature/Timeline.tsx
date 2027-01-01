@@ -27,6 +27,27 @@ import {
   displayDate,
   type Observation,
 } from "./series21";
+// Calculate the extrema once per line, not once per plotted point.
+export function sparkPath(points: Observation[]) {
+  let lo = Infinity,
+    hi = -Infinity;
+  for (const { value } of points) {
+    lo = Math.min(lo, value);
+    hi = Math.max(hi, value);
+  }
+  const span = Math.max(1, hi - lo),
+    last = Math.max(1, points.length - 1);
+  return points
+    .map(
+      ({ value }, i) =>
+        (i ? "L" : "M") +
+        (i * 120) / last +
+        " " +
+        (44 - (40 * (value - lo)) / span),
+    )
+    .join(" ");
+}
+
 const round = (v: number) => Math.round(v * 100) / 100;
 type Show = (n: number, signed?: boolean) => string;
 type Props = {
@@ -463,9 +484,11 @@ export function Timeline({
   const origin = data[0].date,
     last = data.at(-1)!.date;
   const requested = period ?? 5;
-  const options = [0, 1, 2, 3, 6, 7, 4, 8, 9, 5].filter(
-    (k) => k === 5 || data.some((p) => p.date <= startDate(k, last)),
-  );
+  const options = [0, 1, 2, 3, 6, 7, 4, 8, 9, 5].filter((k) => {
+    if (k === 5) return true;
+    const boundary = startDate(k, last);
+    return data.some((p) => p.date <= boundary);
+  });
   const t = options.includes(requested) ? requested : 5;
   const shown =
     period == null || !options.includes(t)
@@ -915,22 +938,7 @@ export function Timeline({
               fill="none"
               stroke="currentColor"
               strokeWidth="1.7"
-              d={shown
-                .map(
-                  (z, j) =>
-                    (j ? "L" : "M") +
-                    (j * 120) / Math.max(1, shown.length - 1) +
-                    " " +
-                    (44 -
-                      (40 *
-                        (z.value - Math.min(...shown.map((q) => q.value)))) /
-                        Math.max(
-                          1,
-                          Math.max(...shown.map((q) => q.value)) -
-                            Math.min(...shown.map((q) => q.value)),
-                        )),
-                )
-                .join(" ")}
+              d={sparkPath(shown)}
             />
           </svg>
         </div>
@@ -946,18 +954,26 @@ export function Timeline({
         data-id={"chart-" + family}
       >
         <div className="readout">
-          <button className="capname" onClick={info ?? (() => expand(true))}>
+          <button
+            className="capname"
+            disabled={hidden}
+            onClick={info ?? (() => expand(true))}
+          >
             {title}
-            <span className="stamp" data-history={active && r.date !== last}>
-              {active ? "На " : "· "}
-              {date}
-            </span>
+            {!hidden && (
+              <span className="stamp" data-history={active && r.date !== last}>
+                {active ? "На " : "· "}
+                {date}
+              </span>
+            )}
           </button>
           <div aria-live="polite" className={"sum " + (isBig ? "long" : "")}>
-            {format(r.value)}
+            {hidden ? "•••••" : format(r.value)}
           </div>
           <button
-            className={"delta homeDelta " + (delta.diff < 0 ? "negative" : "")}
+            className={
+              "delta homeDelta " + (!hidden && delta.diff < 0 ? "negative" : "")
+            }
             aria-label="Выбрать период"
             onClick={() => expand(true)}
             disabled={hidden}

@@ -1224,9 +1224,9 @@ export async function undo(j: Journal) {
     throw Error(
       "Счёт выбран для резерва. Перед отменой проверьте настройки резерва.",
     );
-  if (Object.keys(j.signature?.goals || {}).some((id) => created.has(id)))
+  if ([...Object.keys(j.signature?.goals || {}), ...Object.keys(j.signature?.covers || {})].some((id) => created.has(id)))
     throw Error(
-      "У импортированной цели есть фото. Проверьте его перед отменой.",
+      "У импортированной цели есть фото или оформление. Проверьте обложку перед отменой.",
     );
   const next: Journal = {
     ...j,

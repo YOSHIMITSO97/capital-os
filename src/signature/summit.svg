@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 530" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#234668"/><stop offset=".44" stop-color="#81abc6"/><stop offset=".67" stop-color="#f8d1b5"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2="0" y2="1">
+      <stop stop-color="#527595"/><stop offset=".84" stop-color="#062b44"/>
+    </linearGradient>
+    <linearGradient id="ice" x2=".28" y2="1">
+      <stop stop-color="#ffdfb4"/><stop offset=".47" stop-color="#ecb69d"/><stop offset="1" stop-color="#72a9bd"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h760v530H0z"/>
+  <circle cx="613" cy="158" r="44" fill="#ffeac8" opacity=".77"/>
+  <path fill="#8d94ad" d="M0 254l52-41 24 12 53-51 49 57 74 40 127-77 56 18 174 22 93-64 58 26v334H0z"/>
+  <path fill="url(#ridge)" d="M0 350l143-107 86 31 98-78 31 2 76-61 42 13 61-63 56 67 22 8 34 49 42 30 69-22v311H0z"/>
+  <path fill="url(#ice)" d="m537 87-61 63-42-13-76 61-31-2-58 48 69-29 12 8 62-49 14 3 8-40 19 29 24-7-13 25 37-45-14 40 46-69 1 43-34 61 48-38 12 29-19-78 31 35-9-24z"/>
+  <path fill="#a2c6d9" d="m543 106 50 48 22 8 34 49-41-34 18 42-49-47 20 44-35-49 5-15z"/>
+  <path fill="#285777" d="m0 228 115 93 98-29 99 53 24-11 110-60 12 9 44-42 33 21 38-42 77 63 110-52v299H0z"/>
+  <path fill="#143f5a" d="m0 303 73-25 104 70 40-6 164 82 141-82 57-9 101-64 80 20v241H0z"/>
+  <path fill="#0b2a42" d="m0 338 139 62 110-20 177 80 110-59 83-21 62-48 79-19v217H0z"/>
+</svg>

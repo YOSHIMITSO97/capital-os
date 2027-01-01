@@ -1,3 +1,4 @@
+import type { Cover, Look } from "./appearance";
 export const widgets = [
   "Средства и резерв",
   "Предстоящие платежи",
@@ -25,6 +26,10 @@ export type Preferences = {
   backgrounds?: Record<string, string>;
   photos?: Record<string, Photo>;
   goals?: Record<string, string>;
+  // Optional display-only metadata. Existing photo payloads keep their v2 lane.
+  covers?: Record<string, Cover>;
+  look?: Look;
+  lite?: boolean;
   motion?: number;
   illustrations?: boolean;
   order?: string[];

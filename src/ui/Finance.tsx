@@ -1,3 +1,4 @@
+import {MoneyInput, readRubleInput} from "./MoneyInput";
 import { percentOf } from "../core/finance";
 import {useFormDraft} from "../storage/drafts";
 import { ContractFields, ContractSummary, readContract } from "./Contract";
@@ -53,6 +54,7 @@ type Props = {
   journal: Journal;
   section: string;
   navigate: (s: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer") => void;
+  quickGoal?: string;
   quick?: "income" | "expense" | "buy" | "sell" | "value" | "transfer";
   hidden: boolean;
   save: (journal: Journal, done: () => void) => void;
@@ -105,6 +107,7 @@ function field(
   );
 }
 function cash(title: string, name: string, value?: number) {
+  if (name !== "rate") return <label>{title}<MoneyInput name={name} value={value}/></label>;
   return (
     <label>
       {title}
@@ -143,10 +146,12 @@ function options(
   );
 }
 
+const monthFormat = new Intl.DateTimeFormat("ru", {month:"long", year:"numeric", timeZone:"Europe/Moscow"});
+
 export function Finance({
   journal: j,
   example,preview,
-  quick,
+  quick, quickGoal,
   section,
   navigate,
   hidden,
@@ -156,7 +161,7 @@ export function Finance({
   const old=work.initial?.meta;
   const [month, select] = useState(old?.month??today().slice(0, 7));
   const [pending, resume] = useState(old?.pending??(section === "Счета" ? quick : undefined));
-  const [edit, change] = useState(old?.edit??(quick ? "new" : ""));
+  const [edit, change] = useState(old?.edit??(quick ? "new" : section === "Цели" && quickGoal && j.goals.some(g => g.id === quickGoal) ? quickGoal : ""));
   const [fromMarkets] = useState(old?.fromMarkets??(quick==="buy" || quick==="sell" || quick==="value"));
   const [type, choose] = useState<Movement>(old?.type??quick ?? "expense");
   const [text, search] = useState("");
@@ -273,7 +278,7 @@ export function Finance({
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const get = (k: string) => String(form.get(k) ?? "").trim();
-    const val = (k: string) => parseMoney(get(k) || "0");
+    const val = (k: string) => (k === "rate" ? parseMoney : readRubleInput)(get(k) || "0");
     try {
       const next = structuredClone(j);
       const date = get("date");
@@ -396,11 +401,7 @@ export function Finance({
           aria-label="Вернуться к текущему месяцу"
           onClick={() => select(today().slice(0, 7))}
         >
-          {new Intl.DateTimeFormat("ru", {
-            month: "long",
-            year: "numeric",
-            timeZone: "Europe/Moscow",
-          }).format(new Date(month + "-01T00:00:00Z"))}
+          {monthFormat.format(new Date(month + "-01T00:00:00Z"))}
         </button>
         <button
           type="button"
@@ -749,7 +750,9 @@ export function Finance({
       </article>
     );
   const goalItems = currentItems;
-  const goals = j.goals.map((g) => {
+  // Other routes have no use for the goal editor list. Home has its own tiles.
+  const goalRows = section === "Цели" ? j.goals : [];
+  const goals = goalRows.map((g) => {
     const { saved, pace, status, months, first } = goalProgress(
       g,
       goalItems,
@@ -782,16 +785,7 @@ export function Finance({
           <GoalCheck goal={g} items={goalItems} asOf={asOf} />
         )}
         {first && (
-          <details>
-            <summary>График накоплений</summary>
-            {Array.from({ length: Math.min(months, 120) }, (_, i) =>
-              metric(
-                period(monthAt(first.slice(0, 7), i)),
-                money(Math.min(pace, Math.max(0, g.target - saved - i * pace))),
-              ),
-            )}
-            {months > 120 && <small>Показаны первые 120 месяцев</small>}
-          </details>
+          <GoalSchedule first={first} months={months} pace={pace} remaining={g.target-saved} />
         )}
         </>}
         </details>
@@ -1187,7 +1181,7 @@ export function Finance({
       </>
     );
   }
-  const progress = j.goals.map((g) => ({
+  const progress = goalRows.map((g) => ({
     ...goalProgress(g, goalItems, asOf),
     due: g.due,
     name: g.name,
@@ -1610,7 +1604,27 @@ export function Finance({
   }}/>;
 }
 
-function GoalCheck({
+// A closed schedule can contain 120 rows. Build only the schedule a person
+// actually requested, and unmount it immediately when the panel closes.
+function GoalSchedule({ first, months, pace, remaining }: {
+  first: string; months: number; pace: number; remaining: number;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>График накоплений</summary>
+      {open && Array.from({length: Math.min(months,120)}, (_,i) => (
+        <div className="row metric" key={i}>
+          <span>{period(monthAt(first.slice(0,7),i))}</span>
+          <b>{rubles(Math.min(pace,Math.max(0,remaining-i*pace)))}</b>
+        </div>
+      ))}
+      {open && months>120 && <small>Показаны первые 120 месяцев</small>}
+    </details>
+  );
+}
+
+export function GoalCheck({
   goal,
   items,
   asOf,

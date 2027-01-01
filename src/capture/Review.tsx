@@ -20,16 +20,18 @@ import {
   X,
 } from "lucide-react";
 import { names, type Row } from "./model";
-import { parseMoney } from "../core/ledger";
+import { parseMoney, rubles } from "../core/ledger";
 
 const format = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
-const money = (n: number | undefined, currency?: string) =>
+export const captureMoney = (n: number | undefined, currency?: string) =>
   n === undefined || !Number.isFinite(n)
     ? "—"
+    : currency === "RUB" && Number.isSafeInteger(Math.round(n*100))
+    ? rubles(Math.round(n*100))
     : format.format(n).replace(/[\s\u00a0]/g, ".") +
       " " +
       (currency === "RUB" ? "₽" : currency || "?");
-const quantity = (r: Row) => money(r.amount, r.currency);
+const quantity = (r: Row) => captureMoney(r.amount, r.currency);
 const closed = (r: Row) => r.fields.status === "Погашено";
 const groups = {
   review: ["Требует уточнения", AlertCircle],
@@ -86,10 +88,10 @@ function describe(r: Row) {
     const details = [
       f.rate && f.rate.replace(".", ",") + "%",
       f.payment &&
-        money(Number(f.payment.replace(",", ".")), r.currency) + "/мес.",
+        captureMoney(Number(f.payment.replace(",", ".")), r.currency) + "/мес.",
       f.dueDay && f.dueDay + "-го числа",
       f.limit &&
-        "лимит " + money(Number(f.limit.replace(",", ".")), r.currency),
+        "лимит " + captureMoney(Number(f.limit.replace(",", ".")), r.currency),
       f.graceDays && "льгота " + f.graceDays + " дн.",
     ].filter(Boolean);
     if (details.length) return details.join(" · ");
@@ -116,7 +118,7 @@ function controlAmount(rows: Row[], key: "balance" | "payment") {
     }
     if (!Number.isSafeInteger(total)) return "—";
   }
-  return money(total / 100, currency);
+  return captureMoney(total / 100, currency);
 }
 export function TableTotals({ rows }: { rows: Row[] }) {
   const debt = rows.filter(
@@ -155,7 +157,7 @@ export function Schedule({ row }: { row: Row }) {
       {row.schedule.map((op, i) => (
         <div key={i}>
           <span>{op.date.split("-").reverse().join(".")}</span>
-          <b>{money(op.amount, row.currency)}</b>
+          <b>{captureMoney(op.amount, row.currency)}</b>
         </div>
       ))}
       <div>

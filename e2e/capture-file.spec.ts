@@ -43,7 +43,7 @@ test("Capture · CSV проводит пакет один раз и отменя
   await reviewFixture(page);
   await expect(
     capture.locator(".impact").filter({ hasText: "Чистый капитал" }),
-  ).toContainText("0 ₽ → 11 650 ₽");
+  ).toContainText("0 ₽ → 11.650 ₽");
   await button("Подтвердить импорт").click();
   await expect(capture.getByText("История импорта")).toBeVisible();
   await expect(capture).toContainText("3 записей");

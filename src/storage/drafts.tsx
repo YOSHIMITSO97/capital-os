@@ -1,3 +1,4 @@
+import {groupRubles} from "../ui/MoneyInput";
 import {
   createContext,
   Fragment,
@@ -348,7 +349,17 @@ export function useFormDraft<T>(part: string) {
         const v = initial.fields[node.name];
         if (node instanceof HTMLInputElement && node.type === "checkbox")
           node.checked = v === true;
-        else if (typeof v === "string") node.value = v;
+        else if (typeof v === "string") {
+          // Drafts store plain decimals, including legacy ones with a point.
+          if (node.hasAttribute("data-rubles")) {
+            if (/^\d{0,14}([,.]\d{0,2})?$/.test(v)) node.value = groupRubles(v.replace(".",","));
+            else {
+              node.value = v;
+              node.setCustomValidity("Проверьте сумму в черновике");
+              node.setAttribute("aria-invalid","true");
+            }
+          } else node.value = v;
+        }
       }
       form
         .querySelectorAll("details")
@@ -362,7 +373,8 @@ export function useFormDraft<T>(part: string) {
       fields[node.name] =
         node instanceof HTMLInputElement && node.type === "checkbox"
           ? node.checked
-          : sanitizeCapture(node.value);
+          : sanitizeCapture(node.hasAttribute("data-rubles") && !node.validity.customError
+            ? node.value.replaceAll(".","") : node.value);
     const open = Array.from(form.querySelectorAll("details")).flatMap(
       (el, i) => (el.open ? [i] : []),
     );

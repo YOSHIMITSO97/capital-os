@@ -89,9 +89,9 @@ test("Незаписанный договор остаётся локальны�
   await page.reload();
   await resume(page);
   await expect(by("name")).toHaveValue("Архипелаг");
-  await expect(by("opening")).toHaveValue("32560");
+  await expect(by("opening")).toHaveValue("32.560");
   await expect(by("original")).toBeVisible();
-  await expect(by("original")).toHaveValue("34560");
+  await expect(by("original")).toHaveValue("34.560");
   await click("Отмена");
   await expect.poll(async () => (await localDrafts(page)).count).toBe(0);
   await expect(page.getByText("Архипелаг")).toHaveCount(0);

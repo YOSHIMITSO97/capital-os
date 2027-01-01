@@ -560,16 +560,21 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       lock();
     });
   }
+  const [goalPreset, setGoalPreset] = useState<string>();
   const [movementPreset, setQuick] = useState<
     "income" | "expense" | "buy" | "sell" | "value" | "transfer" | undefined
   >();
   useEffect(() => {
     if (movementPreset) setQuick(undefined);
-  }, [movementPreset]);
+    if (goalPreset) setGoalPreset(undefined);
+  }, [movementPreset, goalPreset]);
   const scrolls = useRef<Record<string, number>>({});
-  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer") {
-    if(live?.journal.signature?.enabled && tabs.includes(section)) scrolls.current[section]=window.scrollY;
-    if(live?.journal.signature?.enabled && tabs.includes(page) && page!==section) requestAnimationFrame(()=>window.scrollTo(0,scrolls.current[page]||0));
+  // A goal scene shares its tab ID but has a separate scroll position.
+  const goalOrigin = useRef<number | undefined>(undefined);
+  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer", goalId?: string) {
+    setGoalPreset(goalId);
+    if(live?.journal.signature?.enabled && tabs.includes(section)) scrolls.current[section]=goalOrigin.current ?? window.scrollY;
+    if(live?.journal.signature?.enabled && tabs.includes(page) && (page!==section || goalOrigin.current!==undefined)) requestAnimationFrame(()=>window.scrollTo(0,scrolls.current[page]||0));
     setParent(
       tabs.includes(page)
         ? "Главная"
@@ -1104,6 +1109,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               hidden,
               save,
               quick: movementPreset,
+              quickGoal: goalPreset,
             }}
           />
         )}
@@ -1145,7 +1151,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
         </article>
       )}</>;
   const protect=(children:ReactNode)=><DraftProvider {...{keys,device:db!.device,box:box!,section,parent,hidden}} resume={(s,p)=>{navigate(s);setParent(p)}}>{children}</DraftProvider>;
-  if(signature)return protect(<Signature {...{journal,section,parent,hidden,hide,navigate,save,navigation,warning,status,lock,busy:!!busy,syncLabel:syncLabel+(slot!.dirty?" · ожидает "+slot!.dirty:"")}} footer={<>{exit}{about}</>}>{details}</Signature>);
+  if(signature)return protect(<Signature goalOrigin={goalOrigin} onEditGoal={id => navigate("Все цели",undefined,id)} {...{journal,section,parent,hidden,hide,navigate,save,navigation,warning,status,lock,busy:!!busy,syncLabel:syncLabel+(slot!.dirty?" · ожидает "+slot!.dirty:"")}} footer={<>{exit}{about}</>}>{details}</Signature>);
   return protect(
     <div className="pf">
       {title}

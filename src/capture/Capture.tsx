@@ -35,7 +35,7 @@ import {
 import { CaptureFiles } from "./files";
 
 import { useDraft } from "../storage/drafts";
-import { TableTotals, ReviewGroups, EditSheet, Schedule } from "./Review";
+import { captureMoney, TableTotals, ReviewGroups, EditSheet, Schedule } from "./Review";
 import "./review.css";
 const labels: Record<string, string> = {
   employer: "Работодатель",
@@ -238,7 +238,7 @@ function HistoryRows({ rows }: { rows: Row[] }) {
       {rows.slice(offset * 12, offset * 12 + 12).map((r) => (
         <details key={r.id}>
           <summary>
-            {r.title} · {r.amount == null ? "—" : r.amount + " ₽"}
+            {r.title} · {captureMoney(r.amount, r.currency)}
           </summary>
           {r.evidence?.sourceType || r.source} ·{" "}
           {r.evidence && methods[r.evidence.method]} · {r.date} ·{" "}
