@@ -92,7 +92,7 @@ it("keeps historical status distinct from current verification in the feature re
 
 it("keeps regression history and requires explicit links to known controls", () => {
   expect(ids(issues)).toEqual(
-    expect.arrayContaining([...regressions, ...series("EF-", 18)]),
+    expect.arrayContaining([...regressions, ...series("EF-", 19)]),
   );
   const issueIds = new Set(ids(issues));
   expect(issueIds.size).toBe(issues.length);

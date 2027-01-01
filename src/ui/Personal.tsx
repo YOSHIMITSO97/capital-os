@@ -483,16 +483,28 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     const timer = setTimeout(sync, 1800);
     return () => clearTimeout(timer);
   }, [change, online, rejected]);
-  function save(journal: Journal, done: () => void) {
-    try {
-      if (!live) return;
-      validateEdit(journal, live.journal);
-    } catch (e) {
-      warn(e instanceof Error ? e.message : "Проверьте значения");
+  function save(
+    input: Journal | (() => Promise<Journal>),
+    done: (saved: Journal) => void,
+  ) {
+    if (mutex.current) {
+      warn("Идёт другая операция. Изменение не записано. Повторите после её завершения.");
       return;
     }
+    // Reserve the writer before Capture computes the asynchronous undo
+    // fingerprint. Otherwise debounced sync can take the writer in between
+    // confirmation and commit, silently discarding the user's request.
     void run("Сохранение", async () => {
       if (!live || conflict) throw Error();
+      let journal: Journal;
+      try {
+        journal = typeof input === "function" ? await input() : input;
+        validateEdit(journal, live.journal);
+      } catch (e) {
+        warn(e instanceof Error ? e.message : "Проверьте значения");
+        return;
+      }
+      guard();
       const next = await live.keys.save(
         journal,
         live.slot.box.revision + 1,
@@ -500,7 +512,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       );
       await install(live.keys, edited(live.slot, next), journal);
       rejectSave(false);
-      done();
+      done(journal);
       say("Сохранено на устройстве");
     });
   }

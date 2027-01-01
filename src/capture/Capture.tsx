@@ -261,7 +261,10 @@ export type CaptureEntry = "voice" | "text" | "documents" | "photos" | "table";
 type Props = {
   entry?: CaptureEntry;
   journal: Journal;
-  save: (j: Journal, done: () => void) => void;
+  save: (
+    j: Journal | (() => Promise<Journal>),
+    done: (saved: Journal) => void,
+  ) => void;
   hidden: boolean;
   navigate: (s: string) => void;
   busy: boolean;
@@ -939,9 +942,9 @@ export function Capture({
   function confirmBatch() {
     if (busy || pending || waiting || !ready.length || result.error || hasInput)
       return;
-    void run(async () => {
-      const next = await commitReady(context, rows);
-      save(next, () => {
+    save(
+      () => commitReady(context, rows),
+      (next) => {
         const remaining = next.capture?.draft;
         set(remaining || []);
         clearDraft();
@@ -956,8 +959,8 @@ export function Capture({
             ready.length +
             (remaining?.length ? " · в черновике " + remaining.length : ""),
         );
-      });
-    });
+      },
+    );
   }
   function discard() {
     if (!confirm("Отменить импорт и очистить черновик этого пакета?")) return;
@@ -1211,9 +1214,9 @@ export function Capture({
                             "Отменить последний импорт? Более поздние изменения защищены.",
                           )
                         )
-                          void run(async () => {
-                            const next = await undo(j);
-                            save(next, () => {
+                          save(
+                            () => undo(j),
+                            (next) => {
                               // Keep locally edited fields while detaching the same
                               // references as the persisted review draft.
                               set((current) =>
@@ -1223,8 +1226,8 @@ export function Capture({
                               );
                               if (a.created.includes(preferred)) prefer("");
                               warn("Импорт отменён");
-                            });
-                          });
+                            },
+                          );
                       }}
                     >
                       Отменить последний импорт

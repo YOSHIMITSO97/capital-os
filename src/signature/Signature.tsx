@@ -81,7 +81,7 @@ type Props = {
   section: string;
   navigate: (s: string, m?: Action) => void;
   parent: string;
-  save: (j: Journal, done: () => void) => void;
+  save: (j: Journal | (() => Promise<Journal>), done: (saved: Journal) => void) => void;
   busy: boolean;
   status: ReactNode;
   footer: ReactNode;
