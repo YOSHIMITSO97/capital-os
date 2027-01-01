@@ -90,7 +90,8 @@ test("Незаписанный договор остаётся локальны�
   // The local preview declines PUT and temporarily disables the form during
   // its background sync. Assert draft contents before cancelling at idle.
   const attempted = page.waitForResponse(
-    (res) => res.url().includes("/api/vault") && res.request().method() === "PUT",
+    (res) =>
+      res.url().includes("/api/vault") && res.request().method() === "PUT",
   );
   await resume(page);
   await expect(by("name")).toHaveValue("Архипелаг");

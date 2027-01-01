@@ -53,6 +53,19 @@ async function evidence(p: Page, name: string, top = true) {
     caret: "hide",
   });
 }
+// Read settled UI between consecutive saves. The real local writer and
+// debounce run normally. EF-19 separately exercises concurrent confirmation.
+async function saveAtIdle(p: Page, name: string) {
+  const attempted = p.waitForResponse(
+    (res) =>
+      res.url().includes("/api/vault") && res.request().method() === "PUT",
+  );
+  await click(p, name);
+  await attempted;
+  await expect(
+    p.getByRole("button", { name: /^Ошибка синхронизации/ }).last(),
+  ).toBeVisible();
+}
 async function seed(p: Page) {
   for (const [text, old] of [
     ["На счёте Альфа-Банка 120 000 рублей", true],
@@ -69,18 +82,8 @@ async function seed(p: Page) {
       await expect(dialog).toHaveCount(0);
     }
     await reviewFixture(p);
-    // Let the local preview finish its debounced sync attempt before
-    // composing the next fixture. EF-19 exercises concurrent confirmation.
-    const attempted = p.waitForResponse(
-      (res) =>
-        res.url().includes("/api/vault") && res.request().method() === "PUT",
-    );
-    await click(p, "Подтвердить импорт");
+    await saveAtIdle(p, "Подтвердить импорт");
     await p.getByText("История импорта").first().waitFor();
-    await attempted;
-    await expect(
-      p.getByRole("button", { name: /^Ошибка синхронизации/ }).last(),
-    ).toBeVisible();
     await tab(p, "Обзор");
   }
   await expect(p.locator(".sum")).toHaveText("149.150 ₽");
@@ -111,7 +114,7 @@ async function seed(p: Page) {
   await expect(target).toHaveValue("120.000,50");
   await p.locator("form [name=due]").fill("2035-09-10");
   await p.locator("form [name=saved]").fill("37800,15");
-  await click(p, "Сохранить");
+  await saveAtIdle(p, "Сохранить");
   await p.locator("form [name=saved]").waitFor({ state: "hidden" });
   const summary = p.getByText("График накоплений", { exact: true }).first();
   const schedule = summary.locator("..").locator(".row.metric");
@@ -189,7 +192,7 @@ for (const mode of ["light", "dark"] as const)
           ).toBe("none");
           await p.emulateMedia({ reducedMotion: "no-preference" });
         }
-        await click(p, "Применить оформление");
+        await saveAtIdle(p, "Применить оформление");
         await p.locator(".sigForm").waitFor({ state: "hidden" });
         await expect(p.locator(".s2")).toHaveAttribute("data-look", value);
         await expect(p.locator(".s2")).toHaveAttribute("data-theme", mode);
