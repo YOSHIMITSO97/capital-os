@@ -132,3 +132,52 @@ test("Черновик Capture до и после разбора пережив�
   await expect(page.locator(".cap55row").first()).toContainText("Архипелаг");
   await expect(page.locator(".cap55row")).toHaveCount(1);
 });
+test("Копейки защищены при переносе выделения и восстановлении неоднозначного ввода", async ({
+  page,
+}) => {
+  await button(page, "Планирование").click();
+  await button(page, "Финансовые цели").click();
+  await button(page, "Добавить цель").click();
+  const field = page.locator("form [name=target]");
+  await field.fill("12,34");
+  for (const inputType of ["deleteByDrag", "deleteContent"]) {
+    await field.evaluate((el: HTMLInputElement, inputType) => {
+      el.setSelectionRange(2, 3);
+      el.dispatchEvent(
+        new InputEvent("beforeinput", { bubbles: true, inputType }),
+      );
+      el.setRangeText("", 2, 3, "end");
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType }));
+    }, inputType);
+    await expect(field).toHaveValue("12,34");
+  }
+  await field.fill("1234");
+  await expect(field).toHaveValue("1.234");
+  await expect.poll(async () => (await localDrafts(page)).count).toBe(1);
+  const old = (await localDrafts(page)).revision;
+  await field.evaluate((el: HTMLInputElement) => {
+    el.setRangeText("0", 3, 5, "end");
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertReplacementText",
+      }),
+    );
+  });
+  await expect(field).toHaveValue("1.20");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect
+    .poll(async () => (await localDrafts(page)).revision)
+    .not.toBe(old);
+  await page.reload();
+  await resume(page);
+  await expect(field).toHaveValue("1.20");
+  expect(
+    await field.evaluate((el: HTMLInputElement) => el.validity.customError),
+  ).toBe(true);
+  await field.fill("120");
+  await expect(field).toHaveValue("120");
+  expect(
+    await field.evaluate((el: HTMLInputElement) => el.validity.customError),
+  ).toBe(false);
+});

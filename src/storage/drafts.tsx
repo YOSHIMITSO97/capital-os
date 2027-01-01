@@ -1,4 +1,4 @@
-import {groupRubles} from "../ui/MoneyInput";
+import { groupRubles } from "../ui/MoneyInput";
 import {
   createContext,
   Fragment,
@@ -326,7 +326,12 @@ export function DraftProvider({
 }
 
 type Fields = Record<string, string | boolean>;
-export type FormDraft<T> = { meta: T; fields: Fields; open: number[] };
+export type FormDraft<T> = {
+  meta: T;
+  fields: Fields;
+  open: number[];
+  invalidRubles?: string[];
+};
 function controls(form: HTMLFormElement) {
   return Array.from(
     form.querySelectorAll<
@@ -352,11 +357,15 @@ export function useFormDraft<T>(part: string) {
         else if (typeof v === "string") {
           // Drafts store plain decimals, including legacy ones with a point.
           if (node.hasAttribute("data-rubles")) {
-            if (/^\d{0,14}([,.]\d{0,2})?$/.test(v)) node.value = groupRubles(v.replace(".",","));
-            else {
+            if (
+              !initial.invalidRubles?.includes(node.name) &&
+              /^\d{0,14}([,.]\d{0,2})?$/.test(v)
+            ) {
+              node.value = groupRubles(v.replace(".", ","));
+            } else {
               node.value = v;
               node.setCustomValidity("Проверьте сумму в черновике");
-              node.setAttribute("aria-invalid","true");
+              node.setAttribute("aria-invalid", "true");
             }
           } else node.value = v;
         }
@@ -369,16 +378,25 @@ export function useFormDraft<T>(part: string) {
   );
   const record = (form: HTMLFormElement, meta: T) => {
     const fields: Fields = Object.create(null);
-    for (const node of controls(form))
+    // An ambiguous grouped edit such as "1.20" must never be treated as
+    // a valid legacy decimal merely because the user reopened the draft.
+    const invalidRubles: string[] = [];
+    for (const node of controls(form)) {
+      const rubles = node.hasAttribute("data-rubles");
+      if (rubles && node.validity.customError) invalidRubles.push(node.name);
       fields[node.name] =
         node instanceof HTMLInputElement && node.type === "checkbox"
           ? node.checked
-          : sanitizeCapture(node.hasAttribute("data-rubles") && !node.validity.customError
-            ? node.value.replaceAll(".","") : node.value);
+          : sanitizeCapture(
+              rubles && !node.validity.customError
+                ? node.value.replaceAll(".", "")
+                : node.value,
+            );
+    }
     const open = Array.from(form.querySelectorAll("details")).flatMap(
       (el, i) => (el.open ? [i] : []),
     );
-    updateDraft({ fields, meta, open });
+    updateDraft({ fields, meta, open, invalidRubles });
   };
   return { initial, attach, record, clearDraft };
 }

@@ -114,23 +114,32 @@ export function MoneyInput({ name, value }: { name: string; value?: number }) {
         return;
       }
     }
-    const remove = [
-      "deleteContentBackward",
-      "deleteContentForward",
-      "deleteByCut",
-    ].includes(native.inputType);
+    // Drag, cut and platform-specific range deletions need the same
+    // decimal protection as the Backspace and Delete keys.
+    const remove = native.inputType?.startsWith("delete");
+    const insert = native.inputType?.startsWith("insert");
+    const ambiguousRemoval =
+      !input.value.includes(",") &&
+      /,\d/.test(last.current) &&
+      (!prev || prev.end !== prev.value.length) &&
+      !(
+        prev &&
+        (insert || remove) &&
+        (grouped.test(prev.value) || digits.test(prev.value))
+      );
     // Preserve native insertion even for browsers which omit InputEvent.data.
     const add =
-      prev && native.inputType?.startsWith("insert")
+      prev && insert
         ? input.value.slice(
             prev.start,
             input.value.length - (prev.value.length - prev.end),
           )
         : "";
-    const result =
-      !prev || (prev.start === 0 && prev.end === prev.value.length)
+    const result = ambiguousRemoval
+      ? undefined
+      : !prev || (prev.start === 0 && prev.end === prev.value.length)
         ? editRubles("", 0, 0, input.value, "insertText")
-        : (remove || native.inputType?.startsWith("insert")) &&
+        : (remove || insert) &&
             (grouped.test(prev.value) || digits.test(prev.value))
           ? editRubles(prev.value, prev.start, prev.end, add, native.inputType)
           : !input.value.includes(".") &&
