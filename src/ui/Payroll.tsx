@@ -52,6 +52,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           worked: once && get("worked") ? Number(get("worked")) : undefined,
           norm: once && get("norm") ? Number(get("norm")) : undefined,
           settlement: Number(get("settlement")),
+          settlementNextMonth: f.has("settlementNextMonth"),
           parts: [
             {
               day: Number(get("advanceDay")),
@@ -117,7 +118,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
             </select>
           </label>
           <label>
-            Первый месяц выплат
+            Первый расчётный месяц
             <input
               type="month"
               name="month"
@@ -187,6 +188,10 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           <label>
             Число окончательного расчёта
             <input type="number" name="settlement" min={1} max={31} required />
+          </label>
+          <label>
+            <input type="checkbox" name="settlementNextMonth" /> Окончательный
+            расчёт в следующем месяце
           </label>
           <label>
             Число аванса

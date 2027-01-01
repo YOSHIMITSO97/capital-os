@@ -17,7 +17,39 @@ type Lane =
   | "legacy"
   | "draft";
 type Page = [lane: Lane, slot: number, bytes: number, more: boolean];
-export type PageManifest = { segments: 2; pages: Page[] };
+// Early v2 journals have no counts. New indices seal the expected lengths
+// alongside the stream map. Journals with different semantics must bump the
+// version in the head so older readers fail closed.
+function counts(j: Journal) {
+  return [
+    j.items.length,
+    j.ops.length,
+    j.history.length,
+    j.goals.length,
+    j.limits.length,
+    j.legacy?.entries.length ?? 0,
+    j.capture?.entries.length ?? 0,
+    j.capture?.draft?.length ?? 0,
+    Object.keys(j.signature?.goals ?? {}).length,
+    Object.keys(j.signature?.photos ?? {}).length,
+    j.questRewards?.length ?? 0,
+    j.questRevisions?.length ?? 0,
+  ];
+}
+export type PageManifest = { segments: 2; pages: Page[]; counts?: number[] };
+
+function storedValue(this: unknown, key: string, value: unknown) {
+  // JSON.stringify normally coerces these to null or drops the field.
+  // Optional object properties may be absent. Array elements may not.
+  if (
+    (typeof value === "number" && !Number.isFinite(value)) ||
+    typeof value === "function" ||
+    typeof value === "symbol" ||
+    (value === undefined && Array.isArray(this))
+  )
+    throw Error("Непредставимое поле журнала: " + key);
+  return value;
+}
 const plainBudget = 256 * 1024 * 1024;
 const encodedLimit = 180000;
 const maxDecoded = 524288;
@@ -134,7 +166,7 @@ export async function pack(
     pages.push([lane, slot, raw.length, more]);
   }
   for (const [field, record] of records(j)) {
-    const raw = utf.encode(JSON.stringify(record));
+    const raw = utf.encode(JSON.stringify(record, storedValue));
     try {
       if (raw.length > unitLimit || (length += raw.length) > plainBudget)
         throw new EnvelopeLimit();
@@ -148,7 +180,9 @@ export async function pack(
   }
   // Compaction can move slots. Never reuse a sealed segment at a different
   // index. Repack once, without prior slot hints, when streams shrink.
-  return next === pages.length ? { segments: 2, pages } : null;
+  return next === pages.length
+    ? { segments: 2, pages, counts: counts(j) }
+    : null;
 }
 
 export async function unpack(
@@ -157,7 +191,12 @@ export async function unpack(
   read: (slot: number) => Promise<Bytes>,
   remember: (slot: number, key: string, raw: Bytes) => Promise<void>,
 ) {
-  if (!Array.isArray(index.pages) || index.pages.length !== count)
+  if (
+    index.segments !== 2 ||
+    !Array.isArray(index.pages) ||
+    index.pages.length !== count ||
+    Object.keys(index).some((k) => !["segments", "pages", "counts"].includes(k))
+  )
     throw Error("Повреждён индекс страниц");
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const seen = new Set<number>(),
@@ -213,7 +252,18 @@ export async function unpack(
         !Array.isArray(record.ops) ||
         !Array.isArray(record.history) ||
         record.ops.length ||
-        record.history.length
+        record.history.length ||
+        record.signature?.goals !== undefined ||
+        record.signature?.photos !== undefined ||
+        (record.capture &&
+          (!Array.isArray(record.capture.entries) ||
+            record.capture.entries.length ||
+            (record.capture.draft !== undefined &&
+              (!Array.isArray(record.capture.draft) ||
+                record.capture.draft.length)))) ||
+        (record.legacy &&
+          (!Array.isArray(record.legacy.entries) ||
+            record.legacy.entries.length))
       )
         throw Error("Некорректный заголовок");
       result = record as Journal;
@@ -264,6 +314,11 @@ export async function unpack(
     }
   }
   if (!result || lanePart) throw Error("Неполный журнал");
+  if (
+    index.counts !== undefined &&
+    JSON.stringify(index.counts) !== JSON.stringify(counts(result))
+  )
+    throw Error("Расхождение количества записей при восстановлении");
   result.capture?.entries.reverse();
   return result;
 }

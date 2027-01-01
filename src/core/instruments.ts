@@ -32,6 +32,7 @@ export function units(id:string,s:string){
   return n;
 }
 export function formatUnits(n:bigint){
+  if(n<0n)throw Error("Проверьте количество");
   const tail=String(n%scale).padStart(8,"0").replace(/0+$/,"");
   return String(n/scale)+(tail?","+tail:"");
 }
@@ -42,6 +43,7 @@ export function markedValue(q:bigint,price:number){
   return n;
 }
 export function proportional(value:number,part:bigint,all:bigint){
+  if(!Number.isSafeInteger(value)||value<0)throw Error("Проверьте оценку актива");
   if(part<=0n||part>all)throw Error("Недостаточно единиц для продажи");
   return Number((BigInt(value)*part+all/2n)/all);
 }

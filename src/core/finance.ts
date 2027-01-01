@@ -61,3 +61,8 @@ export function fibonacci(low: number, high: number) {
     value: ratio === 1 ? low : high - span * ratio,
   }));
 }
+
+// Percent for a positive base only. Defer rounding to display.
+export function percentOf(amount: number, base: number) {
+  return base > 0 ? (amount / base) * 100 : null;
+}

@@ -58,6 +58,9 @@ export function Liquidity(
           Минимум до поступлений<b>{rubles(minimum)}</b>
         </div>
         <div className="sigRow">
+          Минимум на конец дня<b>{rubles(result.minimumClosing)}</b>
+        </div>
+        <div className="sigRow">
           Свободные средства
           <b>
             {unknown.length || unlinked.length ? "Уточните план" : rubles(free)}

@@ -22,7 +22,8 @@ export function budgetHealth(p: ReturnType<typeof plan>) {
     }
   }
   const outflow = expenses + loans;
-  const incompleteDebt = p.futurePayment || p.undated || p.missing || !!p.current?.unknown.length;
+  const incompleteDebt =
+    p.estimatedCards || p.futurePayment || p.undated || p.missing || !!p.current?.unknown.length;
   // Floor rather than round up a ratio that is just under 100%.
   const coverage = !outflow || incompleteDebt ? null :
     income >= outflow ? 100 : Number(income * 100n / outflow);

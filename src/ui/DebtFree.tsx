@@ -46,6 +46,7 @@ export function DebtFree({j, asOf}: {j: Journal; asOf: string}) {
             <div className="row metric">
               <span>Прогноз погашения</span><b>{dateLabel(data.result.lastDate)}</b>
             </div>
+            {data.result.schedule.some(row => row.estimatedCards.length) && <p role="alert">После срока выписки взносы по карте являются оценкой. Сверьте график с банком.</p>}
             <p>Проценты за срок · {rubles(data.result.cost)}</p>
             {data.method==="custom" ? <p>Ваша очередь доплат</p> : <p>{data.method === "rate" ? "Сначала высокая ставка" : "Сначала малый остаток"} · минимум процентов среди завершённых вариантов при одинаковом бюджете.</p>}
             {data.alternatives.map(a=><small key={a.method} style={{display:"block"}}>{a.method==="rate"?"По ставке":"По остатку"} · {rubles(a.cost)} процентов · до {dateLabel(a.end)}</small>)}

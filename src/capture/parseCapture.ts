@@ -23,6 +23,7 @@ export type Candidate = {
   amount?: number;
   currency?: string;
   date?: string;
+  invalidDate?: boolean; // Transient: a supplied but invalid statement date.
   fields: Record<string, string>;
   estimated?: boolean;
   schedule?: { date: string; amount: number }[];
@@ -948,9 +949,10 @@ function prepare(c: Candidate, s: string, today: string) {
       (x) =>
         !(["asset", "buy", "sell"].includes(c.kind) && x === c.fields.ticker),
     );
-  if (currencies.length > 1)
+  if (currencies.length > 1) {
+    c.fields.conflict_currency = currencies.join(" / ");
     note(c, "Проверьте валюты и разделите суммы по валютам");
-  else if (currencies.length === 1) c.currency = currencies[0];
+  } else if (currencies.length === 1) c.currency = currencies[0];
   if (/\[скрыто\]/.test(s)) note(c, "Часть реквизитов скрыта. Проверьте сумму");
   return dates(c, v, today);
 }

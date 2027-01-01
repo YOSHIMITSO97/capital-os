@@ -21,6 +21,8 @@ import {
   names,
   makeRows,
   partitionRows,
+  otherDraftRows,
+  reviewLinks,
   commitReady,
   undo,
   pos,
@@ -259,7 +261,10 @@ export type CaptureEntry = "voice" | "text" | "documents" | "photos" | "table";
 type Props = {
   entry?: CaptureEntry;
   journal: Journal;
-  save: (j: Journal, done: () => void) => void;
+  save: (
+    j: Journal | (() => Promise<Journal>),
+    done: (saved: Journal) => void,
+  ) => void;
   hidden: boolean;
   navigate: (s: string) => void;
   busy: boolean;
@@ -296,7 +301,9 @@ export function Capture({
     restoreFiles || (initial?.composing ?? !!initial?.text),
   );
   const [suggestions, suggest] = useState<Candidate[] | null>(null);
-  const [rows, set] = useState<Row[]>(initial?.rows || j.capture?.draft || []),
+  const [rows, set] = useState<Row[]>(() =>
+      reviewLinks(j, initial?.rows || j.capture?.draft || []),
+    ),
     [text, write] = useState(initial?.text || ""),
     [page, view] = useState(0),
     [err, warn] = useState(""),
@@ -935,9 +942,9 @@ export function Capture({
   function confirmBatch() {
     if (busy || pending || waiting || !ready.length || result.error || hasInput)
       return;
-    void run(async () => {
-      const next = await commitReady(context, rows);
-      save(next, () => {
+    save(
+      () => commitReady(context, rows),
+      (next) => {
         const remaining = next.capture?.draft;
         set(remaining || []);
         clearDraft();
@@ -952,8 +959,8 @@ export function Capture({
             ready.length +
             (remaining?.length ? " · в черновике " + remaining.length : ""),
         );
-      });
-    });
+      },
+    );
   }
   function discard() {
     if (!confirm("Отменить импорт и очистить черновик этого пакета?")) return;
@@ -968,9 +975,14 @@ export function Capture({
       view(0);
       window.scrollTo(0, 0);
     };
-    if (j.capture?.draft?.length)
-      save({ ...j, capture: { ...j.capture, draft: undefined } }, reset);
-    else reset();
+    if (j.capture?.draft?.length) {
+      const kept = otherDraftRows(j, rows);
+      const draft = kept.length ? reviewLinks(j, kept) : undefined;
+      save({ ...j, capture: { ...j.capture, draft } }, () => {
+        reset();
+        if (draft) set(draft);
+      });
+    } else reset();
   }
   if (hidden)
     return (
@@ -1202,8 +1214,19 @@ export function Capture({
                             "Отменить последний импорт? Более поздние изменения защищены.",
                           )
                         )
-                          void run(async () =>
-                            save(await undo(j), () => warn("Импорт отменён")),
+                          save(
+                            () => undo(j),
+                            (next) => {
+                              // Keep locally edited fields while detaching the same
+                              // references as the persisted review draft.
+                              set((current) =>
+                                current === j.capture?.draft
+                                  ? next.capture?.draft || []
+                                  : reviewLinks(next, current),
+                              );
+                              if (a.created.includes(preferred)) prefer("");
+                              warn("Импорт отменён");
+                            },
                           );
                       }}
                     >
@@ -1380,7 +1403,10 @@ export function Capture({
                 <button
                   disabled={hasInput}
                   onClick={() => {
-                    const draft = rows.map(clean);
+                    const draft = reviewLinks(j, [
+                      ...otherDraftRows(j, rows),
+                      ...rows.map(clean),
+                    ]);
                     save(
                       { ...context, capture: { ...context.capture, draft } },
                       () => {

@@ -1,3 +1,4 @@
+import { snapshotFile } from "../storage/fileFormat";
 import {DraftProvider} from "../storage/drafts";
 import { Signature,tabIds,tabLabels,navIcons } from "../signature/Signature";
 import { MobileAcceptance } from "../signature/MobileAcceptance";
@@ -51,7 +52,7 @@ import {
 } from "../storage/local";
 import { lease, personalVault } from "../storage/vault";
 import { remote, synced, synchronize, unseal } from "../storage/sync";
-import { blank, migrate, project, type Journal } from "../core/journal";
+import { blank, migrate, project, validateEdit, type Journal } from "../core/journal";
 import { moscow } from "../core/time";
 import { Finance } from "./Finance";
 import "./personal.css";
@@ -350,6 +351,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             void navigator.storage?.persist?.().catch(() => {});
           } else {
             let candidate: Box;
+            let imported: Journal | undefined;
             if (mode === "import") {
               if (!online || db.legacy) throw Error();
               const file = await readBackup(
@@ -359,6 +361,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               );
               keys = file.keys;
               candidate = file.box;
+              imported = file.journal;
             } else {
               const data =
                 mode === "remote" && online ? await remote(guard) : box;
@@ -373,7 +376,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               candidate = data;
               keys = await Keys.unlock(data, password, byKey);
             }
-            const journal = await unseal(keys, candidate);
+            const journal = imported ?? await unseal(keys, candidate);
             guard();
             if (!first && !byKey && (paired || online) && mode !== "import")
               pendingAccount.current = accountProof(password, candidate.master.salt);
@@ -480,15 +483,28 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     const timer = setTimeout(sync, 1800);
     return () => clearTimeout(timer);
   }, [change, online, rejected]);
-  function save(journal: Journal, done: () => void) {
-    try {
-      project(journal);
-    } catch (e) {
-      warn(e instanceof Error ? e.message : "Проверьте значения");
+  function save(
+    input: Journal | (() => Promise<Journal>),
+    done: (saved: Journal) => void,
+  ) {
+    if (mutex.current) {
+      warn("Идёт другая операция. Изменение не записано. Повторите после её завершения.");
       return;
     }
+    // Reserve the writer before Capture computes the asynchronous undo
+    // fingerprint. Otherwise debounced sync can take the writer in between
+    // confirmation and commit, silently discarding the user's request.
     void run("Сохранение", async () => {
       if (!live || conflict) throw Error();
+      let journal: Journal;
+      try {
+        journal = typeof input === "function" ? await input() : input;
+        validateEdit(journal, live.journal);
+      } catch (e) {
+        warn(e instanceof Error ? e.message : "Проверьте значения");
+        return;
+      }
+      guard();
       const next = await live.keys.save(
         journal,
         live.slot.box.revision + 1,
@@ -496,7 +512,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       );
       await install(live.keys, edited(live.slot, next), journal);
       rejectSave(false);
-      done();
+      done(journal);
       say("Сохранено на устройстве");
     });
   }
@@ -721,7 +737,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
                   <button
                     key={p.change}
                     className="link"
-                    onClick={() => download(JSON.stringify({ snapshot: p }), p)}
+                    onClick={() => download(snapshotFile(p), p)}
                   >
                     № {p.revision} · {moscow(p.date)} ↓
                   </button>
@@ -829,7 +845,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       <p>Последняя проверенная внешняя копия · {stamp(slot!.backup)}</p>
       <p>
         Скачайте файл в независимое место. Затем выберите сохранённый файл для
-        проверки. Синхронизация не заменяет копию.
+        проверки. Синхронизация не заменяет копию. Новые файлы требуют версии 0.5.6 или новее.
       </p>
       <button
         className="primary"
@@ -853,7 +869,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
             void run("Проверка", async () => {
               if (file.size > fileLimit) throw Error();
               const data = JSON.parse(await file.text());
-              await keys.checkBackup(data);
+              project(await keys.checkBackup(data));
               if (data.box.tag !== box!.tag) throw Error();
               const next = {
                 ...slot!,
@@ -890,7 +906,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           key={p.change}
           onClick={() =>
             void run("Экспорт", async () => {
-              const text = JSON.stringify({ snapshot: p });
+              const text = snapshotFile(p);
               guard();
               download(text, p);
             })

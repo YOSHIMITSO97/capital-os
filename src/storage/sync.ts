@@ -26,7 +26,9 @@ async function request(guard: Guard, body?: string, ref?: string) {
     window.dispatchEvent(new Event("capital-denied"));
   }
   guard();
-  if (!response.ok && response.status !== 409) throw Error("Сервер недоступен");
+  const missingSegments = body && !ref && response.status === 412;
+  if (!response.ok && response.status !== 409 && !missingSegments)
+    throw Error("Сервер недоступен");
   return response;
 }
 async function pool(
@@ -131,21 +133,35 @@ export async function synchronize(slot: Slot, keys: Keys, guard: Guard) {
     }
   } else if (slot.base) throw Error("Пропал серверный снимок");
   if (!slot.dirty) throw Error();
-  await pool(slot.box.refs ?? [], async (ref, i) => {
-    if (other?.refs?.includes(ref)) return;
-    const part = slot.box.chunks?.[i];
+  const refs = slot.box.refs ?? [];
+  const existing = new Set(other?.refs);
+  const index = new Map(refs.map((ref, i) => [ref, i]));
+  const upload = async (ref: string) => {
+    const part = slot.box.chunks?.[index.get(ref)!];
     if (!part || (await chunkId(part)) !== ref) throw Error();
     if ((await request(guard, JSON.stringify(part), ref)).status !== 204)
       throw Error();
-  });
-  const result = await request(
-    guard,
-    JSON.stringify({
-      base: slot.base,
-      baseTag: slot.baseTag,
-      box: manifest(slot.box),
-    }),
+  };
+  await pool(
+    refs.filter((ref) => !existing.has(ref)),
+    upload,
   );
+  const packet = JSON.stringify({
+    base: slot.base,
+    baseTag: slot.baseTag,
+    box: manifest(slot.box),
+  });
+  let result = await request(guard, packet);
+  if (result.status === 412) {
+    // The replica reports at least one referenced segment missing. A segment
+    // reused from our cache may be absent despite its reference in the head.
+    // Restage the skipped parts once. Never advance the expected base on retry.
+    const skipped = refs.filter((ref) => existing.has(ref));
+    if (skipped.length) {
+      await pool(skipped, upload);
+      result = await request(guard, packet);
+    }
+  }
   if (result.status === 409) {
     const conflict = await remote(guard);
     if (conflict) return { conflict };

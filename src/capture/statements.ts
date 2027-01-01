@@ -389,12 +389,17 @@ function dateValue(raw: string, excel: boolean, y1904: boolean) {
   )
     return iso;
 }
+const currencyToken = /₽|€|\$|руб(?:лей|ля|ль)?\.?|rub|usd|eur|cny/gi;
 // A single 3-digit separator is ambiguous for imported money. No silent rounding.
 function decimal(raw: string, places = 2, excel = false) {
+  // A currency marker between two numbers is not a thousands separator.
+  if (raw.split(currencyToken).filter((part) => /\d/.test(part)).length > 1)
+    return;
   let s = raw
     .toLowerCase()
     .trim()
-    .replace(/(?:₽|€|\$|руб(?:лей|ля|ль)?\.?|rub|usd|eur|cny|%)/g, "")
+    .replace(currencyToken, "")
+    .replace(/%/g, "")
     .trim()
     .replace(/−/g, "-")
     .replace(/^\(([^()]+)\)$/, "-$1");
@@ -426,9 +431,10 @@ function product(a: string, b: string, shift = 0) {
 function detectCurrency(s: string) {
   if (!s) return;
   const x = s.toUpperCase().replace(/\s|\./g, "");
+  if (/^РУБ(?:ЛЕЙ|ЛЯ|ЛЬ)?$/.test(x)) return "RUB";
   return (
     (
-      { РУБ: "RUB", "₽": "RUB", RUR: "RUB", "€": "EUR", $: "USD" } as Record<
+      { "₽": "RUB", RUR: "RUB", "€": "EUR", $: "USD" } as Record<
         string,
         string
       >
@@ -565,13 +571,34 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       issue(
         "В строке указаны и сумма операции, и остаток. Уточните назначение столбцов",
       );
-    if (values.date) c.date = dateValue(values.date, excel, is1904);
+    if (values.date) {
+      c.date = dateValue(values.date, excel, is1904);
+      if (!c.date) c.invalidDate = true;
+    }
     if (!c.date)
       issue(values.date ? "Уточните дату операции" : "Нужна дата записи");
     if (c.date && c.date > today)
       issue("Будущая дата. Проверьте, является ли это планом");
-    if (values.currency) c.currency = detectCurrency(values.currency);
-    if (values.currency && !c.currency) issue("Уточните валюту");
+    // Gather units before parsing strips currency tokens or computes the
+    // total from quantity and price. Descriptions and tickers are not units.
+    const currencies = new Set<string>();
+    const declared = detectCurrency(values.currency || "");
+    if (declared) currencies.add(declared);
+    const collectCurrency = (value?: string) => {
+      for (const token of value?.match(currencyToken) || []) {
+        const code = detectCurrency(token);
+        if (code) currencies.add(code);
+      }
+    };
+    for (const key of [
+      "amount",
+      "debit",
+      "credit",
+      "balance",
+      "debt",
+      "market",
+    ] as const)
+      collectCurrency(values[key]);
     for (const k of [
       "bank",
       "broker",
@@ -638,6 +665,7 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       "amortization",
     ] as const) {
       if (!values[k]) continue;
+      collectCurrency(values[k]);
       if (
         values[k].includes("%") &&
         ![
@@ -778,7 +806,7 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
       if (Number(dr) && Number(cr))
         issue("Списание и зачисление указаны одновременно");
       else if (Number(dr) || Number(cr)) {
-        raw = Number(dr) ? dr : cr;
+        raw = Number(dr) ? values.debit : values.credit;
         sign = Number(dr) ? -1 : 1;
         if (values.amount) issue("Выберите источник суммы операции");
       }
@@ -813,10 +841,6 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
           issue(
             "Проверьте овердрафт. Сохраните отрицательный остаток в черновике для сверки",
           );
-        const cur = detectCurrency(raw.replace(/[\d\s.,()+−-]/g, ""));
-        if (cur && c.currency && cur !== c.currency)
-          issue("Не совпадают валюты");
-        else if (cur) c.currency = cur;
       }
     }
     if (
@@ -827,6 +851,11 @@ export function parseGrid(grid: Grid, today: string): Candidate[] {
     )
       issue("Долг выше лимита. Сверьте данные");
     if (c.amount === undefined) issue("Проверьте денежную сумму");
+    if (currencies.size > 1 || (values.currency && !declared)) {
+      c.fields.conflict_currency =
+        currencies.size > 1 ? [...currencies].join(" / ") : "Неизвестная валюта";
+      if (currencies.size > 1) issue("Не совпадают валюты");
+    } else c.currency = [...currencies][0];
     if (!c.currency) issue("Уточните валюту");
     c.snippet = short(
       "Строка " +

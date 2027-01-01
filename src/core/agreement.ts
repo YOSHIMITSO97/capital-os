@@ -53,7 +53,10 @@ export function debtSchedule(
     );
   const equal = d.contract?.scheme === "principal";
   const length = d.term;
-  if ((equal || reduce) && (!length || length > 600))
+  if (
+    (equal || reduce) &&
+    (!Number.isSafeInteger(length) || length < 1 || length > 600)
+  )
     throw Error("Для пересчёта укажите оставшийся срок до 600 месяцев");
   let balance = d.balance - extra;
   const opening = balance;
@@ -68,9 +71,23 @@ export function debtSchedule(
       ? rounded(BigInt(opening) * rate * a, 120000n * (a - 120000n ** pow))
       : rounded(BigInt(opening), pow);
   }
-  const principalStep = equal
-    ? Math.ceil((reduce ? opening : d.balance) / length)
-    : 0;
+  // MATH-12 applies only to cost-free equal principal installments.
+  // Keep the quoted payment or existing loan rounding for other agreements.
+  const residualAtEnd =
+    equal &&
+    d.type === "Рассрочка" &&
+    d.rate === 0 &&
+    !d.accrued &&
+    !d.contract?.initialInterest &&
+    !d.contract?.fees &&
+    !d.contract?.insurance &&
+    !d.contract?.fullCost;
+  const basis = reduce ? opening : d.balance;
+  let principalStep = 0;
+  if (equal)
+    principalStep = residualAtEnd
+      ? Number(BigInt(basis) / BigInt(length))
+      : Math.ceil(basis / length);
   const rows = [];
   let total = extra;
   for (let i = 0; i < 600 && (balance > 0 || (!i && d.accrued)); i++) {
@@ -82,10 +99,10 @@ export function debtSchedule(
     const interest = rounded(BigInt(balance) * rate, 120000n);
     const principal = Math.min(
       balance,
-      equal
-        ? principalStep
-        : reduce && i === length - 1
-          ? balance
+      (residualAtEnd || reduce) && i === length - 1
+        ? balance
+        : equal
+          ? principalStep
           : fixed - interest,
     );
     if (principal <= 0 && balance > 0)
@@ -107,7 +124,9 @@ export function refinancing(
   fees: number,
 ) {
   if (
-    ![months, payment, fees].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    ![currentCost, months, payment, fees].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) ||
     !payment ||
     !months ||
     months > 600

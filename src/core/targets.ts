@@ -35,14 +35,14 @@ export function savingPath(
   date(asOf);
   date(g.due);
   positive(g.target);
-  check(
-    Number.isSafeInteger(monthly) &&
-      monthly >= 0 &&
-      (!g.linked || items.has(g.linked)),
-  );
+  check(Number.isSafeInteger(monthly) && monthly >= 0);
+  if (g.linked) {
+    const kind = items.get(g.linked)?.kind;
+    check(kind === "account" || kind === "asset");
+  }
   const progress = goalProgress(g, items, asOf);
   const { saved, months, pace } = progress;
-  sum([saved]);
+  check(Number.isSafeInteger(saved) && saved >= 0);
   const left = Math.max(0, sum([g.target, -saved]));
   const required = !left ? 0 : months ? pace : null;
   const count = left === 0 ? 0 : monthly ? ceil(left, monthly) : null;
@@ -61,6 +61,7 @@ export function savingPath(
   if (opening) {
     date(opening.date);
     check(opening.date <= asOf && opening.date <= g.due);
+    check(Number.isSafeInteger(opening.saved) && opening.saved >= 0);
     const total = distance(opening.date, g.due) + 1;
     const elapsed = asOf > g.due ? total : distance(opening.date, asOf);
     const need = Math.max(0, sum([g.target, -opening.saved]));
@@ -108,13 +109,16 @@ export function capitalPath(
     firstProjectedMonth: p.rows.find((r) => r.wealth >= target)?.m ?? null,
     firstCashGap: p.rows.find((r) => r.liquid < 0)?.m ?? null,
     incomplete:
-      p.missing ||
+      p.missing || p.undated || p.futurePayment || !!p.current?.unknown.length ||
+      p.rows.slice(0, i + 1).some(r => r.estimatedCards.length > 0) ||
       !p.rows.slice(0, i + 1).some((r) => r.income) ||
       !p.rows.slice(0, i + 1).some((r) => r.expenses),
-    points: p.rows.slice(0, i + 1).map((r, k) => ({
-      month: r.m,
-      wealth: r.wealth,
-      adjusted: sum([r.wealth, extra * (k + 1)]),
-    })),
+    points: p.rows.slice(0, i + 1).map((r, k) => {
+      // The product can exceed the safe range even if negative wealth
+      // brings the adjusted value back into range.
+      const adjusted = Number(BigInt(r.wealth) + BigInt(extra) * BigInt(k + 1));
+      check(Number.isSafeInteger(adjusted));
+      return { month: r.m, wealth: r.wealth, adjusted };
+    }),
   };
 }

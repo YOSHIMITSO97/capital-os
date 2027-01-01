@@ -189,17 +189,26 @@ test("HTML offers recovery even when the offline JS bundle is missing", async ({
 }) => {
   await page.goto("/#demo");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  const removed = await page.evaluate(async () => {
+  // The cache also contains optional lazy modules. Their order depends on
+  // content hashes. Exercise a missing boot module on every build.
+  const entry = await page.locator('script[type="module"][src]').evaluate(
+    (node: HTMLScriptElement) => new URL(node.src).pathname,
+  );
+  expect(entry).toMatch(/^\/assets\/.*\.js$/);
+  const removed = await page.evaluate(async (entryPath) => {
+    let count = 0;
     for (const name of await caches.keys()) {
       if (!name.startsWith("capital-staging-")) continue;
       const cache = await caches.open(name);
-      const js = (await cache.keys()).find((r) =>
-        /^\/assets\/.*\.js$/.test(new URL(r.url).pathname),
-      );
-      if (js) return cache.delete(js);
+      for (const request of await cache.keys()) {
+        if (new URL(request.url).pathname !== entryPath) continue;
+        if (!(await cache.delete(request)) || (await cache.match(request)))
+          throw Error("Failed to remove the boot module");
+        count++;
+      }
     }
-    return false;
-  });
+    return count > 0;
+  }, entry);
   expect(removed).toBe(true);
   await context.setOffline(true);
   await page.reload();

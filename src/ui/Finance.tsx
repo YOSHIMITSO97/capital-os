@@ -1,3 +1,4 @@
+import { percentOf } from "../core/finance";
 import {useFormDraft} from "../storage/drafts";
 import { ContractFields, ContractSummary, readContract } from "./Contract";
 import {Hint} from "./Details";
@@ -77,10 +78,10 @@ const entryFields: Record<Movement, string> = {
   buy: "Потрачено на актив",
   sell: "Получено от продажи",
 };
-const pct = (n: number, d: number) =>
-  d > 0
-    ? ((100 * n) / d).toLocaleString("ru", { maximumFractionDigits: 1 }) + "%"
-    : "—";
+const pct = (n: number, d: number) => {
+  const ratio = percentOf(n, d);
+  return ratio === null ? "—" : ratio.toLocaleString("ru", { maximumFractionDigits: 1 }) + "%";
+};
 const period = (m: string) => m.slice(5) + "." + m.slice(0, 4);
 function field(
   title: string,
@@ -886,6 +887,7 @@ export function Finance({
               С {period(first)} · после оставшихся платежей текущего месяца.
             </Hint>
             {(outlook.undated || !!outlook.current?.unknown.length) && <p role="alert">График приблизительный. Для долгов без даты предполагаем платёж первого числа следующего месяца.</p>}
+            {outlook.estimatedCards && <p role="alert">После срока выписки взносы по карте указаны для симуляции. Проверьте новый минимум в банке.</p>}
             {outlook.futurePayment && <p role="alert">Будущие ручные платежи могут совпадать с графиком. В прогнозе учтён только расчётный график будущих месяцев.</p>}
             {outlook.missing && (
               <p role="alert">
@@ -1711,6 +1713,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
     return <article role="alert">{safety}</article>;
   return (
     <article>
+      {safety.estimatedCards && <p role="alert">Резерв и распределение приблизительны. Взносы по карте после срока выписки рассчитаны по прежней сумме.</p>}
       <details>
         <summary>Резерв при потере дохода</summary>
         <Hint label="Как рассчитан резерв">
@@ -1848,7 +1851,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
                       </div>
                     ))}
                 </details>
-                {a.partial && (
+                {a.partial && !a.estimatedCards && (
                   <p role="alert">
                     Нет плановых доходов или расходов. Расчёт неполный.
                   </p>

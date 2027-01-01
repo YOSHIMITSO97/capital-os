@@ -188,8 +188,37 @@ export function liquidity(
   });
   const minimum = Math.min(...days.map((d) => d.low));
   const deficit = Math.max(0, -minimum);
+  // Incoming cash can cover a negative intraday balance by close.
+  // Keep the conservative warning and report the two measures separately.
+  const minimumClosing = Math.min(...days.map((d) => d.closing));
+  const pendingOut = sum(days.map((d) => d.out));
+  // Include linked bills and actual debt payments (also on debts fully
+  // cleared this month). Both already reduced the current liquid balance.
+  const paidOut = sum([
+    ...review.rows
+      .filter((r) => r.kind === "expense" && r.date <= end)
+      .map((r) => r.fact),
+    ...j.ops
+      .filter(
+        (o) =>
+          !o.void &&
+          !o.plan &&
+          o.kind === "payment" &&
+          o.date.startsWith(month) &&
+          o.date <= asOf,
+      )
+      .map((o) => sum([o.amount, o.interest, o.fee, o.fine])),
+  ]);
   return {
     days,
+    minimumClosing,
+    closingDeficit: Math.max(0, -minimumClosing),
+    closingGap: days.find((d) => d.closing < 0)?.date,
+    closing: cash,
+    paidOut,
+    pendingOut,
+    obligations: sum([paidOut, pendingOut]),
+    availableAfterObligations: sum([base.liquid, -pendingOut]),
     minimum,
     deficit,
     gap: days.find((d) => d.low < 0)?.date,

@@ -108,7 +108,8 @@ function distribute(
     periods,
     reserveGap: Math.max(0, sum([reserve, -floor[0]])),
     unassigned: budget[12] - assigned,
-    partial: !p.rows.some((r) => r.income) || !p.rows.some((r) => r.expenses),
+    estimatedCards: p.estimatedCards,
+    partial: p.estimatedCards || !p.rows.some((r) => r.income) || !p.rows.some((r) => r.expenses),
   };
 }
 
@@ -156,6 +157,7 @@ export function runway(j: Journal, months: number, asOf = today()) {
   const gap = rows.findIndex((r) => r.left < 0);
   return {
     rows,
+    estimatedCards: p.estimatedCards,
     unknown: [...new Set([...(p.current?.unknown ?? []), ...p.opening.debts.filter(d=>!d.due && (d.balance || d.accrued)).map(d=>d.name)])],
     available: p.base.liquid,
     remainder: sum([p.base.liquid, -current.closing]),

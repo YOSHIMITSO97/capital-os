@@ -1,4 +1,4 @@
-import { dueInMonth } from "./schedule";
+import { clampedDate, dueInMonth } from "./schedule";
 import { reconcile } from "./reconcile";
 import { calendar, type CashEvent } from "./calendar";
 import { forecast, project, sum, type Journal } from "./journal";
@@ -23,6 +23,7 @@ export function plan(
     due: d.due.slice(0, 7) > month ? d.due : first + "-" +
       String(Math.min(lastDay,Number(d.due.slice(-2)) || 1)).padStart(2,"0"),
     scheduledDay: Number(d.due.slice(-2)) || 1,
+    statementDue: d.due,
   }));
   const schedule = forecast(
     debts,
@@ -64,6 +65,7 @@ export function plan(
     wealth = sum([wealth, income, -expenses, -interest]);
     return {
       m,
+      estimatedCards: loan?.estimatedCards ?? [],
       timeline,
       events,
       income,
@@ -85,6 +87,7 @@ export function plan(
     first,
     rows,
     undated, futurePayment,
+    estimatedCards: rows.some(r => r.estimatedCards.length > 0),
     empty: !rows.some((r) => r.income || r.expenses),
     missing: debts.some((d) => (d.balance || d.accrued) && !d.payment),
   };
@@ -99,7 +102,7 @@ export function scenario(
     const events: CashEvent[] = [
       ...r.events,
       { date: r.m + "-01", kind: "expense", amount: expenses },
-      { date: r.m + "-31", kind: "income", amount: income },
+      { date: clampedDate(r.m, 31), kind: "income", amount: income },
     ];
     const timeline = calendar(r.m, sum([r.liquid, -r.flow, offset]), events);
     offset = sum([offset, income, -expenses]);
@@ -252,7 +255,7 @@ export function compareDecisions(
       });
     }
   }
-  const incomplete = p.futurePayment || p.undated || p.missing || !!p.current?.unknown.length;
+  const incomplete = p.estimatedCards || p.futurePayment || p.undated || p.missing || !!p.current?.unknown.length;
   const eligible = options.filter(o=>!o.shortfall && !incomplete && before>=reserve);
   const best = Math.max(...eligible.map(o=>o.wealth));
   return options.map(o=>({...o,before,reserve,incomplete,unallocated:cash-o.used,afterDecision:sum([start.liquid,-o.used]),
