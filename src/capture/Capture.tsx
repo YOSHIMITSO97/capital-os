@@ -1092,15 +1092,6 @@ export function Capture({
               <Trash2 size={16} /> Очистить
             </button>
           </div>
-          {suggestions && (
-            <small role="status">
-              Найдено {suggestions.length} ·{" "}
-              {Array.from(new Set(suggestions.map((c) => names[c.kind])))
-                .slice(0, 6)
-                .join(", ")}
-              . Проверьте текст перед разбором.
-            </small>
-          )}
           <div className="sigRow capMode">
             <button
               data-system-paste=""
@@ -1125,6 +1116,16 @@ export function Capture({
               )}
             </button>
           </div>
+          {/* Late results must not move the primary action under a finger. */}
+          {suggestions && (
+            <small role="status">
+              Найдено {suggestions.length} ·{" "}
+              {Array.from(new Set(suggestions.map((c) => names[c.kind])))
+                .slice(0, 6)
+                .join(", ")}
+              . Проверьте текст перед разбором.
+            </small>
+          )}
           <small>
             {replacing
               ? "Новый разбор заменит записи последнего сообщения, включая их правки. "

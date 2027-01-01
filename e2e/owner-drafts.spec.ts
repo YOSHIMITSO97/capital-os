@@ -87,11 +87,18 @@ test("Незаписанный договор остаётся локальны�
     .poll(() => localDrafts(page))
     .toMatchObject({ count: 1, leak: false, safe: true });
   await page.reload();
+  // The local preview declines PUT and temporarily disables the form during
+  // its background sync. Assert draft contents before cancelling at idle.
+  const attempted = page.waitForResponse(
+    (res) => res.url().includes("/api/vault") && res.request().method() === "PUT",
+  );
   await resume(page);
   await expect(by("name")).toHaveValue("Архипелаг");
   await expect(by("opening")).toHaveValue("32.560");
   await expect(by("original")).toBeVisible();
   await expect(by("original")).toHaveValue("34.560");
+  await attempted;
+  await expect(button(page, "Отмена")).toBeEnabled();
   await click("Отмена");
   await expect.poll(async () => (await localDrafts(page)).count).toBe(0);
   await expect(page.getByText("Архипелаг")).toHaveCount(0);

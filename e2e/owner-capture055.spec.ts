@@ -141,3 +141,40 @@ test("Capture · очередь документов после перезапу
   await click("Обзор");
   await expect(page.locator(".sum")).toHaveText("1.650 ₽");
 });
+test("Capture · подсказка не сдвигает кнопку разбора под пальцем", async ({
+  page,
+}) => {
+  const box = page.getByLabel("Описание финансов");
+  const action = button(page, "Разобрать");
+  await action.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  // Capture the enabled button before the 500 ms suggestion task can run,
+  // even when a test host is slow. Use the actual browser input handler.
+  const position = await box.evaluate((field: HTMLTextAreaElement, value) => {
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!;
+    set.call(field, value);
+    field.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertText",
+        data: value,
+      }),
+    );
+    const button = field
+      .closest(".capture05")!
+      .querySelector(".capMode button.primary")!;
+    return button.getBoundingClientRect().top + scrollY;
+  }, sample);
+  await expect(page.locator('.capture05 small[role="status"]')).toContainText(
+    "Найдено 5",
+  );
+  const after = await action.evaluate(
+    (el) => el.getBoundingClientRect().top + scrollY,
+  );
+  expect(Math.abs(after - position)).toBeLessThanOrEqual(1);
+  await action.click();
+  await expect(page.locator('[data-stat="0"] strong')).toHaveText("5");
+});
