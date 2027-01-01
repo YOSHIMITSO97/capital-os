@@ -116,7 +116,12 @@ export function MoneyInput({ name, value }: { name: string; value?: number }) {
     }
     // Drag, cut and platform-specific range deletions need the same
     // decimal protection as the Backspace and Delete keys.
-    const remove = native.inputType?.startsWith("delete");
+    const remove =
+      native.inputType?.startsWith("delete") ||
+      (prev &&
+        prev.start !== prev.end &&
+        input.value ===
+          prev.value.slice(0, prev.start) + prev.value.slice(prev.end));
     const insert = native.inputType?.startsWith("insert");
     const ambiguousRemoval =
       !input.value.includes(",") &&

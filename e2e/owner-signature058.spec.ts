@@ -69,8 +69,18 @@ async function seed(p: Page) {
       await expect(dialog).toHaveCount(0);
     }
     await reviewFixture(p);
+    // Let the local preview finish its debounced sync attempt before
+    // composing the next fixture. EF-19 exercises concurrent confirmation.
+    const attempted = p.waitForResponse(
+      (res) =>
+        res.url().endsWith("/api/vault") && res.request().method() === "PUT",
+    );
     await click(p, "Подтвердить импорт");
     await p.getByText("История импорта").first().waitFor();
+    await attempted;
+    await expect(
+      p.getByRole("button", { name: /^Ошибка синхронизации/ }).last(),
+    ).toBeVisible();
     await tab(p, "Обзор");
   }
   await expect(p.locator(".sum")).toHaveText("149.150 ₽");
