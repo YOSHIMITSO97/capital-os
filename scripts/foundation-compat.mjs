@@ -40,6 +40,7 @@ async function client(name, revision) {
 try {
   const main = await client("main", "29ba1b58036806280c10729278413d3e90a2e75d"),
     beta = await client("beta", "cbc1ca10c5f3acbee539f8f3d5e5c909add9daaa"),
+    safe = await client("safe", "a1ffb7352fb74ca12cdb483d610b30ca38c06891"),
     current = await client("current");
   const code = current.recoveryCode(),
     device = current.id();
@@ -117,6 +118,20 @@ try {
     j,
     {
       ...j,
+      ops: [
+        {
+          ...current.defaults,
+          id: "pay",
+          kind: "income",
+          date: "2027-01-08",
+          plan: true,
+          amount: 14500000,
+          from: "a",
+          to: "",
+          category: "Зарплата",
+          payroll: { employer: "Тест", monthly: 16500000, settlementOffset: 1 },
+        },
+      ],
       capture: { entries: [], draft: [] },
       signature: { enabled: true, goals: { a: "test" } },
     },
@@ -130,6 +145,13 @@ try {
     for (const text of [backup, current.snapshotFile(next)]) {
       for (const client of [main, beta])
         await assert.rejects(read(client, text));
+      const fallback = await read(safe, text);
+      assert.deepEqual(fallback, profile);
+      assert.equal(safe.project(fallback).wealth, 40500);
+      assert.equal(
+        safe.project(fallback, "2027-01").plannedIncome,
+        profile.ops.length ? 14500000 : 0,
+      );
       const journal = await read(current, text);
       assert.deepEqual(journal, profile);
       assert.equal(current.project(journal).wealth, 40500);
@@ -145,6 +167,9 @@ try {
   }
   console.log(
     "Current files refused by both old readers. Box rejects main, Beta read-only round trip PASS",
+  );
+  console.log(
+    "0.5.6 read-only recovery, deferred payroll and unknown fields preserved PASS",
   );
   g.lock();
   b.lock();

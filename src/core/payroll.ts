@@ -10,6 +10,8 @@ export type Payroll = {
   worked?: number;
   norm?: number;
   monthly: number;
+  // Only the settlement leg may be due after the earning month.
+  settlementOffset?: 1;
 };
 export type PayrollInput = {
   employer: string;
@@ -22,6 +24,7 @@ export type PayrollInput = {
   norm?: number;
   netOverride?: number;
   settlement: number;
+  settlementNextMonth?: boolean;
   parts: { day: number; amount: number }[];
   shift: Shift;
   repeat: boolean;
@@ -96,7 +99,8 @@ export function salaryPlan(
     { day: x.settlement, amount: final },
     ...x.parts,
   ].map(({ day, amount }, idx) => {
-    const date = clampedDate(x.month, day);
+    const deferred = idx === 0 && x.settlementNextMonth;
+    const date = clampedDate(deferred ? monthAt(x.month, 1) : x.month, day);
     if (Number(date.slice(-2)) !== day)
       throw Error("Выберите число, которое есть в первом месяце");
     if (shiftDay(date, x.shift) < account.date)
@@ -114,9 +118,16 @@ export function salaryPlan(
       shift: x.shift,
       category: idx ? "Аванс" : "Зарплата",
       note: employer,
-      payroll,
+      payroll: deferred
+        ? { ...payroll, settlementOffset: 1 as const }
+        : payroll,
     };
   });
+  // Cut the previous schedule by earning month, independently for each
+  // leg. January's deferred settlement belongs to December even if a bank
+  // holiday moves its effective cash date back across the year boundary.
+  const boundary = (o: Operation) =>
+    o.payroll?.settlementOffset ? monthAt(x.month, 1) : x.month;
   const conflicts = j.ops.filter(
     (o) =>
       !o.void &&
@@ -126,9 +137,9 @@ export function salaryPlan(
         ? o.payroll.employer.toLowerCase() === employer.toLowerCase()
         : o.from === x.from &&
           /^(зарплата|аванс|заработная плата)$/i.test(o.category.trim())) &&
-      (x.repeat || o.date.slice(0, 7) <= x.month) &&
-      ((o.regular && (!o.until || o.until >= x.month)) ||
-        o.date.slice(0, 7) >= x.month),
+      (x.repeat || o.date.slice(0, 7) <= boundary(o)) &&
+      ((o.regular && (!o.until || o.until >= boundary(o))) ||
+        o.date.slice(0, 7) >= boundary(o)),
   );
   if (
     conflicts.length &&
@@ -143,22 +154,21 @@ export function salaryPlan(
         (f) =>
           !f.void &&
           !f.plan &&
-          ((f.planId === o.id && f.date.slice(0, 7) >= x.month) ||
+          ((f.planId === o.id && f.date.slice(0, 7) >= boundary(o)) ||
             (f.planId?.startsWith(o.id + "~") &&
-              f.planId.slice(-7) >= x.month)),
+              f.planId.slice(-7) >= boundary(o))),
       ),
     )
   )
     throw Error(
       "План уже связан с фактической выплатой. Выберите следующий месяц",
     );
-  const until = monthAt(x.month, -1);
   const ops = j.ops.map((o) =>
     !conflicts.includes(o)
       ? o
-      : o.date.slice(0, 7) > until
+      : o.date.slice(0, 7) >= boundary(o)
         ? { ...o, void: true }
-        : { ...o, until },
+        : { ...o, until: monthAt(boundary(o), -1) },
   );
   return {
     net,

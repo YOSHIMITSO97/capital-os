@@ -13,7 +13,7 @@
 
 | Область | Источник и способ проверки |
 |---|---|
-| Финансы | [Проводки](docs/FINANCE.md), [договоры](docs/beta/FINANCE.md), src/core и тесты рядом с модулями |
+| Финансы | [MATH-01…36 и открытые решения](docs/foundation/FINANCE.md), [Проводки](docs/FINANCE.md), [договоры](docs/beta/FINANCE.md), src/core и тесты рядом с модулями |
 | Файлы, реплика, пределы | [Совместимость и откат](docs/foundation/RECOVERY.md), [нагрузка](docs/foundation/SCALE.md), [личная приёмка](docs/beta/PERSONAL.md) |
 | Capture | [Форматы](docs/beta/CAPTURE.md), [возврат](docs/beta/USABILITY.md), src/capture и e2e |
 | Интерфейс | [Защита дизайна](docs/foundation/DESIGN.md), [функции](docs/foundation/FEATURES.md), документы по приёмке на устройстве |

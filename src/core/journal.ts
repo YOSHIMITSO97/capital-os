@@ -1,5 +1,5 @@
 import { dueInMonth } from "./schedule";
-import {units,formatUnits,instruments} from "./instruments";
+import {units,formatUnits,instruments,proportional} from "./instruments";
 import type { Reward } from "./questRewards";
 import type { Revision } from "./quests";
 import { summarize, type Book, type Item, movements } from "./ledger";
@@ -150,7 +150,16 @@ function safe(n: number) {
 const amount = (n: number) => safe(n) >= 0;
 export const sum = (values: number[]) =>
   values.reduce((s, n) => safe(s + n), 0);
-export type Balance = Position & { balance: number; accrued: number; scheduledDay?: number };
+// Only cash costs enter the expense budget. Interest recorded as due
+// changes debt, not spending, until the corresponding payment is posted.
+export function postedExpense(o: Operation) {
+  if (o.plan || o.void) return 0;
+  if (o.kind === "expense") return o.amount;
+  if (o.kind === "refund") return -o.amount;
+  return o.kind === "payment" ? sum([o.interest, o.fee, o.fine]) : 0;
+}
+
+export type Balance = Position & { balance: number; accrued: number; scheduledDay?: number; statementDue?: string };
 export function project(
   j: Journal,
   month = today().slice(0, 7),
@@ -237,6 +246,7 @@ export function project(
     unique("budget:" + l.month + ":" + l.category);
   }
   const breakdown = new Map<string, number>();
+  const saleConflicts = new Map<string, number>();
   let income = 0,
     expenses = 0,
     principal = 0,
@@ -316,6 +326,7 @@ export function project(
         (op.until===undefined||(validDate(op.until+"-01") && op.until>=date.slice(0,7))),
         "Проверьте параметры повторения");
       if (op.payroll) assert(label(op.payroll.employer)&&amount(op.payroll.monthly)&&
+        (op.payroll.settlementOffset===undefined||op.payroll.settlementOffset===1)&&
         [op.payroll.before,op.payroll.withheld,op.payroll.accrued,op.payroll.worked,op.payroll.norm].every(n=>n===undefined||amount(n)),
         "Проверьте начисления");
       for (const _ of dueInMonth(op,month,a.date)) {
@@ -344,14 +355,20 @@ export function project(
       "Недостаточно средств на " + date.split("-").reverse().join("."),
     );
     if (kind === "buy" || kind === "sell") {
-      b!.balance = safe(b!.balance + (kind === "buy" ? total : -op.bookValue!));
+      const before = b!.balance;
+      b!.balance = safe(before + (kind === "buy" ? total : -op.bookValue!));
       assert(b!.balance >= 0, "Списание превышает оценку актива");
       if(b!.instrument){
         const id=b!.instrument, n=units(id,op.quantity??"");
         assert(n>0n,"Укажите количество");
-        const left=units(id,b!.quantity!)+(kind==="buy"?n:-n);
+        const held = units(id,b!.quantity!);
+        const left=held+(kind==="buy"?n:-n);
         assert(left>=0n,"Недостаточно единиц для продажи");
         assert(left!==0n||b!.balance===0,"При полной продаже спишите всю оценку");
+        if (kind === "sell") {
+          const expected = proportional(before, n, held);
+          if (expected !== op.bookValue) saleConflicts.set(op.id, expected);
+        }
         b!.quantity=formatUnits(left);
       }
       if (date.startsWith(month))
@@ -370,8 +387,7 @@ export function project(
     if (kind === "payment") principal = safe(principal + op.amount);
     if (kind === "add" || kind === "subtract")
       adjustments = safe(adjustments + sign * total);
-    const cost =
-      kind === "expense" ? total : kind === "refund" ? -total : charges;
+    const cost = postedExpense(op);
     expenses = safe(expenses + cost);
     if (cost)
       breakdown.set(
@@ -410,6 +426,7 @@ export function project(
     monthly,
     wealth: assets - debt,
     breakdown,
+    saleConflicts,
     income,
     expenses,
     principal,
@@ -422,6 +439,31 @@ export function project(
     flow: sum([free, borrowed, investments]),
   };
 }
+// Never rewrite a historical sale on read. Reject new inconsistent sales
+// and earlier edits which invalidate a later proportional disposal.
+export function validateEdit(next: Journal, previous: Journal) {
+  const { saleConflicts, list } = project(next);
+  // A sum of individually valid lots may no longer fit the quantity
+  // parser. Do not write a position that cannot be traded again.
+  for (const asset of list) {
+    if (asset.instrument && asset.quantity && asset.quantity.split(",")[0].length > 14) {
+      const prior = project(previous).items.get(asset.key);
+      assert(prior?.quantity === asset.quantity, "Превышено допустимое количество инструмента");
+    }
+  }
+  if (!saleConflicts.size) return;
+  const before = project(previous).saleConflicts;
+  const original = new Map(previous.ops.map(o => [o.id, o]));
+  for (const o of next.ops) {
+    if (!saleConflicts.has(o.id)) continue;
+    const prior = original.get(o.id);
+    if (!prior || before.get(o.id) !== saleConflicts.get(o.id) ||
+        prior.bookValue !== o.bookValue || prior.date !== o.date ||
+        prior.quantity !== o.quantity || prior.to !== o.to)
+      throw Error("После изменения не совпадает оценка проданной части. Проверьте сумму списания и предыдущие сделки.");
+  }
+}
+
 export function goalProgress(
   g: Goal,
   items: Map<string, Balance>,
@@ -484,6 +526,7 @@ export function forecast(
     interest: number;
     paid: number;
     payments: { date: string; amount: number }[];
+    estimatedCards: string[];
     extraPayments: { key: string; name: string; amount: number }[];
   }[] = [];
   function pay(d: Balance, cash: number) {
@@ -499,6 +542,11 @@ export function forecast(
   ) {
     const month = monthAt(firstDate.slice(0, 7), months);
     const active = debts.filter((d) => first(d).slice(0, 7) <= month);
+    // A card statement fixes only its own period. Reusing the quoted
+    // instalment in simulations does not make it a confirmed minimum.
+    const estimatedCards = active.filter(d => d.type === "Кредитная карта" &&
+      (d.balance || d.accrued) && d.payment &&
+      !(d.statementDue ?? d.due).startsWith(month)).map(d => d.key);
     const required = sum(
       active.map((d) =>
         mode === "term" || d.balance || d.accrued ? d.payment : 0,
@@ -568,6 +616,7 @@ export function forecast(
     months++;
     schedule.push({
       month,
+      estimatedCards,
       payments,
       extraPayments,
       paid: actuallyPaid,

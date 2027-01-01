@@ -30,6 +30,7 @@ export function Portfolio({journal,month,picker,navigate,save}:{
   return <section className="invest" aria-label="Инвестиционный портфель">
     <div className="marketHead"><h2>Портфель</h2><button onClick={()=>show("")}><Plus size={18}/> Каталог</button></div>
     {picker}
+    {p.saleConflictCount > 0 && <p role="alert">Списание при продаже расходится с долей инструмента. Проверьте предыдущие оценки и сделки до использования итогов.</p>}
     <article className="hero">
       <details className="fold" open><summary>Стоимость портфеля</summary>
       <strong>{rubles(p.value)}</strong>

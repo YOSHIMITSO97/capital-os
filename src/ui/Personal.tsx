@@ -52,7 +52,7 @@ import {
 } from "../storage/local";
 import { lease, personalVault } from "../storage/vault";
 import { remote, synced, synchronize, unseal } from "../storage/sync";
-import { blank, migrate, project, type Journal } from "../core/journal";
+import { blank, migrate, project, validateEdit, type Journal } from "../core/journal";
 import { moscow } from "../core/time";
 import { Finance } from "./Finance";
 import "./personal.css";
@@ -485,7 +485,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   }, [change, online, rejected]);
   function save(journal: Journal, done: () => void) {
     try {
-      project(journal);
+      if (!live) return;
+      validateEdit(journal, live.journal);
     } catch (e) {
       warn(e instanceof Error ? e.message : "Проверьте значения");
       return;

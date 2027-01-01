@@ -1,5 +1,6 @@
 import {
   project,
+  validateEdit,
   defaults,
   classes,
   type Journal,
@@ -216,38 +217,53 @@ function reviewedEvidence(r: Row, confirmedAt?: string): Evidence {
   };
 }
 
-function instrument(r: Candidate) {
-  if (!r.fields.ticker && !r.fields.isin && r.fields.issue && r.fields.quantity)
-    return catalog.find(
-      (i) => i.group === "bond" && i.name === "ОФЗ " + r.fields.issue,
-    );
-  const id = (r.fields.ticker || r.fields.isin || "").trim().toUpperCase();
-  if (!id) return undefined;
-  const found = catalog.filter(
-    (i) => i.symbol.toUpperCase() === id || i.external.toUpperCase() === id,
-  );
-  // A CS2 display symbol can identify multiple wear variants. An explicit full name can disambiguate.
-  if (found.length === 1) return found[0];
-  if (found.length > 1)
-    return found.find(
-      (i) => i.name.toUpperCase() === r.title.trim().toUpperCase(),
-    );
+function resolveInstrument(r: Candidate) {
+  const f = r.fields;
+  const ids = [f.ticker, f.isin]
+    .map((id) => id?.trim().toUpperCase())
+    .filter(Boolean);
+  const issue = f.issue?.trim();
+  const identified = !!(ids.length || (issue && f.quantity));
+  // A ticker is not evidence that a different ISIN belongs to the same asset.
+  // Never invent an alias when the local catalog cannot verify the pair.
+  const found = identified
+    ? catalog.filter(
+        (i) =>
+          (!issue || (i.group === "bond" && i.name === "ОФЗ " + issue)) &&
+          ids.every(
+            (id) =>
+              i.symbol.toUpperCase() === id || i.external.toUpperCase() === id,
+          ),
+      )
+    : [];
+  // A full name can disambiguate a CS2 display symbol shared by wear variants.
+  const known =
+    found.length === 1
+      ? found[0]
+      : found.find(
+          (i) => i.name.toUpperCase() === r.title.trim().toUpperCase(),
+        );
+  const conflict =
+    !known &&
+    ids.length + Number(!!issue) > 1 &&
+    (r.kind === "asset" || dest(r.kind) === "asset")
+      ? "Тикер, ISIN или выпуск не подтверждают один инструмент. Сверьте реквизиты."
+      : "";
+  return { identified, known, conflict };
 }
-function match(r: Candidate, p: Position) {
-  if (pos(r.kind) !== p.kind || p.archived) return false;
+function match(
+  r: Candidate,
+  p: Position,
+  { identified, known, conflict }: ReturnType<typeof resolveInstrument>,
+) {
+  if (pos(r.kind) !== p.kind || p.archived || conflict) return false;
   if (
     p.kind === "debt" &&
     (p.type === "Кредитная карта") !== (r.kind === "card")
   )
     return false;
-  if (
-    r.fields.ticker ||
-    r.fields.isin ||
-    (r.fields.issue && r.fields.quantity)
-  ) {
-    const known = instrument(r);
-    if (known || p.instrument) return !!known && p.instrument === known.id;
-  }
+  if (identified && (known || p.instrument))
+    return !!known && p.instrument === known.id;
   const title = keyName(r.title);
   const last4 = r.fields.last4 || r.fields.contract;
   if (last4 && /\d{4}/.test(p.name) && !p.name.includes(last4)) return false;
@@ -276,6 +292,8 @@ const isSameFact = (a: Row, b: Row) =>
     "interest",
     "ticker",
     "isin",
+    "issue",
+    "early",
     "bookValue",
   ].every((key) => a.fields[key] === b.fields[key]);
 const sameExternalScope = (a: Row, b: Row) =>
@@ -325,7 +343,9 @@ export async function makeRows(
   const rows: Row[] = prior.map((r) => ({ ...r }));
   const day = today();
   const effective = (c: Candidate) =>
-    c.date || (c.kind === "plan" && c.fields.dueDate) || day;
+    c.invalidDate
+      ? ""
+      : c.date || (c.kind === "plan" && c.fields.dueDate) || day;
   const incoming = data.flatMap((d) => d.candidates);
   const withId = incoming.some((c) => !!c.fields.externalId);
   const kinds = new Set<string>(incoming.map((c) => c.kind));
@@ -412,7 +432,8 @@ export async function makeRows(
       }
       const duplicate = seen.has(ref);
       seen.add(ref);
-      const candidates = report.list.filter((p) => match(c, p));
+      const instrument = resolveInstrument(c);
+      const candidates = report.list.filter((p) => match(c, p, instrument));
       const target =
         candidates.length === 1 && f.status !== "Погашено"
           ? candidates[0]
@@ -439,10 +460,10 @@ export async function makeRows(
         pick("account", hint) ||
         (!hint && accounts.find((p) => p.key === j.capture?.preferred)?.key) ||
         "";
-      const known = instrument(c);
+      const { known, identified } = instrument;
       const isTrade = dest(c.kind) === "asset";
       const to =
-        isTrade && (f.ticker || f.isin)
+        isTrade && identified
           ? report.list.find(
               (p) => !!known && p.instrument === known.id && !p.archived,
             )?.key || ""
@@ -476,7 +497,7 @@ export async function makeRows(
                 ? "Сверьте остаток и способ обновления"
                 : same || similar
                   ? "Возможно повторение или другой срез. Проверьте источник."
-                  : (f.ticker || f.isin) && !known
+                  : identified && !known
                     ? "Нет однозначного инструмента в каталоге. Уточните идентификатор или подтвердите ручной учёт без привязки."
                     : "";
       const externalId = f.externalId?.trim();
@@ -500,16 +521,21 @@ export async function makeRows(
         target: target?.key || "",
         accept: false,
         duplicate,
-        conflict,
+        conflict: instrument.conflict || conflict,
         skip: duplicate,
         externalKey,
       };
+      delete row.invalidDate;
       const previous = external.get(externalScope(row));
       if (previous) {
         if (isSameId(row, previous)) row.skip = row.duplicate = true;
-        else
+        else {
+          // A manual correction retains its source fingerprint. Surface the
+          // mismatch on replay, while stage still forbids a second posting.
+          row.skip = row.duplicate = false;
           row.conflict =
             "Одинаковый ID операции при разных данных. Исключите спорную строку и сверьте выписку.";
+        }
       }
       row.evidence = evidence(c, d.source, idx + 1, row.conflict || "");
       index(row);
@@ -560,12 +586,18 @@ const rank = (r: Row) => (!pos(r.kind) ? 1 : r.target ? 2 : 0);
 const executionOrder = (a: Row, b: Row) =>
   rank(a) - rank(b) || (a.date || "").localeCompare(b.date || "");
 
+// Conflict resolution can move a value from conflict_currency to the editable
+// structured field. Neither source may contradict the ledger currency.
+const unsupportedCurrency = (r: Row) =>
+  (!!r.currency && r.currency !== "RUB") ||
+  (!!r.fields.currency && r.fields.currency.trim().toUpperCase() !== "RUB");
+
 function reviewReason(r: Row): string {
   if (r.duplicate) return "Источник уже учтён";
   if (r.kind === "other" || !r.title.trim()) return "Выберите тип и название";
   if (r.fields.status !== "Погашено") {
     if (r.amount == null) return "Укажите сумму";
-    if (r.currency && r.currency !== "RUB")
+    if (unsupportedCurrency(r))
       return "Сверьте сумму и валюту. Учёт ведётся в рублях";
     if (!pos(r.kind) && r.kind !== "goal" && !r.from) return "Выберите счёт";
     if (dest(r.kind) && !r.to) return "Укажите получателя";
@@ -721,7 +753,7 @@ export function stage(j: Journal, rows: Row[]) {
         );
       continue;
     }
-    if (r.currency && r.currency !== "RUB")
+    if (unsupportedCurrency(r))
       throw Error(
         "Модель ведёт учёт в рублях. Сохраните валютную строку как черновик.",
       );
@@ -729,6 +761,8 @@ export function stage(j: Journal, rows: Row[]) {
       f = r.fields,
       kind = pos(r.kind),
       value = amount(r.amount);
+    const instrument = resolveInstrument(r);
+    if (instrument.conflict) throw Error(instrument.conflict);
     const plan = r.kind === "salary" || r.kind === "plan";
     if (!date || (!plan && date > today())) throw Error("Проверьте дату факта");
     if (
@@ -911,7 +945,7 @@ export function stage(j: Journal, rows: Row[]) {
             );
           Object.assign(p, terms);
         } else if (kind === "asset") {
-          if ((f.ticker || f.isin) && instrument(r)?.id !== p.instrument)
+          if (instrument.identified && instrument.known?.id !== p.instrument)
             throw Error("Уточните инструмент для переоценки");
           if (
             f.quantity &&
@@ -931,7 +965,7 @@ export function stage(j: Journal, rows: Row[]) {
             });
         }
       } else {
-        const instrumentId = kind === "asset" ? instrument(r)?.id : undefined;
+        const instrumentId = kind === "asset" ? instrument.known?.id : undefined;
         if (instrumentId && !f.quantity)
           throw Error("Укажите количество бумаг или единиц");
         next.items.push({
@@ -971,7 +1005,7 @@ export function stage(j: Journal, rows: Row[]) {
         throw Error(
           "Выберите актив. Новую бумагу сначала добавьте в портфель.",
         );
-      if ((f.ticker || f.isin) && instrument(r)?.id !== asset.instrument)
+      if (instrument.identified && instrument.known?.id !== asset.instrument)
         throw Error(
           "Идентификатор позиции отличается. Проверьте тикер, ISIN или разновидность актива.",
         );
@@ -1122,7 +1156,7 @@ export function stage(j: Journal, rows: Row[]) {
     }
   }
   const projection = project(next, undefined, today());
-  project(next);
+  validateEdit(next, j);
   return { next, projection, opIds, created, before };
 }
 // Free text and attachments are transient. Retain only validated labels and bounded structured evidence.
@@ -1210,6 +1244,6 @@ export async function undo(j: Journal) {
     delete next.capture.preferred;
   if (next.capture?.draft)
     next.capture.draft = reviewLinks(next, next.capture.draft);
-  project(next);
+  validateEdit(next, j);
   return next;
 }

@@ -92,7 +92,7 @@ it("keeps historical status distinct from current verification in the feature re
 
 it("keeps regression history and requires explicit links to known controls", () => {
   expect(ids(issues)).toEqual(
-    expect.arrayContaining([...regressions, ...series("EF-", 10)]),
+    expect.arrayContaining([...regressions, ...series("EF-", 18)]),
   );
   const issueIds = new Set(ids(issues));
   expect(issueIds.size).toBe(issues.length);
@@ -119,8 +119,14 @@ it("keeps regression history and requires explicit links to known controls", () 
   }
 });
 
-it("resolves all local evidence links in the four registries", () => {
-  for (const file of ["REQUIREMENTS", "STANDARDS", "FEATURES", "REGRESSIONS"]) {
+it("resolves all local evidence links in the registries", () => {
+  for (const file of [
+    "REQUIREMENTS",
+    "STANDARDS",
+    "FEATURES",
+    "REGRESSIONS",
+    "FINANCE",
+  ]) {
     for (const [, target] of read(file).matchAll(
       /\]\(([^)#]+)(?:#[^)]*)?\)/g,
     )) {
@@ -131,5 +137,25 @@ it("resolves all local evidence links in the four registries", () => {
         file + " → " + target,
       ).toBe(true);
     }
+  }
+});
+
+it("maps each of the 36 financial checks to an identified test and scope", () => {
+  const cases = registry("FINANCE");
+  expect(ids(cases)).toEqual(series("MATH-", 36));
+  for (const row of cases) {
+    const [id, status, result, link] = row;
+    expect(row, id).toHaveLength(4);
+    expect(["Ядро", "Частично", "Эталон"]).toContain(status);
+    expect(result.length).toBeGreaterThan(20);
+    const file = link.match(/\]\((\.\.\/\.\.\/src\/core\/\w+\.test\.ts)\)$/);
+    expect(file, id).toBeTruthy();
+    const code = readFileSync(resolve(base, file![1]), "utf8");
+    expect(
+      code
+        .split("\n")
+        .some((line) => line.includes('"MATH-') && line.includes(id)),
+      id,
+    ).toBe(true);
   }
 });

@@ -5,7 +5,7 @@ export function portfolio(j: Journal, month: string, asOf = today()) {
   const cutoff = month === asOf.slice(0,7) ? asOf : month+"-31";
   if (month > asOf.slice(0,7)) throw RangeError("Будущий месяц");
   const previous = project(j,month,monthAt(month,-1)+"-31").items;
-  const items = project(j,month,cutoff).items;
+  const {items, saleConflicts} = project(j,month,cutoff);
   const all = [...items.values()]
     .filter(p=>p.kind==="asset" && p.type==="Инвестиции" && p.date<=cutoff)
     .map(p=>({key:p.key,name:p.name,archived:p.archived,value:p.balance,
@@ -35,6 +35,6 @@ export function portfolio(j: Journal, month: string, asOf = today()) {
       change:sum([p.value,-p.start,-p.added,-p.bought,p.sold])};
   }).sort((a,b)=>b.value-a.value || a.name.localeCompare(b.name,"ru"));
   const total=(key:"basis"|"result"|"change"|"bought"|"sold"|"sales"|"added"|"start")=>sum(rows.map(r=>r[key]));
-  return {rows,value,basis:total("basis"),result:total("result"),change:total("change"),
+  return {rows,value,saleConflictCount:saleConflicts.size,basis:total("basis"),result:total("result"),change:total("change"),
     bought:total("bought"),sold:total("sold"),sales:total("sales"),added:total("added"),start:total("start")};
 }

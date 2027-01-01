@@ -11,7 +11,9 @@ export function reconcile(j: Journal, asOf: string) {
   const base = project(j, month, asOf);
   const active = j.ops.filter((o) => !o.void);
   const flow = (o: Operation) => o.kind === "income" || o.kind === "expense";
-  const plans = active.filter(o=>o.plan&&flow(o)).flatMap(o=>dueInMonth(o,month,base.items.get(o.from)?.date));
+  const plans = active
+    .filter((o) => o.plan && flow(o))
+    .flatMap((o) => dueInMonth(o, month, base.items.get(o.from)?.date));
   const actual = active.filter(
     (o) => !o.plan && o.date.startsWith(month) && o.date <= asOf,
   );
@@ -63,24 +65,39 @@ export function reconcile(j: Journal, asOf: string) {
     const explicit = payments
       .filter((o) => o.plan)
       .sort((a, b) => a.date.localeCompare(b.date));
-    if (!outstanding) continue;
+    // A final principal payment need not include the separately scheduled
+    // charges. Only keep the explicit plan in that case, never infer a minimum.
+    if (!outstanding && !explicit.length) continue;
     const scheduled = explicit.some((o) => !o.early);
-    const staleMinimum = d.type==="Кредитная карта" && d.due.slice(0,7)<month;
-    if (!scheduled && (!d.payment || !d.due || staleMinimum) && d.due <= last)
+    const staleMinimum =
+      d.type === "Кредитная карта" && d.due.slice(0, 7) < month;
+    if (
+      outstanding &&
+      !scheduled &&
+      (!d.payment || !d.due || staleMinimum) &&
+      d.due <= last
+    )
       unknown.push(d.name);
     for (const early of [false, true]) {
-      let credit = sum(
-        payments
-          .filter((o) => !o.plan && o.date <= asOf && o.early === early)
-          .map((o) =>
-            sum([
-              o.amount,
-              o.interest,
-              ...(scheduled || early ? [o.fee, o.fine] : []),
-            ]),
-          ),
+      const posted = payments.filter(
+        (o) => !o.plan && o.date <= asOf && o.early === early,
       );
-      if (!scheduled && !early && !staleMinimum && d.payment && d.due && d.due <= last) {
+      const credits = {
+        amount: sum(posted.map((o) => o.amount)),
+        interest: sum(posted.map((o) => o.interest)),
+        fee: sum(posted.map((o) => o.fee)),
+        fine: sum(posted.map((o) => o.fine)),
+      };
+      if (
+        outstanding &&
+        !scheduled &&
+        !early &&
+        !staleMinimum &&
+        d.payment &&
+        d.due &&
+        d.due <= last
+      ) {
+        const credit = sum([credits.amount, credits.interest]);
         const remaining = Math.max(0, d.payment - credit);
         const interest = Math.min(d.accrued, remaining);
         d.accrued -= interest;
@@ -97,20 +114,31 @@ export function reconcile(j: Journal, asOf: string) {
         );
       }
       for (const p of explicit.filter((o) => o.early === early)) {
-        const target = sum([p.amount, p.interest, p.fee, p.fine]);
-        const applied = Math.min(target, credit);
-        credit -= applied;
-        // Apply partial credits to charges first, then principal.
-        const interest = Math.max(
-          0,
-          p.interest - Math.max(0, applied - p.fee - p.fine),
-        );
-        const principal = Math.min(p.amount, target - applied, d.balance);
-        d.accrued = Math.max(0, d.accrued - interest);
+        // Consume each component once in date order. A posted principal
+        // payment cannot settle a charge, even if it cleared the principal.
+        const take = (key: keyof typeof credits) => {
+          const value = Math.min(p[key], credits[key]);
+          credits[key] -= value;
+          return value;
+        };
+        const paidPrincipal = take("amount");
+        const paidInterest = take("interest");
+        const applied = sum([
+          paidPrincipal,
+          paidInterest,
+          take("fee"),
+          take("fine"),
+        ]);
+        const principal = Math.min(p.amount - paidPrincipal, d.balance);
+        d.accrued = Math.max(0, d.accrued - (p.interest - paidInterest));
         d.balance -= principal;
-        const capped =
-          target -
-          Math.max(0, Math.min(p.amount, target - applied) - principal);
+        const capped = sum([
+          paidPrincipal,
+          principal,
+          p.interest,
+          p.fee,
+          p.fine,
+        ]);
 
         rows.push(
           row(

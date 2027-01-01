@@ -179,6 +179,7 @@ export function Plan({ journal }: { journal: Journal }) {
             ))}
         </details></article>
       )}
+      {result.estimatedCards && <p role="alert">Взносы по карте после срока выписки — оценки. Для подтверждения нужна новая выписка. Рейтинг сценариев отключён.</p>}
       {result.futurePayment && <p role="alert">Прогноз учитывает договорный график. Ручные платежи будущих месяцев не включены. Рейтинг сценариев отключён.</p>}
       <BudgetHealth p={result} />
       <Stress p={result} />

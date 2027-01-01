@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { monthAt, today } from "../src/core/time";
+import { dateLabel, monthAt, today } from "../src/core/time";
 import { shiftDay } from "../src/core/schedule";
 test("Personal Beta · две выплаты, ликвидность, начисления, симуляция и банковская карта", async ({
   page,
@@ -60,6 +60,18 @@ test("Personal Beta · две выплаты, ликвидность, начис
   await by("settlement").fill("8");
   await by("advanceDay").fill("23");
   await by("advance").fill("65000");
+  // FIN-001: the following-month settlement is an explicit choice.
+  // Verify preview and cancellation before saving the original schedule.
+  await by("settlementNextMonth").check();
+  await by("shift").selectOption("none");
+  await b("Проверить график").click();
+  const deferred = dateLabel(monthAt(first, 1) + "-08");
+  await expect(
+    page.locator("form .sigRow").filter({ hasText: deferred }),
+  ).toContainText("100 000 ₽");
+  await by("settlementNextMonth").uncheck();
+  await expect(b("Сохранить график")).toBeHidden();
+  await by("shift").selectOption("earlier");
   await b("Проверить график").click();
   await widths();
   await b("Сохранить график").click();

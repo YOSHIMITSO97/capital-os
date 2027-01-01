@@ -20,7 +20,7 @@ export function payday(j:Journal,day:string,chosen=""){
     if(d.loan)payments.push({name:"Кредиты",date:d.date,amount:d.loan});
   }
   const days=(Date.parse(until)-Date.parse(day))/86400000;
-  const uncertain=!!current.unknown.length || (until>=next&&(p.futurePayment||p.missing||p.undated));
+  const uncertain=!!current.unknown.length || (until>=next&&(p.estimatedCards||p.futurePayment||p.missing||p.undated));
   const due=payments.filter(r=>r.date<=until);
   const reserved=sum(due.map(r=>r.amount));
   const left=sum([p.base.liquid,-reserved]);

@@ -16,7 +16,7 @@ type Column =
   | "status";
 type Header = {
   columns: Column[];
-  currency?: string;
+  currencies: string[];
   personal: boolean;
   card: boolean;
   closed: boolean;
@@ -40,6 +40,9 @@ const moneyCodes: [RegExp, string][] = [
   [/byn/i, "BYN"],
   [/chf/i, "CHF"],
 ];
+function currenciesIn(value: string) {
+  return moneyCodes.filter(([re]) => re.test(value)).map(([, id]) => id);
+}
 function currency(value: string) {
   return moneyCodes.find(([re]) => re.test(value))?.[1];
 }
@@ -130,7 +133,7 @@ function header(line: string): Header | undefined {
     return;
   return {
     columns: cols as Column[],
-    currency: currency(body),
+    currencies: currenciesIn(body),
     personal: /личн|физлиц|частны/.test(s),
     card: /кредитн[а-я]* карт/.test(s),
     closed: /^погашенные/.test(s),
@@ -321,20 +324,20 @@ function debtRow(
   };
   const f = c.fields;
   f.table = "debt";
-  const currencies = new Set(
-    [head.currency, cell.currency, cell.amount, cell.payment, cell.limit]
-      .filter((value): value is string => !!value)
-      .map(currency)
-      .filter(Boolean),
-  );
+  const currencies = new Set([
+    ...head.currencies,
+    ...[cell.currency, cell.amount, cell.payment, cell.limit]
+      .filter(Boolean)
+      .flatMap(currenciesIn),
+  ]);
   if (currencies.size > 1 || (cell.currency && !currency(cell.currency))) {
     f.conflict_currency =
       cell.currency && !currency(cell.currency)
         ? "Неизвестная валюта"
         : Array.from(currencies).join(" / ");
     c.issues.push("Уточните валюту задолженности и платежа");
-  } else c.currency = Array.from(currencies)[0] || head.currency || "RUB";
-  if (!currencies.size && !head.currency)
+  } else c.currency = Array.from(currencies)[0] || "RUB";
+  if (!currencies.size && !cell.currency)
     f.currencySource = "Базовая валюта профиля";
   if (head.closed || (cell.status && settled.test(cell.status))) {
     if (head.closed && cell.status && !settled.test(cell.status))
@@ -498,9 +501,7 @@ function knownSchedule(line: string, today: string): Candidate | undefined {
     c.amount = sum / 100;
     f.dueDate = schedule[0].date;
   }
-  const currencies = moneyCodes
-    .filter(([re]) => re.test(s))
-    .map(([, id]) => id);
+  const currencies = currenciesIn(s);
   if (currencies.length > 1) {
     c.currency = undefined;
     f.conflict_currency = currencies.join(" / ");
@@ -616,9 +617,7 @@ function closedCard(
   if (cash && money(cash[1]) != null) f.cashLimit = String(money(cash[1]));
   if (grace) f.graceDays = grace[1];
   if (percent && rate(percent[1])) f.rate = rate(percent[1])!;
-  const currencies = moneyCodes
-    .filter(([re]) => re.test(s))
-    .map(([, id]) => id);
+  const currencies = currenciesIn(s);
   if (currencies.length > 1) {
     c.currency = undefined;
     f.conflict_currency = currencies.join(" / ");
