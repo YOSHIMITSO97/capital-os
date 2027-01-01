@@ -73,7 +73,7 @@ async function seed(p: Page) {
     // composing the next fixture. EF-19 exercises concurrent confirmation.
     const attempted = p.waitForResponse(
       (res) =>
-        res.url().endsWith("/api/vault") && res.request().method() === "PUT",
+        res.url().includes("/api/vault") && res.request().method() === "PUT",
     );
     await click(p, "Подтвердить импорт");
     await p.getByText("История импорта").first().waitFor();
