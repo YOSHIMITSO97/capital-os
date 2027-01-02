@@ -1,8 +1,13 @@
+import { eventSettings } from "../ui/EventFields";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Finance } from "../ui/Finance";
 import { expect, it } from "vitest";
 import {
   blank,
   defaults,
   project,
+  validateEdit,
   type Journal,
   type Operation,
   type Position,
@@ -435,4 +440,120 @@ it("R045 · projection and calendar both carry an instalment once and conserve w
   expect(forecast.rows[0].events.map((e) => e.amount)).toEqual([7000, 10000]);
   expect(liquidity(moved, bill.date, undefined, 35).pendingOut).toBe(17000);
   expect(project(moved, dec)).toMatchObject({ liquid: 996200, wealth: 979700 });
+});
+
+it("FIN-003 · a manual unlinked payment goes to one of two dates across a month boundary", () => {
+  const j = journal({ ...bill, kind: "payment", to: "loan", regular: false });
+  j.items.push({
+    ...account,
+    kind: "debt",
+    key: "loan",
+    type: "Кредит",
+    opening: 30000,
+    due: bill.date,
+    payment: 10000,
+    term: 3,
+  });
+  const moved = changeEvent(j, periodEvents(j, dec)[0], { date: jan3 });
+  moved.ops.push({
+    ...bill,
+    id: "manual",
+    kind: "payment",
+    regular: false,
+    plan: false,
+    to: "loan",
+    date: jan3,
+    amount: 3000,
+  });
+  const current = reconcile(moved, jan3);
+  expect(current.rows.map((r) => [r.fact, r.remaining])).toEqual([
+    [3000, 7000],
+    [0, 10000],
+  ]);
+  expect(
+    calendarEvents(moved, jan3, "Месяц", jan3).events.map((e) => [
+      e.paid,
+      e.remaining,
+    ]),
+  ).toEqual([
+    [3000, 7000],
+    [0, 10000],
+  ]);
+  expect(liquidity(moved, jan3, current, 29).pendingOut).toBe(17000);
+  expect(current.closing).toMatchObject({ debt: 10000, liquid: 980000 });
+});
+
+it("FIN-003 · editing the billing day or cancelling the explicit plan cannot orphan an active payment", () => {
+  const j = journal();
+  j.items.push({
+    ...account,
+    kind: "debt",
+    key: "loan",
+    type: "Кредит",
+    opening: 30000,
+    due: bill.date,
+    payment: 10000,
+    term: 3,
+  });
+  const p = periodEvents(j, dec)[0];
+  const partial = confirmEvent(
+    j,
+    p,
+    { amount: 3000, from: "test", date: bill.date },
+    bill.date,
+    "manual",
+  );
+  expect(() => validateEdit(partial, j)).not.toThrow();
+  const moved = {
+    ...partial,
+    items: [account, { ...j.items[1], due: dec + "-28" }],
+  };
+  expect(() => validateEdit(moved, partial)).toThrow(/связан/);
+  const later = {
+    ...partial,
+    items: [account, { ...j.items[1], due: jan + "-30" }],
+  };
+  expect(() => validateEdit(later, partial)).toThrow(/связан/);
+  const statement = specifyPayment(partial, p, "test", 0, "statement");
+  expect(() => validateEdit(statement, partial)).not.toThrow();
+  const cancelled = {
+    ...statement,
+    ops: statement.ops.map((o) =>
+      o.id === "statement" ? { ...o, void: true } : o,
+    ),
+  };
+  expect(() => validateEdit(cancelled, statement)).toThrow(/связан/);
+  const undone = cancelConfirmation(
+    statement,
+    periodEvents(statement, dec)[0],
+    "manual",
+  );
+  expect(() => validateEdit(undone, statement)).not.toThrow();
+  expect(() =>
+    validateEdit(
+      { ...undone, ops: undone.ops.map((o) => ({ ...o, void: true })) },
+      undone,
+    ),
+  ).not.toThrow();
+});
+
+it("FIN-004 · legacy operation editor keeps weekly and custom cadence on a note-only edit", () => {
+  for (const event of [{ everyDays: 7 }, { dates: [jan3, jan + "-05"] }]) {
+    const o = { ...bill, event };
+    const markup = renderToStaticMarkup(
+      createElement(Finance, {
+        journal: journal(o),
+        section: "Операции",
+        editId: o.id,
+        hidden: false,
+        navigate: () => {},
+        save: () => {},
+      }),
+    );
+    expect(markup).toContain('name="interval"');
+    expect(markup).toContain(
+      'value="' + (event.everyDays ? "d7" : "dates") + '" selected',
+    );
+    expect(eventSettings("", "", bill.date, o)).toEqual({ event });
+  }
 });

@@ -41,8 +41,8 @@ test("058 · a sync deadline inside a pointer press cannot drop or duplicate a s
   await expect(field).toHaveValue("1.000.000,50");
   const press = async (name: string) => {
     const target = button(name);
-    await target.evaluate(el=>el.scrollIntoView({block:"center"}));
-    await target.click({trial:true});
+    await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await target.click({ trial: true });
     const box = (await target.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();

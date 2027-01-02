@@ -392,3 +392,130 @@ export function specifyPayment(
   project(next);
   return next;
 }
+
+// A legacy payment has no occurrence reference. Consume its components from
+// one pool per debt, month and payment kind. An earlier moved instalment
+// and this month's minimum must not both claim the same unlinked rouble.
+export function allocatePayments(
+  plans: Scheduled[],
+  operations: Operation[],
+  asOf: string,
+  matched: ReturnType<typeof factIndex>,
+) {
+  const keys = ["amount", "interest", "fee", "fine"] as const;
+  const pool = (o: Operation) =>
+    JSON.stringify([o.to, o.early, o.date.slice(0, 7)]);
+  const empty = () => ({ amount: 0, interest: 0, fee: 0, fine: 0 });
+  const buckets = new Map<string, ReturnType<typeof empty>>();
+  for (const o of operations) {
+    if (o.kind !== "payment" || o.plan || o.void || o.planId || o.date > asOf)
+      continue;
+    const id = pool(o);
+    const bucket = buckets.get(id) ?? empty();
+    for (const k of keys) bucket[k] = sum([bucket[k], o[k]]);
+    buckets.set(id, bucket);
+  }
+  const allocations = new Map<string, ReturnType<typeof empty>>();
+  const due = plans
+    .filter((p) => p.kind === "payment" && p.state === "active")
+    .sort((a, b) => a.date.localeCompare(b.date));
+  for (const p of due) {
+    const linked = matched(p),
+      paid = empty();
+    for (const k of keys) {
+      const confirmed = sum(linked.map((o) => o[k]));
+      paid[k] = p.from
+        ? Math.min(p[k], confirmed)
+        : k === "amount" || k === "interest"
+          ? confirmed
+          : 0;
+    }
+    const bucket = buckets.get(pool(p));
+    if (bucket)
+      for (const k of keys) {
+        const want = p.from
+          ? p[k] - paid[k]
+          : k === "amount" || k === "interest"
+            ? p.amount - paid.amount - paid.interest
+            : 0;
+        const take = Math.min(bucket[k], Math.max(0, want));
+        paid[k] += take;
+        bucket[k] -= take;
+      }
+    allocations.set(p.reference, paid);
+  }
+  return allocations;
+}
+
+// A payment already confirmed against a date must not become an unassigned
+// debit because a different edit changed or removed its schedule. Validation
+// at the write boundary leaves historical snapshots readable and permits
+// atomic re-linking when the user confirms an individual statement.
+export function validatePaymentEdit(next: Journal, previous: Journal) {
+  const confirmed = (o: Operation) =>
+    o.kind === "payment" &&
+    !o.plan &&
+    !o.void &&
+    !!o.planId?.match(/~\d{4}-\d{2}-\d{2}$/);
+  if (!next.ops.some(confirmed) && !previous.ops.some(confirmed)) return;
+  const active = new Map(next.ops.filter((o) => !o.void).map((o) => [o.id, o]));
+  const sources = next.ops.filter(
+    (o) => !o.void && o.plan && o.kind === "payment",
+  );
+  const debt = new Map(
+    next.items.filter((d) => d.kind === "debt").map((d) => [d.key, d]),
+  );
+  const message =
+    "Взнос уже связан с планом. Сначала отмените подтверждение в календаре или уточните индивидуальный взнос";
+  for (const old of previous.ops) {
+    if (!confirmed(old)) continue;
+    const updated = active.get(old.id);
+    if (updated && !confirmed(updated)) throw Error(message);
+  }
+  for (const fact of next.ops) {
+    if (!confirmed(fact)) continue;
+    const source = fact.planId!.slice(0, -11);
+    const month = fact.planId!.slice(-10, -3);
+    const d = debt.get(fact.to);
+    if (!d) throw Error(message);
+    if (source === debtId(d)) {
+      if (
+        !d.due ||
+        !d.payment ||
+        fact.early ||
+        sources.some(
+          (o) => o.to === d.key && !o.early && contracted(o, month).length,
+        )
+      )
+        throw Error(message);
+      // A newer statement may replace a closed billing month. It must not
+      // generate another minimum for the month that already has this debit.
+      if (d.due.slice(0, 7) > month) {
+        const old = previous.items.find((i) => i.key === d.key);
+        if (old && old.due !== d.due) {
+          const prior = automaticPayment(previous, old, month);
+          if (
+            prior &&
+            sum(
+              linkedFacts(next, prior).map((o) => sum([o.amount, o.interest])),
+            ) < prior.amount
+          )
+            throw Error(message);
+        }
+        continue;
+      }
+      if (!contracted(debtPlan(d), month).some((p) => linked(fact, p)))
+        throw Error(message);
+    } else {
+      const o = active.get(source);
+      if (
+        !o ||
+        o.early !== fact.early ||
+        !contracted(o, month).some(
+          (p) => p.state === "active" && linked(fact, p),
+        )
+      )
+        throw Error(message);
+    }
+  }
+}

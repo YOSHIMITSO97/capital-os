@@ -94,4 +94,19 @@ test("0.5.8 · зарплата, недельный план, частичная
   await expect(field("plan")).not.toBeChecked();
   await overview();
   await expect(page.locator(".sum")).toHaveText("9.650 ₽");
+  await click("Оформление");
+  await click("Вернуть прежний интерфейс");
+  await click("Финансы");
+  await click("Операции");
+  const weekly = page
+    .locator("article")
+    .filter({ hasText: "Абонемент" })
+    .filter({ hasText: "еженедельно" });
+  await weekly.getByRole("button", { name: "Изменить", exact: true }).click();
+  await expect(field("interval")).toHaveValue("d7");
+  await page.locator("form summary").filter({ hasText: "Комментарий" }).click();
+  await field("note").fill("Проверено");
+  await click("Сохранить");
+  await expect(weekly).toContainText("Проверено");
+  await expect(weekly).toContainText("еженедельно");
 });

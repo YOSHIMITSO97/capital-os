@@ -107,7 +107,7 @@ for (const mode of ["light", "dark"] as const)
     await click(p, "Расход");
     await click(p, "Регулярный расход");
     await field("amount").fill("12345,67");
-      await field("category").fill("Образование");
+    await field("category").fill("Образование");
     await field("interval").selectOption("d14");
     await expect(field("regular")).toBeChecked();
     await expect(field("plan")).toBeChecked();

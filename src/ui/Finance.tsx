@@ -365,6 +365,7 @@ export function Finance({
             ...(form.has("regular") && get("until")?{until:get("until")} : {}),
             ...(op?.payroll&&type==="income"?{payroll:op.payroll}:{}),
           }:{}),
+          ...(form.has("plan") && type==="payment" && op?.event?{event:op.event}:{}),
           regular: form.has("regular"),
           plan: form.has("plan"),
           early: form.has("early"),
@@ -376,7 +377,8 @@ export function Finance({
             (!event.plan || event.kind!==op.kind || event.amount!==op.amount || event.from!==op.from ||
              event.to!==op.to || event.date!==op.date || event.regular!==op.regular ||
              event.until!==op.until || (event.interval??1)!==(op.interval??1) ||
-             event.shift!==op.shift || JSON.stringify(event.event)!==JSON.stringify(op.event)))
+             (event.shift??"none")!==(op.shift??"none") || event.event?.everyDays!==op.event?.everyDays ||
+             JSON.stringify(event.event?.dates)!==JSON.stringify(op.event?.dates)))
             throw Error("У графика есть связанные события. Для изменения откройте календарь или «Зарплата и аванс»");
           if (
             op.planId &&
@@ -751,7 +753,7 @@ export function Finance({
                 />{" "}
                 {j.signature?.enabled?"Повторять план":"Повторять план ежемесячно"}
               </label>
-              {(j.signature?.enabled||op?.interval||op?.shift||op?.until) && (type==="income"||type==="expense")&&<>
+              {(j.signature?.enabled||op?.event||op?.interval||op?.shift||op?.until) && (type==="income"||type==="expense")&&<>
                 <IntervalFields o={op} initial={String(work.initial?.fields.interval||"")}/>
                 <label>Последний месяц повторения<input name="until" type="month" defaultValue={op?.until}/></label>
                 <label>Перенос плана с выходного<select name="shift" defaultValue={op?.shift??"none"}>
@@ -803,7 +805,7 @@ export function Finance({
   const goals = goalRows.map((g,i) => {
     const {saved, pace, status, months, first}=progress[i];
     return (
-      <article key={g.id} style={{contentVisibility:"auto",containIntrinsicSize:"auto 330px"}}>
+      <article key={g.id}>
         <details className="fold" open><summary>{g.name}</summary>
         <div className="row">
           <button onClick={() => start(g.id)}>Изменить</button>
@@ -1660,13 +1662,15 @@ export function GoalCheck({
   asOf: string;
 }) {
   const [raw, set] = useState("");
+  const [open,show]=useState(false);
   let result;
   try {
     if (raw.trim()) result = savingPath(goal, items, parseMoney(raw), asOf);
   } catch {}
   return (
-    <details>
+    <details onToggle={e=>show(e.currentTarget.open)}>
       <summary>Проверить свой взнос</summary>
+      {open && <>
       <label>
         Мой взнос в месяц, ₽
         <RubleField value={raw} onValue={set} />
@@ -1703,6 +1707,7 @@ export function GoalCheck({
           <p role="alert">Введите сумму от нуля с точностью до копейки.</p>
         )
       )}
+      </>}
     </details>
   );
 }

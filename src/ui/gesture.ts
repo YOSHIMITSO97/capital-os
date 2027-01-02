@@ -7,15 +7,15 @@ export function afterGesture(attempt: () => void) {
   const options = { capture: true, passive: true, signal: listeners.signal };
   // If the original deadline falls during typing or rapid interactions,
   // wait a short quiet interval. Cap the extra delay for continuous input.
-  const limit=performance.now()+4300;
-  let last=-Infinity;
+  const limit = performance.now() + 4300;
+  let last = -Infinity;
   let timer: number,
     due = false;
   const schedule = () => {
-    last=performance.now();
+    last = performance.now();
     if (!due || keys.size || pointers.size) return;
     clearTimeout(timer);
-    timer = window.setTimeout(fire, Math.max(0, Math.min(220,limit-last)));
+    timer = window.setTimeout(fire, Math.max(0, Math.min(220, limit - last)));
   };
   const clean = () => {
     clearTimeout(timer);
@@ -25,10 +25,10 @@ export function afterGesture(attempt: () => void) {
     if (listeners.signal.aborted) return;
     due = true;
     if (keys.size || pointers.size) return;
-    const now=performance.now();
-    const remaining=Math.min(limit-now,last+400-now);
-    if(remaining>1){
-      timer=window.setTimeout(fire,Math.ceil(remaining));
+    const now = performance.now();
+    const remaining = Math.min(limit - now, last + 400 - now);
+    if (remaining > 1) {
+      timer = window.setTimeout(fire, Math.ceil(remaining));
       return;
     }
     clean();
@@ -44,7 +44,13 @@ export function afterGesture(attempt: () => void) {
     schedule();
   };
   window.addEventListener("pointerup", up, options);
-  window.addEventListener("input",()=>{last=performance.now()},options);
+  window.addEventListener(
+    "input",
+    () => {
+      last = performance.now();
+    },
+    options,
+  );
   window.addEventListener("pointercancel", up, options);
   window.addEventListener(
     "keydown",

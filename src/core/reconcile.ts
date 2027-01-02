@@ -1,5 +1,12 @@
-import { contracted, dueInMonth } from "./schedule";
-import { flow, linked, factIndex, automaticPayment } from "./events";
+import { contracted, dueInMonth, clampedDate } from "./schedule";
+import {
+  flow,
+  linked,
+  factIndex,
+  automaticPayment,
+  scheduledInstalment,
+  allocatePayments,
+} from "./events";
 import { calendar, type CashEvent } from "./calendar";
 import { project, sum, type Journal } from "./journal";
 import { monthAt } from "./time";
@@ -73,7 +80,6 @@ export function reconcile(j: Journal, asOf: string) {
     const scheduled = payments.some(
       (o) => o.plan && !o.early && contracted(o, month).length,
     );
-    const implicit = !scheduled && automaticPayment(j, d, month);
     const staleMinimum =
       d.type === "Кредитная карта" && d.due.slice(0, 7) < month;
     if (
@@ -83,92 +89,51 @@ export function reconcile(j: Journal, asOf: string) {
       d.due <= last
     )
       unknown.push(d.name);
-    for (const early of [false, true]) {
-      const posted = payments.filter(
-        (o) =>
-          !o.plan &&
-          !o.planId &&
-          o.date.startsWith(month) &&
-          o.date <= asOf &&
-          o.early === early,
+    const invoices = [...explicit];
+    if (
+      outstanding &&
+      !scheduled &&
+      !staleMinimum &&
+      d.payment &&
+      d.due &&
+      d.due <= last
+    ) {
+      invoices.push(
+        automaticPayment(j, d, month) ??
+          scheduledInstalment(d, clampedDate(month, Number(d.due.slice(-2)))),
       );
-      const credits = {
-        amount: sum(posted.map((o) => o.amount)),
-        interest: sum(posted.map((o) => o.interest)),
-        fee: sum(posted.map((o) => o.fee)),
-        fine: sum(posted.map((o) => o.fine)),
-      };
-      if (
-        outstanding &&
-        !scheduled &&
-        !early &&
-        !staleMinimum &&
-        d.payment &&
-        d.due &&
-        d.due <= last
-      ) {
-        const credit = sum([
-          credits.amount,
-          credits.interest,
-          ...(implicit
-            ? matchedFacts(implicit).map((o) => sum([o.amount, o.interest]))
-            : []),
-        ]);
-        const remaining = Math.max(0, d.payment - credit);
+    }
+    const allocated = allocatePayments(invoices, payments, asOf, matchedFacts);
+    invoices.sort(
+      (a, b) =>
+        Number(a.early) - Number(b.early) || a.date.localeCompare(b.date),
+    );
+    for (const p of invoices) {
+      const paid = allocated.get(p.reference)!;
+      if (!p.from) {
+        const credit = sum([paid.amount, paid.interest]);
+        const remaining = Math.max(0, p.amount - credit);
         const interest = Math.min(d.accrued, remaining);
+        const target = Math.min(p.amount, sum([d.balance, d.accrued, credit]));
         d.accrued -= interest;
         d.balance -= Math.min(d.balance, remaining - interest);
-        rows.push(
-          row(
-            d.name,
-            "loan",
-            d.due,
-            Math.min(d.payment, sum([outstanding, credit])),
-            credit,
-            d.key,
-          ),
-        );
+        rows.push(row(d.name, "loan", p.date, target, credit, d.key));
+        continue;
       }
-      for (const p of explicit.filter((o) => o.early === early)) {
-        // Consume each component once in date order. A posted principal
-        // payment cannot settle a charge, even if it cleared the principal.
-        const matched = matchedFacts(p);
-        const take = (key: keyof typeof credits) => {
-          const linked = Math.min(p[key], sum(matched.map((o) => o[key])));
-          const value = Math.min(p[key] - linked, credits[key]);
-          credits[key] -= value;
-          return linked + value;
-        };
-        const paidPrincipal = take("amount");
-        const paidInterest = take("interest");
-        const applied = sum([
-          paidPrincipal,
-          paidInterest,
-          take("fee"),
-          take("fine"),
-        ]);
-        const principal = Math.min(p.amount - paidPrincipal, d.balance);
-        d.accrued = Math.max(0, d.accrued - (p.interest - paidInterest));
-        d.balance -= principal;
-        const capped = sum([
-          paidPrincipal,
-          principal,
-          p.interest,
-          p.fee,
-          p.fine,
-        ]);
-
-        rows.push(
-          row(
-            d.name + (early ? " · досрочно" : ""),
-            "loan",
-            p.date,
-            capped,
-            applied,
-            d.key,
-          ),
-        );
-      }
+      const principal = Math.min(p.amount - paid.amount, d.balance);
+      d.accrued = Math.max(0, d.accrued - (p.interest - paid.interest));
+      d.balance -= principal;
+      const capped = sum([paid.amount, principal, p.interest, p.fee, p.fine]);
+      rows.push(
+        row(
+          d.name + (p.early ? " · досрочно" : ""),
+          "loan",
+          p.date,
+          capped,
+          sum(Object.values(paid)),
+          d.key,
+        ),
+      );
     }
   }
   const timeline = calendar(month, base.liquid, events);

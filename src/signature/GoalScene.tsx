@@ -54,11 +54,13 @@ const objects: Partial<Record<Scene, string>> = {
   education: "calendar",
   personal: "bank-cards",
 };
-function coverStyle(c: Cover, image?: string): CSSProperties {
+function coverStyle(c: Cover, image?: string, shared = false): CSSProperties {
   const pos = c.x + "% " + c.y + "%";
   return {
     backgroundImage:
-      'url("' + ((c.usePhoto && image) || art(presets[c.scene])) + '")',
+      shared && !(c.usePhoto && image)
+        ? "var(--scene-" + c.scene + ")"
+        : 'url("' + ((c.usePhoto && image) || art(presets[c.scene])) + '")',
     backgroundPosition: pos,
     "--scene-origin": pos,
     "--scale": c.zoom,
@@ -121,12 +123,23 @@ export function GoalGallery({
 }) {
   const prefs = j.signature;
   const list = full ? j.goals : j.goals.slice(0, 2);
+  // One CSS image value per system scene instead of parsing identical
+  // embedded image URLs on every card. Never inherit a private photograph.
+  const surfaces: Record<string, string> = {};
+  if (full && !hidden)
+    for (const g of list) {
+      const { scene } = coverFor(g.name, prefs?.covers?.[g.id]);
+      surfaces["--scene-" + scene] ??= 'url("' + art(presets[scene]) + '")';
+    }
   return (
     <section>
       <button className="h05" onClick={show}>
         Финансовые цели <ChevronRight size={16} />
       </button>
-      <div className={full ? "goals05" : "duo"}>
+      <div
+        className={full ? "goals05" : "duo"}
+        style={full && !hidden ? surfaces : undefined}
+      >
         {list.length ? (
           list.map((g) => {
             if (hidden)
@@ -146,7 +159,7 @@ export function GoalGallery({
               <div
                 key={g.id}
                 className="goal05 scene58"
-                style={coverStyle(cover, src)}
+                style={coverStyle(cover, src, full)}
               >
                 <ObjectArt
                   cover={cover}

@@ -11,7 +11,7 @@ import { decimal, parseMoney } from "../core/ledger";
 const grouped = /^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{0,2})?$/;
 const spaced = /^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[,.]\d{0,2})?$/;
 const digits = /^\d{0,14}(?:,\d{0,2})?$/;
-function read(text: string, signed = false):string {
+function read(text: string, signed = false): string {
   const clean = text.trim().replace(/(\d)\s*₽$/, "$1");
   if (signed && /^[-−]/.test(clean)) return "-" + read(clean.slice(1));
   if (grouped.test(clean)) return clean.replaceAll(".", "");

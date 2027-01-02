@@ -1,3 +1,4 @@
+import {validatePaymentEdit} from "./events";
 import { dueInMonth, validEvent } from "./schedule";
 import {checkValuation,checkInvestment} from "./assetDetails";
 import {units,formatUnits,validInstrument,proportional} from "./instruments";
@@ -461,6 +462,7 @@ export function project(
 // and earlier edits which invalidate a later proportional disposal.
 export function validateEdit(next: Journal, previous: Journal) {
   const { saleConflicts, list } = project(next);
+  validatePaymentEdit(next, previous);
   // A sum of individually valid lots may no longer fit the quantity
   // parser. Do not write a position that cannot be traded again.
   for (const asset of list) {

@@ -88,6 +88,8 @@ export function eventSettings(
   date: string,
   o?: Operation,
 ) {
+  if (!interval && o?.event)
+    return { event: o.event, ...(o.interval ? { interval: o.interval } : {}) };
   const rule: EventRule = { ...o?.event };
   delete rule.everyDays;
   delete rule.dates;

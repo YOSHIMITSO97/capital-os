@@ -1,6 +1,12 @@
 import { reconcile } from "./reconcile";
 import { project, sum, type Journal, type Operation } from "./journal";
-import { cashEvents, cashAmount, factIndex, flow } from "./events";
+import {
+  cashEvents,
+  cashAmount,
+  factIndex,
+  flow,
+  allocatePayments,
+} from "./events";
 import { clampedDate, plusDays, type Scheduled } from "./schedule";
 import { monthAt } from "./time";
 import { liquidity } from "./liquidity";
@@ -45,40 +51,24 @@ export function calendarEvents(
     plans.push(...cashEvents(j, m, true));
   const actual: Operation[] = [];
   const matches = factIndex(j, asOf);
-  const legacy = new Map<string, number>();
-  const parts = ["amount", "interest", "fee", "fine"] as const;
-  const pool = (o: Operation, k: string) =>
-    JSON.stringify([o.to, o.early, o.date.slice(0, 7), k]);
-  for (const o of j.ops) {
-    if (o.plan || o.void || o.date > asOf) continue;
-    if (o.date >= start && o.date <= end) actual.push(o);
-    if (!o.planId && o.kind === "payment")
-      for (const k of parts)
-        legacy.set(pool(o, k), sum([legacy.get(pool(o, k)) ?? 0, o[k]]));
-  }
+  const allocated = allocatePayments(plans, j.ops, asOf, matches);
+  for (const o of j.ops)
+    if (
+      !o.plan &&
+      !o.void &&
+      o.date <= asOf &&
+      o.date >= start &&
+      o.date <= end
+    )
+      actual.push(o);
   const events = plans
     .map((p) => {
       const facts = matches(p);
-      let paid = sum(
-        facts.map((o) =>
-          !p.from ? sum([o.amount, o.interest]) : cashAmount(o),
-        ),
-      );
+      const credit = allocated.get(p.reference);
+      const paid = credit
+        ? sum(Object.values(credit))
+        : sum(facts.map(cashAmount));
       const target = cashAmount(p);
-      if (p.kind === "payment" && p.state === "active") {
-        for (const k of parts) {
-          const id = pool(p, k);
-          const available = legacy.get(id) ?? 0;
-          const want = p.from
-            ? p[k] - sum(facts.map((o) => o[k]))
-            : k === "amount" || k === "interest"
-              ? target - paid
-              : 0;
-          const take = Math.min(available, Math.max(0, want));
-          paid = sum([paid, take]);
-          legacy.set(id, available - take);
-        }
-      }
       const remaining = p.state === "active" ? Math.max(0, target - paid) : 0;
       return {
         p,
