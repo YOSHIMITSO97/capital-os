@@ -148,18 +148,25 @@ function Savings({
     [months, term] = useState("24");
   const [rateA, changeRate] = useState("10"),
     [rateB, compareRate] = useState("0");
+  const [replace, changeMonth] = useState(""),
+    [alternate, changeContribution] = useState("0");
   const [origin, select] = useState("");
   const [notice, explain] = useState("");
   const result = useMemo(() => {
     try {
       const opening = parseMoney(initial);
-      function model(rate: number) {
+      function model(rate: number, comparison = false) {
+        const replacement =
+          comparison && replace
+            ? { month: Number(replace), amount: parseMoney(alternate) }
+            : undefined;
         if (mode === 0)
           return targetDeposit(
             opening,
             parseMoney(target),
             rate,
             Number(months),
+            replacement,
           );
         if (mode === 1 && parseMoney(target) <= 0)
           throw Error("Укажите сумму цели");
@@ -169,13 +176,24 @@ function Savings({
           rate,
           mode === 1 ? 600 : Number(months),
           mode === 1 ? parseMoney(target) : undefined,
+          replacement,
         );
       }
-      return { a: model(readRate(rateA)), b: model(readRate(rateB)) };
+      return { a: model(readRate(rateA)), b: model(readRate(rateB), true) };
     } catch (e) {
       return (e as Error).message;
     }
-  }, [mode, initial, target, months, rateA, rateB, deposit]);
+  }, [
+    mode,
+    initial,
+    target,
+    months,
+    rateA,
+    rateB,
+    deposit,
+    replace,
+    alternate,
+  ]);
   function headline(r: ReturnType<typeof accumulation>) {
     if (mode === 0) return rubles(r.monthly);
     if (mode === 1)
@@ -244,6 +262,26 @@ function Savings({
       )}
       {rate("Доходность", rateA, changeRate)}
       {rate("Для сравнения", rateB, compareRate)}
+      <details className="fold">
+        <summary>Пропуск или изменение одного взноса</summary>
+        <small>
+          Только для сравнения. Чтобы увидеть эффект пропуска, задайте
+          одинаковые ставки и замените один взнос нулём. Пустой номер отменяет
+          замену.
+        </small>
+        <label>
+          Номер взноса
+          <input
+            type="number"
+            min={1}
+            max={mode === 1 ? 600 : Number(months)}
+            value={replace}
+            onChange={(e) => changeMonth(e.target.value)}
+          />
+        </label>
+        {replace &&
+          cash("Внести вместо обычной суммы", alternate, changeContribution)}
+      </details>
       {typeof result === "string" ? (
         <p role="status">{result}</p>
       ) : (
@@ -256,12 +294,23 @@ function Savings({
                 : "Капитал к концу срока"}
           </h3>
           {metric("При " + rateA + "%", headline(result.a))}
-          {metric("При " + rateB + "%", headline(result.b))}
+          {metric(
+            "При " +
+              rateB +
+              "%" +
+              (replace
+                ? " · взнос №" + replace + " — " + rubles(parseMoney(alternate))
+                : ""),
+            headline(result.b),
+          )}
           {result.a.reached && (
             <>
               {metric("Внесено с начальной суммой", result.a.principal)}
               {metric("Доход от процентов", result.a.interest)}
               {metric("Накопления", result.a.total)}
+              {mode !== 4 &&
+                result.a.lastContribution !== result.a.monthly &&
+                metric("Последний взнос", result.a.lastContribution)}
             </>
           )}
           <Curves
@@ -269,13 +318,14 @@ function Savings({
             a={result.a.values}
             b={result.b.values}
             first={rateA + "%"}
-            second={rateB + "%"}
+            second={rateB + "%" + (replace ? " · замена" : "")}
           />
         </>
       )}
       <small>
         Годовая ставка делится на 12. Проценты за полный месяц округляются до
         копейки и прибавляются перед взносом. Без налогов, инфляции и комиссий.{" "}
+        {mode !== 4 && "Последний взнос ограничен остатком до цели."}{" "}
         {mode === 0
           ? "Подбирается минимальный достаточный взнос в копейках."
           : mode === 1

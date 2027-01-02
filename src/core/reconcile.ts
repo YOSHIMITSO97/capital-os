@@ -187,6 +187,7 @@ export function reconcile(j: Journal, asOf: string) {
   };
   return {
     closing,
+    base,
     matches,
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
     unknown,

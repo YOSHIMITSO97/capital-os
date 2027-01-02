@@ -31,34 +31,47 @@ function horizon(term: number) {
 function nextBalance(value: bigint, rate: bigint, monthly: bigint) {
   return value + (value * rate + 60000n) / 120000n + monthly;
 }
+type Replacement = { month: number; amount: number };
+function validateReplacement(r: Replacement | undefined, months: number) {
+  if (!r) return;
+  money(r.amount);
+  check(
+    Number.isSafeInteger(r.month) && r.month >= 1 && r.month <= months,
+    "Укажите номер взноса в пределах расчёта",
+  );
+}
 export function accumulation(
   initial: number,
   monthly: number,
   rate: number,
   months: number,
   target?: number,
+  replacement?: Replacement,
 ) {
   rateCheck(rate);
   horizon(months);
   money(initial, monthly, target ?? 0);
+  validateReplacement(replacement, months);
   const values = [initial];
   let principal = initial;
+  let lastContribution = 0;
   for (let i = 0; i < months; i++) {
     const current = values[i];
-    if (
-      target !== undefined &&
-      (current >= target || (i > 0 && current === values[i - 1]))
-    )
-      break;
-    const value = Number(
-      nextBalance(BigInt(current), BigInt(rate), BigInt(monthly)),
-    );
+    if (target !== undefined && current >= target) break;
+    const contribution =
+      replacement?.month === i + 1 ? replacement.amount : monthly;
+    const before = nextBalance(BigInt(current), BigInt(rate), 0n);
+    lastContribution =
+      target === undefined
+        ? contribution
+        : Math.min(contribution, Math.max(0, target - Number(before)));
+    const value = Number(before + BigInt(lastContribution));
     check(
       Number.isSafeInteger(value),
       "Итог превысил точность расчёта. Уменьшите срок или сумму.",
     );
     values.push(value);
-    principal = sum([principal, monthly]);
+    principal = sum([principal, lastContribution]);
   }
   const total = values.at(-1)!;
   return {
@@ -69,6 +82,7 @@ export function accumulation(
     months: values.length - 1,
     reached: target === undefined || total >= target,
     monthly,
+    lastContribution,
   };
 }
 
@@ -77,25 +91,35 @@ export function targetDeposit(
   target: number,
   rate: number,
   months: number,
+  replacement?: Replacement,
 ) {
   money(initial, target);
+  validateReplacement(replacement, months);
   rateCheck(rate);
   horizon(months);
   check(target > 0, "Укажите сумму цели");
   const enough = (amount: bigint) => {
     let value = BigInt(initial);
     for (let i = 0; i < months && value < target; i++)
-      value = nextBalance(value, BigInt(rate), amount);
+      value = nextBalance(
+        value,
+        BigInt(rate),
+        replacement?.month === i + 1 ? BigInt(replacement.amount) : amount,
+      );
     return value >= target;
   };
   let lo = 0n,
     hi = BigInt(Math.max(0, target - initial));
+  check(
+    enough(hi),
+    "Взнос для сравнения недостаточен. Увеличьте его или продлите срок.",
+  );
   while (lo < hi) {
     const mid = (hi + lo) / 2n;
     if (enough(mid)) hi = mid;
     else lo = mid + 1n;
   }
-  return accumulation(initial, Number(lo), rate, months);
+  return accumulation(initial, Number(lo), rate, months, target, replacement);
 }
 
 export type ScheduleEntry = {

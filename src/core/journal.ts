@@ -329,7 +329,7 @@ export function project(
         "Выберите правильный счёт или долг",
       );
     else assert(to === "");
-    if (op.event !== undefined) assert(op.plan && validEvent(op.event,validDate,a.date),"Проверьте исключения графика");
+    if (op.event !== undefined) assert(op.plan && validEvent(op.event,validDate,a.date,op.date),"Проверьте исключения графика");
     if (op.void) continue;
     if(!op.plan&&(kind==="buy"||kind==="sell"))trades.set(op.id,op);
     if(op.investment?.tradeId!==undefined){

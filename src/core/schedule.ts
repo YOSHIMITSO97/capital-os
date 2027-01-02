@@ -101,6 +101,7 @@ export function validEvent(
   rule: EventRule,
   valid: (s: string) => boolean,
   opened: string,
+  first: string,
 ) {
   const validAmount = (n?: number) =>
     n === undefined || (Number.isSafeInteger(n) && n > 0);
@@ -115,7 +116,7 @@ export function validEvent(
     (rule.dates === undefined ||
       (!rule.everyDays &&
         Array.isArray(rule.dates) &&
-        rule.dates.every(valid) &&
+        rule.dates.every((d) => valid(d) && d > first) &&
         new Set(rule.dates).size === rule.dates.length)) &&
     (rule.exceptions === undefined ||
       (object(rule.exceptions) &&

@@ -395,3 +395,44 @@ it("C25 · opening cash includes the spendable part of new accounts on the selec
     closing: 990025,
   });
 });
+it("R045 · projection and calendar both carry an instalment once and conserve wealth after charges", () => {
+  const j = journal({
+    ...bill,
+    kind: "payment",
+    to: "loan",
+    regular: false,
+    fee: 300,
+    interest: 500,
+  });
+  j.items.push({
+    ...account,
+    kind: "debt",
+    key: "loan",
+    type: "Рассрочка",
+    opening: 20000,
+    due: bill.date,
+    payment: 10000,
+    term: 2,
+  });
+  const p = periodEvents(j, dec)[0];
+  const partial = confirmEvent(
+    j,
+    p,
+    { date: bill.date, amount: 3500, fee: 300 },
+    bill.date,
+    "partial",
+  );
+  const moved = changeEvent(partial, p, { date: jan3 });
+  const forecast = plan(moved, 2, bill.date, true);
+  expect(forecast.rows[0]).toMatchObject({
+    paid: 17000,
+    debt: 0,
+    liquid: 979200,
+    wealth: 979200,
+    interest: 500,
+  });
+  expect(forecast.rows[1].paid).toBe(0);
+  expect(forecast.rows[0].events.map((e) => e.amount)).toEqual([7000, 10000]);
+  expect(liquidity(moved, bill.date, undefined, 35).pendingOut).toBe(17000);
+  expect(project(moved, dec)).toMatchObject({ liquid: 996200, wealth: 979700 });
+});

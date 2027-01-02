@@ -1,4 +1,4 @@
-import {dayNumber} from "./dayNumber";
+import { dayNumber } from "./dayNumber";
 import { mixedDocument } from "./mixedDocument";
 /** Pure extraction. No I/O, no balance writes, no automatic posting.
  * Major-unit amounts. A missing value is distinct from an explicit zero.
@@ -391,8 +391,7 @@ function dates(c: Candidate, s: string, today: string) {
   out = out.replace(
     /(?:^|[^а-я0-9])((?:(?:двадцать|тридцать) )?[а-я]+(?:ого|его)|\d{1,2})(?:-го)?\s+(числа|январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ьяе]|ма[йяе]|июн[ьяе]|июл[ьяе]|август[ае]?|сентябр[ьяе]|октябр[ьяе]|ноябр[ьяе]|декабр[ьяе])(?:\s+(20\d{2})(?!\d))?(?![а-я])/g,
     (m: string, d: string, when: string, yr: string, i: number) => {
-      const day =
-        dayNumber(d);
+      const day = dayNumber(d);
       if (!day || day > 31) {
         note(c, "Уточните день месяца");
         return blank(m);
@@ -1247,14 +1246,21 @@ function narrative(cleaned: string, today: string) {
     else extract(c, safe);
     // A named service with a billing day but no verb of settlement is a
     // prospective charge. Never post it as cash spent on the import date.
-    if ((kind === "expense" || kind === "plan") && c.fields.dueDay &&
-        !/оплатил|заплатил|списан|потратил|купил|вчера|сегодня|прошл/.test(s) &&
-        /интернет|мобильн[а-я]* связь|телефон|коммунальн|аренд|подписк|страхов/.test(s)) {
-      c.kind="plan";
-      if(!c.fields.interval&&!future.test(s))c.fields.monthly="true";
-      if(/интернет/.test(s))c.title=c.fields.category="Интернет";
-      else if(/мобильн[а-я]* связь/.test(s))c.title=c.fields.category="Мобильная связь";
-      if(!isPlan(s))note(c,"Проверьте ежемесячный график. Фактического списания пока нет");
+    if (
+      (kind === "expense" || kind === "plan") &&
+      c.fields.dueDay &&
+      !/оплатил|заплатил|списан|потратил|купил|вчера|сегодня|прошл/.test(s) &&
+      /интернет|мобильн[а-я]* связь|телефон|коммунальн|аренд|подписк|страхов/.test(
+        s,
+      )
+    ) {
+      c.kind = "plan";
+      if (!c.fields.interval && !future.test(s)) c.fields.monthly = "true";
+      if (/интернет/.test(s)) c.title = c.fields.category = "Интернет";
+      else if (/мобильн[а-я]* связь/.test(s))
+        c.title = c.fields.category = "Мобильная связь";
+      if (!isPlan(s))
+        note(c, "Проверьте ежемесячный график. Фактического списания пока нет");
     }
     if (kind === "plan" && !c.fields.category) {
       const description = snippet.match(

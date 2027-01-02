@@ -312,7 +312,7 @@ export function Finance({
             ? { available: val("available") }
             : {}),
           date,
-          ...positionDetails(pos,get("openingUnits"),date,val("opening")),
+          ...(!pos&&category==="asset"?{valuation:{source:"Вручную"}}:positionDetails(pos,get("openingUnits"),date,val("opening"))),
           archived: !!pos?.archived,
           rate: val("rate"),
           ...(category==="debt" && (j.signature?.enabled || pos?.missingRate) && !get("rate")?{missingRate:true}:{}),
@@ -926,7 +926,7 @@ export function Finance({
             </Hint>
             {(outlook.undated || !!outlook.current?.unknown.length) && <p role="alert">График приблизительный. Для долгов без даты предполагаем платёж первого числа следующего месяца.</p>}
             {outlook.estimatedCards && <p role="alert">После срока выписки взносы по карте указаны для симуляции. Проверьте новый минимум в банке.</p>}
-            {outlook.futurePayment && <p role="alert">Будущие ручные платежи могут совпадать с графиком. В прогнозе учтён только расчётный график будущих месяцев.</p>}
+            {outlook.futurePayment && <p role="alert">Сравнение стратегий основано на расчётном графике. Индивидуальные взносы учтены в отдельном прогнозе.</p>}
             {outlook.missing && (
               <p role="alert">
                 Есть долг без обязательного платежа. Проверьте график.

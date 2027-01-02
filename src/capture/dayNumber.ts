@@ -31,6 +31,6 @@ const ordinal = [
   "тридцат",
   "тридцать перв",
 ];
-export function dayNumber(d:string){
+export function dayNumber(d: string) {
   return Number(d) || ordinal.indexOf(d.replace(/(?:ого|его)$/, "")) + 1;
 }

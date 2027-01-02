@@ -22,7 +22,7 @@ export function CashCalendar(props: CalendarProps) {
   if (props.extended)
     return (
       <>
-        <EventCalendar {...props} />
+        <EventCalendar {...props} review={review} />
         <Liquidity {...props} review={review} />
       </>
     );

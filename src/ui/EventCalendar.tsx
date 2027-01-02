@@ -1,3 +1,4 @@
+import type { reconcile } from "../core/reconcile";
 import { useMemo, useState, type FormEvent } from "react";
 import {
   calendarEvents,
@@ -30,7 +31,9 @@ const names = {
 };
 type Item = ReturnType<typeof calendarEvents>["events"][number];
 
-export function EventCalendar(props: CalendarProps) {
+export function EventCalendar(
+  props: CalendarProps & { review: ReturnType<typeof reconcile> },
+) {
   const { j, asOf, openOperation } = props;
   const [day, pick] = useState(asOf);
   const [mode, choose] = useState<CalendarMode>("Месяц");
@@ -38,7 +41,7 @@ export function EventCalendar(props: CalendarProps) {
   const data = useMemo(() => {
     try {
       const window = calendarEvents(j, day, mode, asOf);
-      const selected = dayView(j, day, asOf, window);
+      const selected = dayView(j, day, asOf, window, props.review);
       const counts = new Map<string, number>();
       const add = (date: string) => {
         const d = mode === "Год" ? date.slice(0, 7) : date;
@@ -50,7 +53,7 @@ export function EventCalendar(props: CalendarProps) {
     } catch {
       return null;
     }
-  }, [day, mode, j, asOf]);
+  }, [day, mode, j, asOf, props.review]);
   const select = (value: string) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
       pick(value);

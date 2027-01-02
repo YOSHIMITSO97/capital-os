@@ -1,3 +1,4 @@
+import { reconcile } from "./reconcile";
 import { project, sum, type Journal, type Operation } from "./journal";
 import { cashEvents, cashAmount, factIndex, flow } from "./events";
 import { clampedDate, plusDays, type Scheduled } from "./schedule";
@@ -98,6 +99,7 @@ export function dayView(
   day: string,
   asOf: string,
   window: ReturnType<typeof calendarEvents>,
+  review?: ReturnType<typeof reconcile>,
 ) {
   const month = day.slice(0, 7);
   const events = window.events.filter((e) => e.p.date === day);
@@ -121,10 +123,14 @@ export function dayView(
         ),
       );
     opening = sum([project(j, month, plusDays(day, -1)).liquid, ...start]);
-    closing = project(j, month, day).liquid;
-    if (day === asOf) closing = liquidity(j, asOf, undefined, 1).closing;
+    if (day === asOf) {
+      const current = review ?? reconcile(j, asOf);
+      closing =
+        current.timeline.entries.find((e) => e.date === day)?.closing ??
+        current.base.liquid;
+    } else closing = project(j, month, day).liquid;
   } else if (distance < 366) {
-    const forecast = liquidity(j, asOf, undefined, distance + 1);
+    const forecast = liquidity(j, asOf, review, distance + 1);
     opening = forecast.days[distance - 1].closing;
     closing = forecast.closing;
   }

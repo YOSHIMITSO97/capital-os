@@ -1,4 +1,4 @@
-import {dayNumber} from "./dayNumber";
+import { dayNumber } from "./dayNumber";
 import type { Candidate } from "./parseCapture";
 import { parseMoney } from "../core/ledger";
 import { clampedDate } from "../core/schedule";
@@ -723,7 +723,9 @@ export function mixedDocument(
       while (
         i + 1 < lines.length &&
         line.length < 1000 &&
-        (/[,—–-]$/.test(line) || /^\d\d?\.\d\d?(?:\.\d{4})?\s*[-:–—]/.test(lines[i + 1]) || /^[а-яё]+\s*(?:-|—|–|по)\s*[а-яё]+\s+по\s+\d/i.test(lines[i+1]))
+        (/[,—–-]$/.test(line) ||
+          /^\d\d?\.\d\d?(?:\.\d{4})?\s*[-:–—]/.test(lines[i + 1]) ||
+          /^[а-яё]+\s*(?:-|—|–|по)\s*[а-яё]+\s+по\s+\d/i.test(lines[i + 1]))
       )
         line += " " + lines[++i];
       const c = knownSchedule(line, today);

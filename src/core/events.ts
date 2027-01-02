@@ -34,6 +34,12 @@ const debtPlan = (d: Position): Operation => ({
   ...(d.term > 0 ? { until: monthAt(d.due.slice(0, 7), d.term - 1) } : {}),
 });
 
+export function scheduledInstalment(d: Position, date: string) {
+  return contracted(
+    debtPlan({ ...d, due: date, term: 0 }),
+    date.slice(0, 7),
+  )[0];
+}
 export function automaticPayment(j: Journal, d: Position, month: string) {
   if (!d.due || !d.payment || d.archived || d.due.slice(0, 7) > month) return;
   const event = contracted(debtPlan(d), month)[0];

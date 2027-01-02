@@ -222,3 +222,24 @@ it("credits only completed investment anniversaries including clamped month ends
   expect(fullPeriods("2027-12-30", "2028-01-03")).toBe(0);
   expect(fullPeriods("2027-12-30", "2029-01-30")).toBe(13);
 });
+it("MATH-26 and MATH-31 · clips final goal deposit and compares a specific missed or irregular month", () => {
+  expect(targetDeposit(0, 10000, 0, 3)).toMatchObject({
+    monthly: 3334,
+    lastContribution: 3332,
+    total: 10000,
+  });
+  expect(targetDeposit(0, 10000, 0, 3, { month: 1, amount: 0 })).toMatchObject({
+    monthly: 5000,
+    lastContribution: 5000,
+    total: 10000,
+  });
+  expect(
+    accumulation(0, 10000, 0, 2, undefined, { month: 2, amount: 2500 }),
+  ).toMatchObject({ principal: 12500, interest: 0, total: 12500 });
+  expect(
+    accumulation(0, 5000, 0, 600, 10000, { month: 1, amount: 0 }).months,
+  ).toBe(3);
+  expect(() =>
+    targetDeposit(0, 10000, 0, 1, { month: 1, amount: 0 }),
+  ).toThrow();
+});
