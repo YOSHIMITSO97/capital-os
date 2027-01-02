@@ -49,6 +49,28 @@ for (const theme of ["light", "dark"])
       page.setDefaultTimeout(15000);
       const click = (name: string) =>
         page.getByRole("button", { name, exact: true }).first().click();
+      // Check the visible result immediately, with the original assertion
+      // deadline. Before initiating the NEXT independent trade, also require
+      // the preceding attempt to reach the real preview server and settle.
+      // owner-gesture.spec covers a second submission inside an active push.
+      const saveAndCheck = async (
+        label: string,
+        verify: () => Promise<void>,
+      ) => {
+        await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.url().includes("/api/vault") && r.request().method() === "PUT",
+          ),
+          (async () => {
+            await click(label);
+            await verify();
+          })(),
+        ]);
+        await expect(
+          page.getByRole("button", { name: /^Ошибка синхронизации/ }).last(),
+        ).toBeVisible();
+      };
       const tab = (name: string) =>
         page.locator("nav").getByRole("button", { name, exact: true }).click();
       const shot = (name: string, anchor: Locator) =>
@@ -66,8 +88,9 @@ for (const theme of ["light", "dark"])
       await click("Включить Signature 2.2 и Capture");
       await click("Оформление");
       await page.locator(".sigForm select").first().selectOption(theme);
-      await click("Применить оформление");
-      await expect(page.locator(".s2")).toHaveAttribute("data-theme", theme);
+      await saveAndCheck("Применить оформление", () =>
+        expect(page.locator(".s2")).toHaveAttribute("data-theme", theme),
+      );
       await click("CAPITAL Capture");
       await page.getByLabel("Описание финансов").fill(fixture);
       await click("Разобрать");
@@ -98,8 +121,9 @@ for (const theme of ["light", "dark"])
       await dialog.getByRole("button", { name: "Готово", exact: true }).click();
       await expect(dialog).toHaveCount(0);
       await reviewFixture(page);
-      await click("Подтвердить импорт");
-      await page.getByText("История импорта").first().waitFor();
+      await saveAndCheck("Подтвердить импорт", () =>
+        page.getByText("История импорта").first().waitFor(),
+      );
       await tab("Обзор");
       await expect(page.locator(".sum")).toHaveText("117.549,71 ₽");
       await tab("Портфель");
@@ -123,9 +147,10 @@ for (const theme of ["light", "dark"])
       await page.getByText("Источник и валюта цены", { exact: true }).click();
       await page.getByLabel("Источник", { exact: true }).fill("Выписка");
       await shot("investment-bond", page.getByLabel("НКД на облигацию"));
-      await click("Добавить в портфель");
       const hero = page.locator(".invest .hero");
-      await expect(hero.locator("strong")).toHaveText("2.003 ₽");
+      await saveAndCheck("Добавить в портфель", () =>
+        expect(hero.locator("strong")).toHaveText("2.003 ₽"),
+      );
       const holding = page.locator(".holding");
       const open = async () => {
         await page.locator(".holding > summary").click();
@@ -138,8 +163,9 @@ for (const theme of ["light", "dark"])
       ).toHaveAttribute("aria-pressed", "true");
       await page.getByLabel("Зачислено после удержаний").fill("87");
       await page.getByLabel("Удержанный налог").fill("13");
-      await click("Записать в журнал");
-      await expect(hero).toContainText("+84 ₽");
+      await saveAndCheck("Записать в журнал", () =>
+        expect(hero).toContainText("+84 ₽"),
+      );
       await open();
       await click("Продажа");
       await expect(
@@ -149,8 +175,9 @@ for (const theme of ["light", "dark"])
       await price.fill("1100");
       await page.getByLabel("Комиссия, ₽").fill("2");
       await page.getByLabel("Удержанный налог").fill("10");
-      await click("Записать в журнал");
-      await expect(hero.locator("strong")).toHaveText("1.001,50 ₽");
+      await saveAndCheck("Записать в журнал", () =>
+        expect(hero.locator("strong")).toHaveText("1.001,50 ₽"),
+      );
       await page.locator(".holding > summary").click();
       const lots = holding.getByText("Лоты и себестоимость", { exact: true });
       await lots.click();
