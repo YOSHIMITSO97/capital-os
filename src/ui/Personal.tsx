@@ -1,3 +1,5 @@
+import {createViews,ViewContext} from "./viewProjection";
+import {afterGesture} from "./gesture";
 import { snapshotFile } from "../storage/fileFormat";
 import {DraftProvider} from "../storage/drafts";
 import { Signature,tabIds,tabLabels,navIcons } from "../signature/Signature";
@@ -9,6 +11,7 @@ import { forget } from "../storage/passkey";
 import { seconds, options, type Policy } from "../storage/idle";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -132,6 +135,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const [guard] = useState(() => lease());
   const [db, setDB] = useState<Awaited<ReturnType<typeof local>>>();
   const [live, setLive] = useState<Unlock>();
+  const views=useMemo(()=>createViews(live?.journal),[live?.journal]);
   const [busy, working] = useState("");
   const [error, warn] = useState("");
   const [notice, say] = useState("");
@@ -155,6 +159,24 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const [saved, setSaved] = useState("");
   const slot = live?.slot ?? db?.current;
   const box = slot?.box;
+  const nearLimit = useMemo(()=>box && envelopeSize(box)>=maxBytes*0.9,[box]);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(()=>{
+    if(busy!=="Синхронизация") return;
+    const hint=(e:PointerEvent)=>{
+      if(e.target instanceof Element && e.target.closest("fieldset:disabled, button:disabled"))
+        setBlocked(true);
+    };
+    window.addEventListener("pointerdown",hint,true);
+    return ()=>window.removeEventListener("pointerdown",hint,true);
+  },[busy]);
+  useEffect(()=>{
+    if (!blocked) return;
+    const clear=()=>setBlocked(false);
+    const timer=setTimeout(clear,4500);
+    window.addEventListener("pointerdown",clear,true);
+    return ()=>{clearTimeout(timer);window.removeEventListener("pointerdown",clear,true)};
+  },[blocked]);
   const syncLabel = rejected
     ? "Изменение не сохранено"
     : busy === "Синхронизация"
@@ -480,9 +502,8 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       (!live?.slot.dirty && live?.slot.synced !== db?.current?.synced)
     )
       return;
-    const timer = setTimeout(sync, 1800);
-    return () => clearTimeout(timer);
-  }, [change, online, rejected]);
+    return afterGesture(sync);
+  }, [change, online, rejected, conflict]);
   function save(
     input: Journal | (() => Promise<Journal>),
     done: (saved: Journal) => void,
@@ -560,6 +581,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       lock();
     });
   }
+  const [editId,setEditId]=useState<string>();
   const [goalPreset, setGoalPreset] = useState<string>();
   const [movementPreset, setQuick] = useState<
     "income" | "expense" | "buy" | "sell" | "value" | "transfer" | undefined
@@ -567,11 +589,13 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   useEffect(() => {
     if (movementPreset) setQuick(undefined);
     if (goalPreset) setGoalPreset(undefined);
-  }, [movementPreset, goalPreset]);
+    if (editId) setEditId(undefined);
+  }, [movementPreset, goalPreset, editId]);
   const scrolls = useRef<Record<string, number>>({});
   // A goal scene shares its tab ID but has a separate scroll position.
   const goalOrigin = useRef<number | undefined>(undefined);
-  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer", goalId?: string) {
+  function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer", goalId?: string, operation?:string) {
+    setEditId(operation);
     setGoalPreset(goalId);
     if(live?.journal.signature?.enabled && tabs.includes(section)) scrolls.current[section]=goalOrigin.current ?? window.scrollY;
     if(live?.journal.signature?.enabled && tabs.includes(page) && (page!==section || goalOrigin.current!==undefined)) requestAnimationFrame(()=>window.scrollTo(0,scrolls.current[page]||0));
@@ -640,6 +664,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const status = (
     <div aria-live="polite">
       {busy && <p>{busy}…</p>}
+      {blocked && <div role="status" className="draft55" style={{pointerEvents:"none"}}>Действие недоступно во время синхронизации. Проверьте запись и при необходимости повторите.</div>}
       {error && <p role="alert">{error}</p>}
       {notice && <p className="ok">{notice}</p>}
     </div>
@@ -844,13 +869,13 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       </div>
     );
   const { keys, journal } = live;
-  const backupPage = (
+  const backupPage = section==="Копии" && (
     <article>
       <h2>Резервные копии</h2>
       <p>Последняя проверенная внешняя копия · {stamp(slot!.backup)}</p>
       <p>
         Скачайте файл в независимое место. Затем выберите сохранённый файл для
-        проверки. Синхронизация не заменяет копию. Новые файлы требуют версии 0.5.6 или новее.
+        проверки. Синхронизация не заменяет копию. Для новых событий, бюджетов и инструментов нужна совместимая сборка 0.5.8 или новее.
       </p>
       <button
         className="primary"
@@ -922,7 +947,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
       ))}
     </article>
   );
-  const statusPage = (
+  const statusPage = section==="Синхронизация" && (
     <article>
       <h2>{syncLabel}</h2>
       <p>
@@ -998,7 +1023,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     </article>
   );
 
-  const security = (
+  const security = section==="Безопасность" && (
     <>
       <article>
         <h2>Безопасность</h2>
@@ -1109,7 +1134,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
               hidden,
               save,
               quick: movementPreset,
-              quickGoal: goalPreset,
+              quickGoal: goalPreset, editId,
             }}
           />
         )}
@@ -1139,7 +1164,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           );
         })}
       </nav>);
-  const warning=<>{(rejected || envelopeSize(box!) >= maxBytes * 0.9) && (
+  const warning=<>{(rejected || nearLimit) && (
         <article>
           {rejected
             ? "Последнее изменение не записано."
@@ -1150,7 +1175,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
           </button>
         </article>
       )}</>;
-  const protect=(children:ReactNode)=><DraftProvider {...{keys,device:db!.device,box:box!,section,parent,hidden}} resume={(s,p)=>{navigate(s);setParent(p)}}>{children}</DraftProvider>;
+  const protect=(children:ReactNode)=><DraftProvider {...{keys,device:db!.device,box:box!,section,parent,hidden}} resume={(s,p)=>{navigate(s);setParent(p)}}><ViewContext.Provider value={views}>{children}</ViewContext.Provider></DraftProvider>;
   if(signature)return protect(<Signature goalOrigin={goalOrigin} onEditGoal={id => navigate("Все цели",undefined,id)} {...{journal,section,parent,hidden,hide,navigate,save,navigation,warning,status,lock,busy:!!busy,syncLabel:syncLabel+(slot!.dirty?" · ожидает "+slot!.dirty:"")}} footer={<>{exit}{about}</>}>{details}</Signature>);
   return protect(
     <div className="pf">

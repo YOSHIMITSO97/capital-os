@@ -1,4 +1,5 @@
-import { project, sum, type Journal } from "./journal";
+import {lotAccounting} from "./lotAccounting";
+import { project, sum, type Journal,type Operation } from "./journal";
 import { monthAt, today } from "./time";
 
 export function portfolio(j: Journal, month: string, asOf = today()) {
@@ -13,13 +14,17 @@ export function portfolio(j: Journal, month: string, asOf = today()) {
       added:p.date.startsWith(month)?p.opening:0, purchases:0,sales:0,bought:0,sold:0,
       last:p.date, trades:0}));
   const positions=new Map(all.map(p=>[p.key,p]));
+  const flows=new Map<string,Operation[]>();
   for (const o of j.ops) {
-    if(o.void || o.plan || o.date>cutoff || !["buy","sell","value"].includes(o.kind)) continue;
-    const p=positions.get(o.kind==="value"?o.from:o.to);
+    if(o.void || o.plan || o.date>cutoff || (!o.investment?.assetId&&!["buy","sell","value"].includes(o.kind))) continue;
+    const p=positions.get(o.investment?.assetId??(o.kind==="value"?o.from:o.to));
     if(!p) continue;
+    const bucket=flows.get(p.key)??[];
+    bucket.push(o);
+    flows.set(p.key,bucket);
     if(o.date>p.last) p.last=o.date;
     p.trades++;
-    if(o.kind==="value") continue;
+    if(o.kind!=="buy"&&o.kind!=="sell") continue;
     const field=o.kind==="buy"?"purchases":"sales";
     p[field]=sum([p[field],o.amount]);
     if(o.date.startsWith(month)) {
@@ -27,14 +32,16 @@ export function portfolio(j: Journal, month: string, asOf = today()) {
       p[flow]=sum([p[flow],o.amount]);
     }
   }
+  const raw=new Map(j.items.map(p=>[p.key,p]));
   const value=sum(all.map(p=>p.value));
   const rows=all.map(p=>{
     const basis=sum([p.opening,p.purchases]);
-    return {...p,basis,share:value?p.value/value:0,
-      result:sum([p.value,-basis,p.sales]),
-      change:sum([p.value,-p.start,-p.added,-p.bought,p.sold])};
+    const detail=lotAccounting(raw.get(p.key)!,p.value,(flows.get(p.key)??[]).sort((a,b)=>a.date.localeCompare(b.date)),month);
+    return {...p,...detail,basis,share:value?p.value/value:0,
+      result:sum([p.value,-basis,p.sales,detail.net]),
+      change:sum([p.value,-p.start,-p.added,-p.bought,p.sold,detail.monthNet])};
   }).sort((a,b)=>b.value-a.value || a.name.localeCompare(b.name,"ru"));
-  const total=(key:"basis"|"result"|"change"|"bought"|"sold"|"sales"|"added"|"start")=>sum(rows.map(r=>r[key]));
-  return {rows,value,saleConflictCount:saleConflicts.size,basis:total("basis"),result:total("result"),change:total("change"),
+  const total=(key:"basis"|"result"|"change"|"bought"|"sold"|"sales"|"added"|"start"|"monthNet")=>sum(rows.map(r=>r[key]));
+  return {rows,value,monthNet:total("monthNet"),saleConflictCount:saleConflicts.size,basis:total("basis"),result:total("result"),change:total("change"),
     bought:total("bought"),sold:total("sold"),sales:total("sales"),added:total("added"),start:total("start")};
 }

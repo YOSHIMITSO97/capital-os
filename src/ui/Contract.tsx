@@ -1,4 +1,4 @@
-import {MoneyInput, readRubleInput} from "./MoneyInput";
+import {RubleField, MoneyInput, readRubleInput} from "./MoneyInput";
 import { useState } from "react";
 import {
   debtSchedule,
@@ -239,11 +239,7 @@ function Schedule({ d, asOf }: { d: Balance; asOf: string }) {
             </small>
             <label>
               Платёж по предложению, ₽
-              <input
-                inputMode="decimal"
-                value={payment}
-                onChange={(e) => setPayment(e.target.value)}
-              />
+              <RubleField value={payment} onValue={setPayment} />
             </label>
             <label>
               Число взносов
@@ -257,11 +253,7 @@ function Schedule({ d, asOf }: { d: Balance; asOf: string }) {
             </label>
             <label>
               Дополнительные затраты, ₽
-              <input
-                inputMode="decimal"
-                value={fees}
-                onChange={(e) => setFees(e.target.value)}
-              />
+              <RubleField value={fees} onValue={setFees} />
             </label>
             {alternative ? (
               <p>
@@ -296,11 +288,7 @@ function Schedule({ d, asOf }: { d: Balance; asOf: string }) {
       </small>
       <label>
         Досрочно в основной долг до первого периода, ₽
-        <input
-          inputMode="decimal"
-          value={extra}
-          onChange={(e) => setExtra(e.target.value)}
-        />
+        <RubleField value={extra} onValue={setExtra} />
       </label>
       <label>
         После погашения

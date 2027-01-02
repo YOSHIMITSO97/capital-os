@@ -1,6 +1,7 @@
+import { remainingFlows, factIndex, automaticPayment } from "./events";
 import { project, sum, type Journal } from "./journal";
 import { reconcile } from "./reconcile";
-import { clampedDate, dueInMonth, plusDays } from "./schedule";
+import { clampedDate, dueInMonth, plusDays, contracted } from "./schedule";
 import { monthAt } from "./time";
 
 type Item = {
@@ -53,6 +54,7 @@ export function liquidity(
     );
     return matching.length ? [{ o, matching }] : [];
   });
+  const linked = factIndex(j, asOf);
   const pending = j.ops.filter((o) => o.plan && !o.void);
   const obligations = review.closing.debts.map((d) => ({ ...d }));
   const grace = base.debts.flatMap((d) => {
@@ -79,42 +81,65 @@ export function liquidity(
     const m = monthAt(month, offset);
     for (const o of pending) {
       if (o.kind !== "income" && o.kind !== "expense") continue;
-      for (const entry of dueInMonth(o, m, base.items.get(o.from)?.date))
+      for (const entry of remainingFlows(
+        j,
+        dueInMonth(o, m, base.items.get(o.from)?.date),
+        asOf,
+        linked,
+      ))
         events.push({
           date: entry.date,
           name: o.category,
           key: entry.id,
-          amount: o.amount,
+          amount: entry.amount,
           kind: o.kind,
           source: "plan",
         });
     }
     for (const d of obligations) {
-      if (!d.balance && !d.accrued) continue;
-      const explicit = pending.filter(
-        (o) => o.kind === "payment" && o.to === d.key && o.date.startsWith(m),
+      const sources = pending.filter(
+        (o) => o.kind === "payment" && o.to === d.key,
       );
-      const replacement = explicit.some((o) => !o.early);
+      const explicit = sources.flatMap((o) => dueInMonth(o, m));
+      if (!d.balance && !d.accrued && !explicit.length) continue;
+      const replacement = sources.some(
+        (o) => !o.early && contracted(o, m).length > 0,
+      );
       if (!replacement && (!d.payment || !d.due) && d.due <= end)
         unknown.add(d.name);
-      const schedule = explicit.map((o) => ({
-        date: o.date,
-        amount: sum([o.amount, o.interest, o.fee, o.fine]),
-        principal: o.amount,
-        interest: o.interest,
-      }));
+      const schedule = explicit.map((p) => {
+        const facts = linked(p);
+        const left = (key: "amount" | "interest" | "fee" | "fine") =>
+          Math.max(0, p[key] - sum(facts.map((o) => o[key])));
+        return {
+          date: p.date,
+          amount: sum([
+            left("amount"),
+            left("interest"),
+            left("fee"),
+            left("fine"),
+          ]),
+          principal: left("amount"),
+          interest: left("interest"),
+        };
+      });
       // Only a bank statement can set a card minimum. Do not copy it to a new billing period.
       if (!replacement && d.due && d.payment && m >= d.due.slice(0, 7)) {
         const date = clampedDate(m, Number(d.due.slice(-2)));
         if (d.type === "Кредитная карта" && !d.due.startsWith(m))
           unknown.add(d.name);
-        else
+        else {
+          const implicit = automaticPayment(j, d, m);
+          const paid = implicit
+            ? sum(linked(implicit).map((o) => sum([o.amount, o.interest])))
+            : 0;
           schedule.push({
             date,
-            amount: d.payment,
+            amount: Math.max(0, d.payment - paid),
             principal: -1,
             interest: 0,
           });
+        }
       }
       if (!replacement && !d.due && !explicit.length) continue;
       for (const payment of schedule.sort((a, b) =>

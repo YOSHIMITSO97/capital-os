@@ -106,7 +106,9 @@ export function Liquidity(
                           ...j,
                           history: [...j.history, o],
                           ops: j.ops.map((old) =>
-                            old.id === o.id ? { ...old, planId: p.id } : old,
+                            old.id === o.id
+                              ? { ...old, planId: p.reference }
+                              : old,
                           ),
                         },
                         () => {},

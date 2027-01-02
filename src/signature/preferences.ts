@@ -36,8 +36,15 @@ export type Preferences = {
   off?: string[];
   reserve?: string;
 };
-export const art = (name: string) =>
-  new URL(`./media/${name}.webp`, import.meta.url).href;
+// Cache bundled URLs only. Personal images never enter this map.
+const bundled = new Map<string, string>();
+export function art(name: string) {
+  const cached = bundled.get(name);
+  if (cached) return cached;
+  const href = new URL(`./media/${name}.webp`, import.meta.url).href;
+  bundled.set(name, href);
+  return href;
+}
 export const photoURL = (s?: string) =>
   /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s || "") ? s : undefined;
 export async function picture(file: File, max = 420) {
@@ -57,7 +64,16 @@ export async function picture(file: File, max = 420) {
   canvas.height = Math.max(1, Math.round(img.naturalHeight * k));
   canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
   for (const q of [0.81, 0.67, 0.48, 0.32]) {
-    const data = canvas.toDataURL("image/jpeg", q);
+    const jpg = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", q),
+    );
+    if (!jpg || jpg.size >= 36000) continue;
+    const data = await new Promise<string>((ok, no) => {
+      const rd = new FileReader();
+      rd.onload = () => ok(String(rd.result));
+      rd.onerror = no;
+      rd.readAsDataURL(jpg);
+    });
     if (data.length < 48000) return data;
   }
   throw Error("Слишком большой файл после сжатия");

@@ -1,3 +1,4 @@
+import {RubleField} from "../ui/MoneyInput";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
@@ -37,6 +38,7 @@ function Field({
   type?: "decimal" | "numeric" | "date";
   min?: string;
 }) {
+  if (label.includes("₽")) return <label>{label}<RubleField aria-label={label} value={value} onValue={update} style={{width:"100%",minWidth:0,boxSizing:"border-box"}}/></label>;
   return (
     <label>
       {label}

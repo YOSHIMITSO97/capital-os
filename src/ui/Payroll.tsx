@@ -1,8 +1,9 @@
-import {useFormDraft} from "../storage/drafts";
+import { useFormDraft } from "../storage/drafts";
 import { useState, type FormEvent } from "react";
 import { salaryPlan } from "../core/payroll";
 import type { Journal } from "../core/journal";
-import { parseMoney, rubles } from "../core/ledger";
+import { rubles } from "../core/ledger";
+import { MoneyInput, readRubleInput } from "./MoneyInput";
 import { shiftDay, workDays, type Shift } from "../core/schedule";
 import { dateLabel, monthAt } from "../core/time";
 
@@ -10,17 +11,42 @@ export type CalendarProps = {
   j: Journal;
   asOf: string;
   extended?: boolean;
+  openOperation?: (id: string) => void;
   busy?: boolean;
   save?: (j: Journal, done: () => void) => void;
 };
 
-export function Payroll({ j, asOf, busy, save }: CalendarProps) {
-  const work=useFormDraft<null>("salary");
-  const fields=work.initial?.fields;
-  const [month, choose] = useState(String(fields?.month||monthAt(asOf.slice(0, 7), 1)));
-  const [before, toggle] = useState(fields?.basis==="before"),
-    [extra, third] = useState(fields?.extra===true),
-    [once, single] = useState(fields?.frequency==="once");
+export function Payroll({
+  j,
+  asOf,
+  busy,
+  save,
+  expanded,
+}: CalendarProps & { expanded?: boolean }) {
+  const work = useFormDraft<null>("salary");
+  const fields = work.initial?.fields;
+  const [month, choose] = useState(
+    String(fields?.month || monthAt(asOf.slice(0, 7), 1)),
+  );
+  const [before, toggle] = useState(fields?.basis === "before"),
+    [extra, third] = useState(fields?.extra === true),
+    [once, single] = useState(fields?.frequency === "once");
+  const [balance, recalculate] = useState<number>();
+  function updateFinal(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const value = (key: string) => readRubleInput(String(data.get(key) || "0"));
+    try {
+      if (!data.get("salary") || !data.get("advance") || data.get("worked"))
+        return recalculate(undefined);
+      const net = data.get("override")
+        ? value("override")
+        : value("salary") - value("withheld");
+      const final = net - value("advance") - value("third");
+      recalculate(final > 0 ? final : undefined);
+    } catch {
+      recalculate(undefined);
+    }
+  }
   const [error, warn] = useState(""),
     [saved, status] = useState(false);
   const [draft, preview] = useState<{
@@ -37,16 +63,18 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const get = (k: string) => String(f.get(k) ?? "").trim();
-    const optional = (k: string) => (get(k) ? parseMoney(get(k)) : undefined);
+    const optional = (k: string) =>
+      get(k) ? readRubleInput(get(k)) : undefined;
     try {
       const data = salaryPlan(
         j,
         {
           employer: get("employer"),
+          starts: get("starts") || undefined,
           from: get("from"),
           month,
-          amount: parseMoney(get("salary")),
-          withheld: before ? parseMoney(get("withheld")) : undefined,
+          amount: readRubleInput(get("salary")),
+          withheld: before ? readRubleInput(get("withheld")) : undefined,
           accrued: once ? optional("accrued") : undefined,
           netOverride: optional("override"),
           worked: once && get("worked") ? Number(get("worked")) : undefined,
@@ -56,13 +84,13 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           parts: [
             {
               day: Number(get("advanceDay")),
-              amount: parseMoney(get("advance")),
+              amount: readRubleInput(get("advance")),
             },
             ...(extra
               ? [
                   {
                     day: Number(get("thirdDay")),
-                    amount: parseMoney(get("third")),
+                    amount: readRubleInput(get("third")),
                   },
                 ]
               : []),
@@ -80,7 +108,10 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
     }
   }
   return (
-    <details className="sigCard sigForm" open={work.initial?true:undefined}>
+    <details
+      className="sigCard sigForm"
+      open={work.initial || expanded ? true : undefined}
+    >
       <summary>Зарплата и аванс</summary>
       {!accounts.length ? (
         <p>Для графика поступлений добавьте счёт.</p>
@@ -92,7 +123,8 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           onSubmit={submit}
           ref={work.attach}
           onChange={(e) => {
-            work.record(e.currentTarget,null);
+            work.record(e.currentTarget, null);
+            updateFinal(e.currentTarget);
             preview(undefined);
             status(false);
             warn("");
@@ -128,9 +160,14 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
             />
           </label>
           <label>
+            Дата начала действия, если месяц неполный
+            <input type="date" name="starts" min={month + "-01"} />
+          </label>
+          <label>
             Периодичность
             <select
-              name="frequency" value={once ? "once" : "repeat"}
+              name="frequency"
+              value={once ? "once" : "repeat"}
               onChange={(e) => single(e.target.value === "once")}
             >
               <option value="repeat">Ежемесячно</option>
@@ -140,7 +177,8 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           <label>
             Основа расчёта
             <select
-              name="basis" value={before ? "before" : "net"}
+              name="basis"
+              value={before ? "before" : "net"}
               onChange={(e) => toggle(e.target.value === "before")}
             >
               <option value="net">После удержаний</option>
@@ -149,19 +187,19 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           </label>
           <label>
             Сумма за полный месяц, ₽
-            <input name="salary" inputMode="decimal" required />
+            <MoneyInput name="salary" required />
           </label>
           {before && (
             <label>
               Удержания за расчётный период, ₽
-              <input name="withheld" inputMode="decimal" required />
+              <MoneyInput name="withheld" required />
             </label>
           )}
           {once && (
             <>
               <label>
                 Начислено по расчётному листку, ₽
-                <input name="accrued" inputMode="decimal" />
+                <MoneyInput name="accrued" />
               </label>
               <small>
                 Начисление справочное. Для пропорционального прогноза укажите
@@ -199,12 +237,13 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           </label>
           <label>
             Аванс к получению, ₽
-            <input name="advance" inputMode="decimal" required />
+            <MoneyInput name="advance" required />
           </label>
           <label>
             <input
               type="checkbox"
-              name="extra" checked={extra}
+              name="extra"
+              checked={extra}
               onChange={(e) => third(e.target.checked)}
             />{" "}
             Третья выплата
@@ -223,7 +262,7 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
               </label>
               <label>
                 Третья выплата к получению, ₽
-                <input name="third" inputMode="decimal" required />
+                <MoneyInput name="third" required />
               </label>
             </>
           )}
@@ -242,14 +281,16 @@ export function Payroll({ j, asOf, busy, save }: CalendarProps) {
           </small>
           <label>
             Вручную заменить прогноз на руки, ₽
-            <input name="override" inputMode="decimal" />
+            <MoneyInput name="override" />
           </label>
-          {!once && (
-            <label>
-              <input type="checkbox" name="replace" /> Заменить планы этого
-              работодателя с выбранного месяца
-            </label>
+          {balance !== undefined && (
+            <output>К окончательному расчёту · {rubles(balance)}</output>
           )}
+          <label>
+            <input type="checkbox" name="replace" /> Заменить планы этого
+            работодателя{" "}
+            {once ? "только за выбранный месяц" : "с выбранного месяца"}
+          </label>
           <button type="submit" disabled={busy}>
             Проверить график
           </button>

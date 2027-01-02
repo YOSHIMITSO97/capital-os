@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import React, { useEffect, useRef, useState, useId } from "react";
+import React, { useMemo, useEffect, useRef, useState, useId } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -110,35 +110,39 @@ export function Plot21({
   comparing,
 }: PlotProps) {
   const uid = "series" + useId().replace(/[^a-z0-9]/gi, "");
-  const first = day(p[0].date),
-    span = day(p.at(-1)!.date) - first,
-    n = p.length;
-  const xs = p.map((z) =>
-    span ? 10 + ((day(z.date) - first) / span) * 328 : 174,
-  );
-  const all = p.flatMap((r) =>
-    r.base != null ? [r.value, r.base] : [r.value],
-  );
-  if (bars) all.push(0);
-  const lo = Math.min(...all),
-    hi = Math.max(...all);
-  const y = (v: number) => (hi === lo ? 55 : 96 - ((v - lo) / (hi - lo)) * 82);
-  const parts: number[][] = [];
-  p.forEach((v, j) => {
-    if (!j || day(v.date) - day(p[j - 1].date) > (monthly ? 32 : 1))
-      parts.push([]);
-    parts.at(-1)!.push(j);
-  });
-  function path(g: number[], base = false) {
-    return g
-      .map((j, k) => {
-        const v = y(base ? p[j].base! : p[j].value);
-        return k && step
-          ? "H" + xs[j] + " V" + v
-          : (k ? "L" : "M") + xs[j] + " " + v;
-      })
-      .join(" ");
-  }
+  const { first, span, n, xs, y, parts, path, lo, hi } = useMemo(() => {
+    const first = day(p[0].date),
+      span = day(p.at(-1)!.date) - first,
+      n = p.length;
+    const xs = p.map((z) =>
+      span ? 10 + ((day(z.date) - first) / span) * 328 : 174,
+    );
+    const all = p.flatMap((r) =>
+      r.base != null ? [r.value, r.base] : [r.value],
+    );
+    if (bars) all.push(0);
+    const lo = Math.min(...all),
+      hi = Math.max(...all);
+    const y = (v: number) =>
+      hi === lo ? 55 : 96 - ((v - lo) / (hi - lo)) * 82;
+    const parts: number[][] = [];
+    p.forEach((v, j) => {
+      if (!j || day(v.date) - day(p[j - 1].date) > (monthly ? 32 : 1))
+        parts.push([]);
+      parts.at(-1)!.push(j);
+    });
+    function path(g: number[], base = false) {
+      return g
+        .map((j, k) => {
+          const v = y(base ? p[j].base! : p[j].value);
+          return k && step
+            ? "H" + xs[j] + " V" + v
+            : (k ? "L" : "M") + xs[j] + " " + v;
+        })
+        .join(" ");
+    }
+    return { first, span, n, xs, y, parts, path, lo, hi };
+  }, [p, bars, monthly, step]);
   const gesture = useRef<{
     id: number;
     x: number;
@@ -484,20 +488,24 @@ export function Timeline({
   const origin = data[0].date,
     last = data.at(-1)!.date;
   const requested = period ?? 5;
-  const options = [0, 1, 2, 3, 6, 7, 4, 8, 9, 5].filter((k) => {
-    if (k === 5) return true;
-    const boundary = startDate(k, last);
-    return data.some((p) => p.date <= boundary);
-  });
-  const t = options.includes(requested) ? requested : 5;
-  const shown =
-    period == null || !options.includes(t)
-      ? data
-      : data.filter((r) => r.date >= startDate(t, last));
-  const subset = windowed.length
-    ? data.filter((row) => row.date >= windowed[0] && row.date <= windowed[1])
-    : shown;
-  const p = subset.length ? subset : shown;
+  const { options, t, p, shown } = useMemo(() => {
+    const options = [0, 1, 2, 3, 6, 7, 4, 8, 9, 5].filter((k) => {
+      if (k === 5) return true;
+      const boundary = startDate(k, last);
+      return data.some((p) => p.date <= boundary);
+    });
+    const t = options.includes(requested) ? requested : 5;
+    const lower = startDate(t, last);
+    const shown =
+      period == null || !options.includes(t)
+        ? data
+        : data.filter((r) => r.date >= lower);
+    const subset = windowed.length
+      ? data.filter((row) => row.date >= windowed[0] && row.date <= windowed[1])
+      : shown;
+    const p = subset.length ? subset : shown;
+    return { options, t, p, shown };
+  }, [data, requested, period, last, windowed]);
   const size = p.length,
     first = p[0],
     end = p[size - 1];

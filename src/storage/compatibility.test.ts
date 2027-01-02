@@ -129,3 +129,31 @@ it("retains extension fields and checks stream counts and page framing, includin
     load({ ...index, segments: 3 } as unknown as typeof index),
   ).rejects.toThrow();
 });
+
+it("058 · older readers reject v4 semantics, current backup and snapshot keep both periods, history and limits",async()=>{
+  const j=blank();
+  j.items=[account];
+  const {defaults}=await import("../core/journal");
+  const payment={...defaults,kind:"expense" as const,id:"dec",date:"2026-12-30",from:"a",to:"",amount:12345,plan:true};
+  j.ops=[
+    {...payment,event:{exceptions:{"2026-12-30":{date:"2027-01-03"}}}},
+    {...payment,id:"jan",plan:false,date:"2027-01-03",planId:"dec~2026-12-30"},
+  ];
+  j.history=[payment];
+  j.limits=[{category:"Прочее",month:"2026-12",amount:33333,carry:true}];
+  const {inflateSync}=await import("fflate");
+  const chunks:Uint8Array[]=[];
+  const index=await pack(j,new Map(),hash,async(i,_key,_hash,bytes)=>{chunks[i]=bytes!.slice()});
+  const header = JSON.parse(new TextDecoder().decode(inflateSync(chunks[index!.pages[0][1]])));
+  expect(header.version).toBe(4);
+  const code=recoveryCode(),keys=await Keys.create(phrase,code);
+  const box=await keys.save(j,1,id());
+  for(const text of [snapshotFile(box),await keys.backup(box)]) {
+    const restored=await readBackup(new Blob([text]),code,true);
+    expect(restored.journal).toEqual(j);
+    expect(project(restored.journal,"2026-12")).toMatchObject({expenses:0});
+    expect(project(restored.journal,"2027-01")).toMatchObject({expenses:12345,wealth:37655});
+    restored.keys.lock();
+  }
+  keys.lock();
+},15000);

@@ -1,3 +1,4 @@
+import { EventCalendar } from "./EventCalendar";
 import { useMemo } from "react";
 import { Liquidity } from "./Liquidity";
 import type { CalendarProps } from "./Payroll";
@@ -18,7 +19,13 @@ export function CashCalendar(props: CalendarProps) {
   if (!review)
     return <p role="alert">Календарь недоступен. Проверьте суммы в бюджете.</p>;
 
-  if (props.extended) return <Liquidity {...props} review={review}/>;
+  if (props.extended)
+    return (
+      <>
+        <EventCalendar {...props} />
+        <Liquidity {...props} review={review} />
+      </>
+    );
   const { timeline, unknown, rows } = review;
   const { entries, minimum, closing } = timeline;
   const delayed = rows.some((r) => r.kind === "income" && r.overdue);
@@ -35,8 +42,10 @@ export function CashCalendar(props: CalendarProps) {
         <b>{rubles(closing)}</b>
       </div>
       {minimum < 0 && (
-        <p>Риск нехватки денег с {dateLabel(gap?.date ?? asOf)}.
-          Максимальная нехватка за период · {rubles(-minimum)}</p>
+        <p>
+          Риск нехватки денег с {dateLabel(gap?.date ?? asOf)}. Максимальная
+          нехватка за период · {rubles(-minimum)}
+        </p>
       )}
       {unknown.length > 0 && (
         <p>Прогноз неполный. Проверьте сроки и суммы в разделе «Долги».</p>
@@ -45,8 +54,10 @@ export function CashCalendar(props: CalendarProps) {
       {entries.length > 0 && (
         <details>
           <summary>Календарь по дням · {entries.length}</summary>
-          <p>Сначала списания, затем поступления. Просроченные списания
-            отнесены на сегодня. Показаны дни с движением денег по плану.</p>
+          <p>
+            Сначала списания, затем поступления. Просроченные списания отнесены
+            на сегодня. Показаны дни с движением денег по плану.
+          </p>
           {entries.map((d) => (
             <section className="record" key={d.date}>
               <div className="row">
@@ -58,7 +69,9 @@ export function CashCalendar(props: CalendarProps) {
               {d.expense > 0 && <div>Расходы −{rubles(d.expense)}</div>}
               {d.loan > 0 && <div>Платежи по долгам −{rubles(d.loan)}</div>}
               {d.income > 0 && <div>Поступления +{rubles(d.income)}</div>}
-              {d.low < 0 && <div>Не хватает в течение дня · {rubles(-d.low)}</div>}
+              {d.low < 0 && (
+                <div>Не хватает в течение дня · {rubles(-d.low)}</div>
+              )}
             </section>
           ))}
         </details>

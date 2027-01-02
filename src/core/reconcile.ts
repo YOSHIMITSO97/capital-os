@@ -1,6 +1,7 @@
-import { dueInMonth } from "./schedule";
+import { contracted, dueInMonth } from "./schedule";
+import { flow, linked, factIndex, automaticPayment } from "./events";
 import { calendar, type CashEvent } from "./calendar";
-import { project, sum, type Journal, type Operation } from "./journal";
+import { project, sum, type Journal } from "./journal";
 import { monthAt } from "./time";
 
 export function reconcile(j: Journal, asOf: string) {
@@ -10,25 +11,25 @@ export function reconcile(j: Journal, asOf: string) {
     .slice(0, 10);
   const base = project(j, month, asOf);
   const active = j.ops.filter((o) => !o.void);
-  const flow = (o: Operation) => o.kind === "income" || o.kind === "expense";
   const plans = active
     .filter((o) => o.plan && flow(o))
     .flatMap((o) => dueInMonth(o, month, base.items.get(o.from)?.date));
   const actual = active.filter(
     (o) => !o.plan && o.date.startsWith(month) && o.date <= asOf,
   );
-  const paid = new Map<string, number>();
-  const matches = actual
-    .filter(flow)
-    .map((o) => {
-      const choices = plans.filter(
-        (p) => p.kind === o.kind && p.from === o.from,
-      );
-      const id = choices.find((p) => p.id === o.planId)?.id;
-      if (id) paid.set(id, sum([paid.get(id) ?? 0, o.amount]));
-      return { o, choices, id };
-    })
-    .filter((m) => m.choices.length);
+  const matchedFacts = factIndex(j, asOf);
+  const paid = new Map(
+    plans.map((p) => [p.reference, sum(matchedFacts(p).map((o) => o.amount))]),
+  );
+  const matches = actual.filter(flow).flatMap((o) => {
+    const choices = plans.filter((p) => p.kind === o.kind && p.from === o.from);
+    const id = choices.find((p) => linked(o, p))?.id;
+    // A cross-month match belongs to its original contract even when there
+    // is a similar event on the cash date.
+    if (!choices.length || (!id && o.planId?.match(/~\d{4}-\d{2}-\d{2}$/)))
+      return [];
+    return [{ o, choices, id }];
+  });
   const events: CashEvent[] = [];
   function row(
     name: string,
@@ -51,7 +52,7 @@ export function reconcile(j: Journal, asOf: string) {
       p.kind === "income" ? "income" : "expense",
       p.date,
       p.amount,
-      paid.get(p.id) ?? 0,
+      paid.get(p.reference) ?? 0,
       p.id,
     ),
   );
@@ -60,15 +61,19 @@ export function reconcile(j: Journal, asOf: string) {
   for (const d of debts) {
     const outstanding = sum([d.balance, d.accrued]);
     const payments = active.filter(
-      (o) => o.kind === "payment" && o.to === d.key && o.date.startsWith(month),
+      (o) => o.kind === "payment" && o.to === d.key,
     );
     const explicit = payments
       .filter((o) => o.plan)
+      .flatMap((o) => dueInMonth(o, month))
       .sort((a, b) => a.date.localeCompare(b.date));
     // A final principal payment need not include the separately scheduled
     // charges. Only keep the explicit plan in that case, never infer a minimum.
     if (!outstanding && !explicit.length) continue;
-    const scheduled = explicit.some((o) => !o.early);
+    const scheduled = payments.some(
+      (o) => o.plan && !o.early && contracted(o, month).length,
+    );
+    const implicit = !scheduled && automaticPayment(j, d, month);
     const staleMinimum =
       d.type === "Кредитная карта" && d.due.slice(0, 7) < month;
     if (
@@ -80,7 +85,12 @@ export function reconcile(j: Journal, asOf: string) {
       unknown.push(d.name);
     for (const early of [false, true]) {
       const posted = payments.filter(
-        (o) => !o.plan && o.date <= asOf && o.early === early,
+        (o) =>
+          !o.plan &&
+          !o.planId &&
+          o.date.startsWith(month) &&
+          o.date <= asOf &&
+          o.early === early,
       );
       const credits = {
         amount: sum(posted.map((o) => o.amount)),
@@ -97,7 +107,13 @@ export function reconcile(j: Journal, asOf: string) {
         d.due &&
         d.due <= last
       ) {
-        const credit = sum([credits.amount, credits.interest]);
+        const credit = sum([
+          credits.amount,
+          credits.interest,
+          ...(implicit
+            ? matchedFacts(implicit).map((o) => sum([o.amount, o.interest]))
+            : []),
+        ]);
         const remaining = Math.max(0, d.payment - credit);
         const interest = Math.min(d.accrued, remaining);
         d.accrued -= interest;
@@ -116,10 +132,12 @@ export function reconcile(j: Journal, asOf: string) {
       for (const p of explicit.filter((o) => o.early === early)) {
         // Consume each component once in date order. A posted principal
         // payment cannot settle a charge, even if it cleared the principal.
+        const matched = matchedFacts(p);
         const take = (key: keyof typeof credits) => {
-          const value = Math.min(p[key], credits[key]);
+          const linked = Math.min(p[key], sum(matched.map((o) => o[key])));
+          const value = Math.min(p[key] - linked, credits[key]);
           credits[key] -= value;
-          return value;
+          return linked + value;
         };
         const paidPrincipal = take("amount");
         const paidInterest = take("interest");

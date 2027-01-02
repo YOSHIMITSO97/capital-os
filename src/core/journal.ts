@@ -1,5 +1,6 @@
-import { dueInMonth } from "./schedule";
-import {units,formatUnits,instruments,proportional} from "./instruments";
+import { dueInMonth, validEvent } from "./schedule";
+import {checkValuation,checkInvestment} from "./assetDetails";
+import {units,formatUnits,validInstrument,proportional} from "./instruments";
 import type { Reward } from "./questRewards";
 import type { Revision } from "./quests";
 import { summarize, type Book, type Item, movements } from "./ledger";
@@ -25,7 +26,7 @@ export const classes = {
     "Другой счёт",
   ],
   asset: ["Инвестиции", "Недвижимость", "Иной актив"],
-  debt: ["Кредит", "Кредитная карта", "Рассрочка", "Ипотека", "Прочий долг"],
+  debt: ["Кредит", "Кредитная карта", "Рассрочка", "Ипотека", "Личный долг", "Беспроцентный заём", "Прочий долг"],
 };
 export type Position = Item & {
   contract?: import("./agreement").DebtAgreement;
@@ -33,6 +34,8 @@ export type Position = Item & {
   cardTerms?: { limit?: number; graceEnd?: string; graceAmount?: number; asOf: string };
   missingRate?: boolean;
   instrument?:string;
+  customInstrument?:import("./instruments").Instrument;
+  valuation?:import("./assetDetails").Valuation;
   quantity?:string;
   type: string;
   date: string;
@@ -45,7 +48,8 @@ export type Position = Item & {
 };
 export type Operation = {
   shift?: import("./schedule").Shift;
-  interval?: 1|3|12;
+  interval?: 1|3|6|12;
+  event?: import("./schedule").EventRule;
   until?: string;
   payroll?: import("./payroll").Payroll;
   id: string;
@@ -58,6 +62,7 @@ export type Operation = {
   fee: number;
   fine: number;
   bookValue?: number;
+  investment?:import("./assetDetails").InvestmentDetail;
   quantity?:string;
   category: string;
   note: string;
@@ -75,7 +80,7 @@ export type Goal = {
   linked: string;
   saved: number;
 };
-export type Limit = { month: string; category: string; amount: number };
+export type Limit = { month: string; category: string; amount: number; annual?: boolean; carry?: boolean };
 export type Journal = {
   capture?: import("../capture/model").CaptureStore;
   signature?: import("../signature/preferences").Preferences;
@@ -179,8 +184,10 @@ export function project(
   const catalogIds=new Set<string>();
   for (const p of j.items) {
     unique(p.key);
+    assert(validInstrument(p.instrument,p.customInstrument),"Проверьте код инструмента");
+    assert(p.valuation===undefined||(p.kind==="asset"&&checkValuation(p.valuation,p.instrument,p.quantity,p.opening)),"Проверьте источник и оценку актива");
     if(p.instrument!==undefined){
-      assert(p.kind==="asset" && p.type==="Инвестиции" && instruments.has(p.instrument) && !catalogIds.has(p.instrument),"Позиция уже существует или недоступна");
+      assert(p.kind==="asset" && p.type==="Инвестиции" && !catalogIds.has(p.instrument),"Позиция уже существует или недоступна");
       catalogIds.add(p.instrument);
       assert(units(p.instrument,p.quantity??"")>0n || p.opening===0,"Проверьте начальное количество");
     }else assert(p.quantity===undefined);
@@ -241,6 +248,8 @@ export function project(
     assert(
       validDate(l.month + "-01") &&
         amount(l.amount) &&
+        (l.annual === undefined || typeof l.annual === "boolean") &&
+        (l.carry === undefined || typeof l.carry === "boolean") &&
         (l.category === "" || label(l.category)),
     );
     unique("budget:" + l.month + ":" + l.category);
@@ -266,6 +275,7 @@ export function project(
       timeline.emit(day, [...items.values()].filter(p => p.date <= day).map(p=>({...p})));
     }
   }
+  const trades=new Map<string,Operation>();
   for (const op of [...j.ops].sort((a, b) => a.date.localeCompare(b.date))) {
     unique(op.id);
     const { kind, from, to, date } = op;
@@ -319,19 +329,27 @@ export function project(
         "Выберите правильный счёт или долг",
       );
     else assert(to === "");
+    if (op.event !== undefined) assert(op.plan && validEvent(op.event,validDate,a.date),"Проверьте исключения графика");
     if (op.void) continue;
+    if(!op.plan&&(kind==="buy"||kind==="sell"))trades.set(op.id,op);
+    if(op.investment?.tradeId!==undefined){
+      const trade=trades.get(op.investment.tradeId);
+      assert(trade&&!op.plan&&trade.date===date&&trade.from===from&&trade.to===op.investment.assetId,"Проверьте связь расхода со сделкой");
+    }
+    if(op.investment!==undefined&&op.date<=cutoff)assert(checkInvestment(op,items),"Проверьте оценку, источник и инструмент");
     if (op.plan) {
       assert((op.shift===undefined||["none","earlier","later"].includes(op.shift)) &&
-        (op.interval===undefined||[1,3,12].includes(op.interval)) &&
+        (op.interval===undefined||[1,3,6,12].includes(op.interval)) &&
         (op.until===undefined||(validDate(op.until+"-01") && op.until>=date.slice(0,7))),
         "Проверьте параметры повторения");
       if (op.payroll) assert(label(op.payroll.employer)&&amount(op.payroll.monthly)&&
+        (op.payroll.starts===undefined||validDate(op.payroll.starts))&&
         (op.payroll.settlementOffset===undefined||op.payroll.settlementOffset===1)&&
         [op.payroll.before,op.payroll.withheld,op.payroll.accrued,op.payroll.worked,op.payroll.norm].every(n=>n===undefined||amount(n)),
         "Проверьте начисления");
-      for (const _ of dueInMonth(op,month,a.date)) {
-        if (kind === "income") plannedIncome = safe(plannedIncome + total);
-        if (kind === "expense") plannedExpense = safe(plannedExpense + total);
+      for (const instance of dueInMonth(op,month,a.date)) {
+        if (kind === "income") plannedIncome = safe(plannedIncome + instance.amount);
+        if (kind === "expense") plannedExpense = safe(plannedExpense + instance.amount);
       }
       continue;
     }

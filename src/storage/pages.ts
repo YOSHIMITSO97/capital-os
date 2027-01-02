@@ -75,7 +75,15 @@ type Emit = (
 type Cached = { key?: string; plainHash: string };
 
 function* records(j: Journal): Generator<[Lane, unknown]> {
-  const head = { ...j, ops: [], history: [] };
+  // v4 is a wire marker only. A 3-only reader cannot safely edit a
+  // cross-period payment, custom instrument or annual/carrying limit.
+  // The domain journal and the authenticated outer envelope are unchanged.
+  const requires4=(o:Journal["ops"][number])=>o.event || o.investment ||
+    o.interval===6 || o.payroll?.starts || o.planId?.match(/~\d{4}-\d{2}-\d{2}$/);
+  const extended=j.ops.some(requires4) || j.history.some(requires4) ||
+    j.limits.some(l=>l.carry || l.annual) ||
+    j.items.some(i=>i.customInstrument || i.valuation || i.type==="Беспроцентный заём");
+  const head = { ...j, version:extended?4:j.version, ops: [], history: [] };
   if (j.legacy) head.legacy = { ...j.legacy, entries: [] };
   if (j.signature) {
     head.signature = { ...j.signature };
@@ -248,7 +256,7 @@ export async function unpack(
     if (lane === "head") {
       if (
         result ||
-        record?.version !== 3 ||
+        (record?.version !== 3 && record?.version !== 4) ||
         !Array.isArray(record.ops) ||
         !Array.isArray(record.history) ||
         record.ops.length ||
@@ -266,7 +274,7 @@ export async function unpack(
             record.legacy.entries.length))
       )
         throw Error("Некорректный заголовок");
-      result = record as Journal;
+      result = {...record, version:3} as Journal;
     } else if (!result) throw Error("Нет заголовка журнала");
     else if (lane === "attachments") {
       if (

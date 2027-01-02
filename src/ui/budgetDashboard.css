@@ -1,0 +1,114 @@
+.budgetPanel .budgetFacts {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px 5px;
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.budgetFacts > div {
+  display: contents;
+}
+.budgetPanel .budgetFacts :is(span, strong, small) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 0;
+}
+.budgetPanel .budgetFacts strong {
+  font-weight: 650;
+}
+.budgetFacts :first-child {
+  text-align: left;
+}
+.budgetPanel .budgetMonths button {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 36px 1fr minmax(0, 40%);
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  padding: 6px 0;
+}
+.budgetMonths i {
+  display: block;
+  height: 7px;
+  background: #16a285;
+  border-radius: 0 4px 4px 0;
+}
+.budgetMonths i + i {
+  margin-top: 3px;
+  background: #d9864d;
+}
+.budgetMonths span:last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.budgetPanel .metric b,
+.modelPanel .metric b {
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.budgetPanel .metric span,
+.modelPanel .metric span {
+  min-width: 43%;
+}
+.budgetPanel .primary {
+  margin-top: 12px;
+}
+.modelPanel .modelPlot {
+  margin: 16px 0;
+}
+.modelPanel .modelPlot svg {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+}
+.modelPanel .modelPlot input {
+  padding: 0;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.modelVariants {
+  display: grid;
+  gap: 6px;
+}
+.modelVariants button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  border-radius: 12px;
+  width: 100%;
+}
+.modelVariants button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.modelVariants button b {
+  margin: 0;
+  font-size: 15px;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.modelPanel :is(input, select),
+.budgetPanel :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.modelPanel :is(summary, span),
+.budgetPanel :is(summary, span) {
+  overflow-wrap: anywhere;
+}
+.budgetPanel .budgetMonths i {
+  border: none;
+  box-shadow: none;
+}

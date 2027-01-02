@@ -1,3 +1,4 @@
+import {dayNumber} from "./dayNumber";
 import type { Candidate } from "./parseCapture";
 import { parseMoney } from "../core/ledger";
 import { clampedDate } from "../core/schedule";
@@ -429,7 +430,7 @@ function knownSchedule(line: string, today: string): Candidate | undefined {
   const pct = s.match(/(\d+(?:[.,]\d{1,2})?)\s*%/);
   if (pct) f.rate = pct[1].replace(",", ".");
   const series = s.match(
-    /([а-я]+)\s*(?:-|—|–|по)\s*([а-я]+)\s+по\s+(\d+(?: \d{3})*(?:[,.]\d{1,2})?)(?:\s*(?:₽|руб[а-я]*\.?|usd|\$|eur|€)\s*|\s+)(?:каждого\s+)?(\d{1,2})(?!\d)(?:-?го)?(?:\s*числа)?/,
+    /([а-я]+)\s*(?:-|—|–|по)\s*([а-я]+)\s+по\s+(\d+(?: \d{3})*(?:[,.]\d{1,2})?)(?:\s*(?:₽|руб[а-я]*\.?|usd|\$|eur|€)\s*|\s+)(?:каждого\s+)?(\d{1,2}|(?:(?:двадцать|тридцать) )?[а-я]+(?:ого|его))(?!\d)(?:-?го)?(?:\s*числа)?/,
   );
   const covered = s.match(
     /([а-я]+)\s+(?:финансово\s+)?(?:обеспечен|зарезервирован)/,
@@ -491,7 +492,7 @@ function knownSchedule(line: string, today: string): Candidate | undefined {
     let m = nextMonth(monthOf(a));
     const last = nextMonth(monthOf(b), m);
     for (let i = 0; i < 12 && m <= last; i++, m = monthAt(m, 1))
-      push(m, +d, money(value));
+      push(m, dayNumber(d), money(value));
   } else if (/(?:\sпо\s+\d+|[-—–]\s*[а-я]+\s+по)/.test(s))
     c.issues.push("Уточните диапазон повторных платежей");
   if (f.inferredYear)
@@ -722,7 +723,7 @@ export function mixedDocument(
       while (
         i + 1 < lines.length &&
         line.length < 1000 &&
-        (/[,—–-]$/.test(line) || /^\d\d?\.\d\d?\s*[-:–—]/.test(lines[i + 1]))
+        (/[,—–-]$/.test(line) || /^\d\d?\.\d\d?(?:\.\d{4})?\s*[-:–—]/.test(lines[i + 1]) || /^[а-яё]+\s*(?:-|—|–|по)\s*[а-яё]+\s+по\s+\d/i.test(lines[i+1]))
       )
         line += " " + lines[++i];
       const c = knownSchedule(line, today);
@@ -741,7 +742,7 @@ export function mixedDocument(
           lines[i + 1],
         ) ||
           (/^(?:сняти|грейс|льготн|ставка|лимит)\S*/i.test(lines[i + 1]) &&
-            line.endsWith(",")))
+            /[,:;]$/.test(line)))
       )
         line += " " + lines[++i];
       const c = closedCard(line, bank);

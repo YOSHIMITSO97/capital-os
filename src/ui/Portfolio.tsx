@@ -57,7 +57,8 @@ export function Portfolio({journal,month,picker,navigate,save}:{
       <article>
         <details className="fold" open><summary>Структура портфеля</summary>
         {p.rows.map(r=>{
-          const item=instruments.get(journal.items.find(a=>a.key===r.key)?.instrument??"");
+          const position=journal.items.find(a=>a.key===r.key);
+          const item=position?.customInstrument??instruments.get(position?.instrument??"");
           return <details key={r.key} className="holding">
           <summary><span className="positionLine"><Badge item={item}/><span><b>{r.name}{r.archived && " · архив"}</b><small>{item?.symbol??"Вручную"} · {pct(r.share)}</small></span></span>
             <div className="hold-bar"><span style={{width:(100*r.share)+"%",background:["#0fb295","#5888ef","#dd962b","#ae77df"][p.rows.indexOf(r)%4]}} /></div>
@@ -66,18 +67,31 @@ export function Portfolio({journal,month,picker,navigate,save}:{
           {item&&<button className="link" onClick={()=>show(item.id)}>Открыть карточку · сегодня</button>}
           <HistoryLine journal={journal} id={r.key} month={month}/>
           <p>Последняя запись · {dateLabel(r.last)}</p>
+          <small>{r.mark.approximate?"Приблизительная оценка":"Последняя оценка или покупка"} · {dateLabel(r.mark.date)} · {r.mark.source}</small>
+          <p>Получено после удержаний · {rubles(r.income)}<br/>Удержано до зачисления (справочно) · {rubles(r.withheld)}<br/>Комиссии · {rubles(r.fees)}<br/>Налоги отдельным списанием · {rubles(r.taxes)}</p>
+          {r.methods?<details><summary>Лоты и себестоимость</summary>
+            {([["FIFO",r.methods.fifo],["Средневзвешенная",r.methods.average]] as const).map(([name,method])=><p key={name}>
+              <b>{name}</b><br/>
+              Себестоимость остатка · {rubles(method.basis)}<br/>
+              Реализовано по сделкам · {signed(method.realised)}<br/>
+              Нереализовано · {signed(method.unrealised)}
+            </p>)}
+            <small>FIFO списывает старшие лоты первыми. Средняя стоимость пересчитывается после каждой покупки. В себестоимость входят комиссии покупки. Начальную оценку используем как стоимость на старте. К результатам сделок прибавляем чистые выплаты отдельно.</small>
+            <p>История лотов · остатки FIFO</p>
+            {r.methods.lots.map((lot,i)=><p key={i}>{dateLabel(lot.date)} · {lot.quantity} шт. за {rubles(lot.cost)}<br/><small>Осталось {lot.remaining} шт. на {rubles(lot.basis)}</small></p>)}
+          </details>:<small>Позиция без количества. Для учёта лотов добавьте инструмент через каталог.</small>}
           <p>На старте · {rubles(r.opening)}<br/>Покупки · {rubles(r.purchases)}<br/>Продажи · {rubles(r.sales)}</p>
           <b>С начала учёта · {signed(r.result)} · {roi(r.result,r.basis)}</b>
         </details>})}</details>
       </article>
       <article><details>
         <summary>Расчёт результата за месяц</summary>
-        <p>На начало · {rubles(p.start)}<br/>Начальные остатки новых позиций · {rubles(p.added)}<br/>Покупки · {rubles(p.bought)}<br/>Продажи · {rubles(p.sold)}</p>
+        <p>На начало · {rubles(p.start)}<br/>Начальные остатки новых позиций · {rubles(p.added)}<br/>Покупки · {rubles(p.bought)}<br/>Продажи · {rubles(p.sold)}<br/>Чистые выплаты за вычетом комиссий и отдельных налогов · {signed(p.monthNet)}</p>
         <b>Итого за месяц · {signed(p.change)}</b>
         <details><summary>Как считаем результат</summary>
           <p>Из конечной оценки вычитаем начальную, новые остатки и покупки. Прибавляем выручку от продаж. Учитываем только проведённые операции по выбранный месяц включительно, в текущем месяце — по сегодня.</p>
           <p>С начала учёта вложено {rubles(p.basis)}, получено от продаж {rubles(p.sales)}. Простой ROI равен результату с начала учёта, делённому на начальные оценки и все покупки. Это совокупный показатель без пересчёта на год.</p>
-          <small>Котировки автоматически не обновляются. Дивиденды, отдельные комиссии и налоги за пределами сделок в расчёт не входят.</small>
+          <small>Котировки автоматически не обновляются. Учитываем только связанные выплаты, комиссии и налоги. Старые операции без связи с инструментом остаются только в журнале. Это управленческий результат, а не расчёт налоговой базы.</small>
         </details></details>
       </article>
     </>}

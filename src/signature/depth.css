@@ -425,3 +425,6 @@
   nav {
   background: #19273f;
 }
+
+.s2 .deck05[hidden], .s2 .top[hidden] {display: none}
+.s2 nav button {touch-action: manipulation}

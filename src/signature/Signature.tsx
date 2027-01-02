@@ -1,3 +1,6 @@
+import {useContext} from "react";
+import { ViewContext } from "../ui/viewProjection";
+import { Calculators } from "../ui/Calculators";
 import {
   useEffect,
   useRef,
@@ -78,7 +81,7 @@ type Props = {
   hide: (v: boolean) => void;
   lock: () => void;
   section: string;
-  navigate: (s: string, m?: Action) => void;
+  navigate: (s: string, m?: Action, goal?: string, editId?: string) => void;
   onEditGoal: (id: string) => void;
   goalOrigin: { current: number | undefined };
   parent: string;
@@ -163,11 +166,13 @@ const FinancialHeader = memo(function FinancialHeader({
   go: (s: string) => void;
 }) {
   const [period, choose] = useState(2);
-  const relevant = points.filter((p) => p.exists[index]);
-  const data = (relevant.length ? relevant : points.slice(-1)).map((p) => ({
-    date: p.date,
-    value: p.values[index],
-  }));
+  const data = useMemo(() => {
+    const relevant = points.filter((p) => p.exists[index]);
+    return (relevant.length ? relevant : points.slice(-1)).map((p) => ({
+      date: p.date,
+      value: p.values[index],
+    }));
+  }, [index, points]);
   const [dock, mount] = useState<HTMLDivElement | null>(null);
   const label = [
     "Сумма активов за вычетом долга и начисленных процентов.",
@@ -204,6 +209,7 @@ const FinancialHeader = memo(function FinancialHeader({
   );
 });
 export function Signature(props: Props) {
+  const {viewProjection}=useContext(ViewContext);
   const { journal: j, navigate: go, section: s, hidden, save } = props;
   const [entry, setEntry] = useState<CaptureEntry>();
   useEffect(() => {
@@ -287,7 +293,7 @@ export function Signature(props: Props) {
       : p.backgrounds?.[theme]) ||
     (theme === "light" ? "arctic-blue" : "midnight-capital");
   const asOf = today();
-  const r = useMemo(() => project(j, undefined, asOf), [j, asOf]);
+  const r = useMemo(() => viewProjection(j, asOf.slice(0, 7), asOf), [j, asOf]);
   const points = useMemo(() => historyOf(j, asOf), [j, asOf]);
   const accounts = r.list.filter(cash),
     portfolio = r.list.filter(asset),
@@ -314,7 +320,13 @@ export function Signature(props: Props) {
     p.illustrations === false ? (
       <span aria-hidden="true" />
     ) : (
-      <img loading="lazy" alt="" data-art={k} src={art("v22-" + k)} />
+      <img
+        loading="lazy"
+        decoding="async"
+        alt=""
+        data-art={k}
+        src={art("v22-" + k)}
+      />
     );
   const link = (name: string, route = name, sub?: string) => (
     <button className="sigRow link05" key={route} onClick={() => go(route)}>
@@ -404,7 +416,7 @@ export function Signature(props: Props) {
       </div>
     </section>
   );
-  const holdings = (
+  const holdings = index === 0 && (
     <div className="sigCard portfolio05">
       <button className="link05" onClick={() => go("Рынки")}>
         <span>Портфель</span>
@@ -929,44 +941,37 @@ export function Signature(props: Props) {
   const financial = main || settings;
   const vista =
     look === "immersive" && bg !== "custom" && (index === 0 || settings);
-  if (detail && selected)
-    return (
-      <div
-        className="phone s2"
-        data-theme={theme}
-        data-look="immersive"
-        data-lite={p.lite || undefined}
-      >
-        <GoalScene
-          key={detail.id}
-          journal={j}
-          goal={detail}
-          items={r.items}
-          asOf={asOf}
-          busy={props.busy}
-          save={save}
-          lock={props.lock}
-          warning={
-            <>
-              {props.warning}
-              {props.status}
-            </>
-          }
-          back={() => setSelected({ ...selected, id: "" })}
-          mask={() => props.hide(true)}
-          edit={() => props.onEditGoal(detail.id)}
-        />
-        <div onClick={() => setSelected(undefined)}>{props.navigation}</div>
-      </div>
-    );
+  const scene = detail && selected && (
+    <GoalScene
+      key={detail.id}
+      journal={j}
+      goal={detail}
+      items={r.items}
+      asOf={asOf}
+      busy={props.busy}
+      save={save}
+      lock={props.lock}
+      warning={
+        <>
+          {props.warning}
+          {props.status}
+        </>
+      }
+      back={() => setSelected({ ...selected, id: "" })}
+      mask={() => props.hide(true)}
+      edit={() => props.onEditGoal(detail.id)}
+    />
+  );
   return (
     <div
       className="phone s2"
       data-theme={theme}
-      data-look={look}
+      data-look={detail ? "immersive" : look}
       data-lite={p.lite || undefined}
     >
+      {scene}
       <div
+        hidden={!!detail}
         className={
           "top cos-bg " +
           (financial ? "financial22 " : "") +
@@ -1022,7 +1027,7 @@ export function Signature(props: Props) {
           />
         )}
       </div>
-      <div className="deck05">
+      <div className="deck05" hidden={!!detail}>
         {props.warning}
         {error && <div role="alert">{error}</div>}
         {index >= 0 ? (
@@ -1037,7 +1042,10 @@ export function Signature(props: Props) {
         ) : s === "Capture" ? (
           <Capture {...props} entry={entry} />
         ) : s === "Решения" ? (
-          <Decisions journal={j} hidden={hidden} />
+          <>
+            <Decisions journal={j} hidden={hidden} />
+            {!hidden && <div className="pf"><Calculators j={j} /></div>}
+          </>
         ) : s === "Календарь" ? (
           <>
             {payments}
@@ -1045,6 +1053,7 @@ export function Signature(props: Props) {
               <CashCalendar
                 j={j}
                 asOf={asOf}
+                openOperation={(id) => go("Операции", undefined, undefined, id)}
                 extended
                 save={props.save}
                 busy={props.busy}
@@ -1064,7 +1073,11 @@ export function Signature(props: Props) {
           <button onClick={() => go("Синхронизация")}>{props.syncLabel}</button>
         </div>
       </div>
-      {props.navigation}
+      {detail ? (
+        <div onClick={() => setSelected(undefined)}>{props.navigation}</div>
+      ) : (
+        props.navigation
+      )}
     </div>
   );
 }

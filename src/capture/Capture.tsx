@@ -16,6 +16,9 @@ import { project, sum, type Journal } from "../core/journal";
 import { today, moscow, dateLabel, monthAt } from "../core/time";
 import { shiftDay, clampedDate } from "../core/schedule";
 import { rubles } from "../core/ledger";
+import { RubleField } from "../ui/MoneyInput";
+import { CaptureAmount,moneyKeys } from "./CaptureAmount";
+import { changeScheduleYear,reviseSchedule } from "./editSchedule";
 import { parseCapture, sanitizeCapture, type Candidate } from "./parseCapture";
 import {
   names,
@@ -635,7 +638,7 @@ export function Capture({
               <div>
                 <span>Платёж</span>
                 <strong>
-                  {r.fields.payment} {r.currency === "RUB" ? "₽" : r.currency}
+                  {captureMoney(Number(r.fields.payment.replace(",",".")),r.currency)}
                 </strong>
               </div>
             )}
@@ -717,30 +720,34 @@ export function Capture({
                       ? "Целевая сумма"
                       : "Сумма"}{" "}
                   · {r.currency || "подтвердите рубли"}
-                  <input
-                    inputMode="decimal"
-                    key={r.id}
-                    defaultValue={r.amount}
-                    onChange={(e) => {
-                      const s = e.target.value
-                        .replace(/\s/g, "")
-                        .replace(",", ".");
-                      update(r, {
-                        amount: (k === "account"
-                          ? /^-?\d+(\.\d{1,2})?$/
-                          : /^\d+(\.\d{1,2})?$/
-                        ).test(s)
-                          ? Number(s)
-                          : undefined,
-                        manual: true,
-                      });
-                    }}
-                  />
+                  <CaptureAmount key={r.id} initial={r.amount} negative={k==="account"}
+                    change={amount=>update(r,{amount,manual:true})}/>
                 </label>
               </>
             )}
             {!paid && (
               <>
+                {!!r.schedule?.length && <>
+                  <label>Название графика<input value={r.title} maxLength={100} onChange={e=>update(r,{title:e.target.value,manual:true})}/></label>
+                  {r.fields.inferredYear&&<label>Сверьте год первого платежа
+                    <select value={r.schedule[0].date.slice(0,4)} onChange={e=>update(r,changeScheduleYear(r,Number(e.target.value)))}>
+                      {Array.from({length:301},(_,i)=><option key={i}>{1900+i}</option>)}
+                    </select>
+                  </label>}
+                  {r.fields.rate&&Number(r.fields.rate)===0&&<label>
+                    <input type="checkbox" checked={r.fields.scheduleDebt==="true"} onChange={e=>update(r,{fields:{...r.fields,scheduleDebt:String(e.target.checked)},manual:true})}/>
+                    Шаги графика составляют весь непогашенный долг 0%. Создать обязательство и планы его погашения
+                  </label>}
+                  <small>{r.fields.scheduleDebt==="true"?"Подтверждённая сумма уменьшит капитал. Остаток счёта не изменится.":"Будут созданы только плановые расходы без нового долга. Если рассрочка уже учтена, исключите строку."}</small>
+                  <details><summary>Изменить платежи</summary>
+                    {r.schedule.map((payment,i)=>{
+                      const revise=(part:Partial<typeof payment>)=>update(r,reviseSchedule(r,r.schedule!.map((p,n)=>n===i?{...p,...part}:p)));
+                      return <div key={i}><label>Дата платежа {i+1}<input type="date" value={payment.date} onChange={e=>revise({date:e.target.value})}/></label>
+                        <label>Сумма платежа {i+1}<CaptureAmount initial={payment.amount} change={n=>revise({amount:n??0})}/></label>
+                      </div>
+                    })}
+                  </details>
+                </>}
                 {!r.schedule && (
                   <label>
                     Дата{" "}
@@ -753,6 +760,7 @@ export function Capture({
                       onChange={(e) =>
                         update(r, {
                           date: e.target.value,
+                          ...(r.kind==="plan"&&r.fields.dueDay&&e.target.value?{fields:{...r.fields,dueDay:String(Number(e.target.value.slice(-2)))}}:{}),
                           manual: true,
                         })
                       }
@@ -826,7 +834,11 @@ export function Capture({
                         ) : (
                           <label key={key}>
                             {fieldName(key)}
-                            {key === "weekendShift" ? (
+                            {moneyKeys.has(key)?(
+                              <RubleField value={r.fields[key]??""} allowNegative={key==="result"}
+                                onValue={(v,valid)=>update(r,{fields:reviseField(r,key,
+                                  valid&&v.endsWith(",")?"invalid:"+v:v),manual:true})}/>
+                            ):key === "weekendShift" ? (
                               <select
                                 value={r.fields[key] || "none"}
                                 onChange={(e) =>

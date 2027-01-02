@@ -338,7 +338,7 @@ for (const mode of ["light", "dark"] as const)
       expect(await scenarios.innerHTML()).not.toContain(goalName);
       await shot("private-decisions");
       await click(p, "Показать суммы");
-      await expect(trial).toHaveValue("2718");
+      await expect(trial).toHaveValue("2.718");
       await shot("decisions");
       await tab(p, "Меню");
       await click(p, "Копии");

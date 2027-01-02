@@ -1,3 +1,4 @@
+import { remainingFlows, factIndex } from "./events";
 import { clampedDate, dueInMonth } from "./schedule";
 import { reconcile } from "./reconcile";
 import { calendar, type CashEvent } from "./calendar";
@@ -37,12 +38,13 @@ export function plan(
   const ops = j.ops.filter(
     (o) => o.plan && !o.void && (o.kind === "income" || o.kind === "expense"),
   );
+  const linked=factIndex(j,asOf);
   let wealth = opening.wealth,
     liquid = opening.liquid,
     debt = opening.debt;
   const rows = Array.from({ length: horizon }, (_, index) => {
     const m = monthAt(month, index + 1);
-    const due = ops.flatMap(o=>dueInMonth(o,m,base.items.get(o.from)?.date));
+    const due = remainingFlows(j,ops.flatMap(o=>dueInMonth(o,m,base.items.get(o.from)?.date)),asOf,linked);
     const total = (kind: string) =>
       sum(due.filter((o) => o.kind === kind).map((o) => o.amount));
     const income = total("income"),

@@ -1,9 +1,16 @@
 import { defaults, sum, type Journal, type Operation } from "./journal";
-import { clampedDate, shiftDay, type Shift, workDays } from "./schedule";
+import {
+  clampedDate,
+  contracted,
+  shiftDay,
+  type Shift,
+  workDays,
+} from "./schedule";
 import { monthAt } from "./time";
 
 export type Payroll = {
   employer: string;
+  starts?: string;
   before?: number;
   withheld?: number;
   accrued?: number;
@@ -15,6 +22,7 @@ export type Payroll = {
 };
 export type PayrollInput = {
   employer: string;
+  starts?: string;
   from: string;
   month: string;
   amount: number;
@@ -46,6 +54,13 @@ export function salaryPlan(
     !/^\d{4}-(0[1-9]|1[0-2])$/.test(x.month)
   )
     throw Error("Проверьте месяц, работодателя и счёт");
+  if (
+    x.starts &&
+    (!x.starts.startsWith(x.month + "-") ||
+      !Number.isFinite(Date.parse(x.starts)) ||
+      new Date(x.starts).toISOString().slice(0, 10) !== x.starts)
+  )
+    throw Error("Выберите дату начала внутри расчётного месяца");
   const norm = x.norm ?? workDays(x.month);
   const dates = [x.settlement, ...x.parts.map((p) => p.day)];
   if (
@@ -88,6 +103,7 @@ export function salaryPlan(
     throw Error("Удержания и выплаты не должны исчерпывать всю сумму расчёта");
   const payroll: Payroll = {
     employer,
+    ...(x.starts ? { starts: x.starts } : {}),
     monthly: net,
     ...(x.withheld !== undefined
       ? { before: x.amount, withheld: x.withheld }
@@ -103,6 +119,10 @@ export function salaryPlan(
     const date = clampedDate(deferred ? monthAt(x.month, 1) : x.month, day);
     if (Number(date.slice(-2)) !== day)
       throw Error("Выберите число, которое есть в первом месяце");
+    if (x.starts && date < x.starts)
+      throw Error(
+        "Дата выплаты предшествует началу графика. Уточните первый период",
+      );
     if (shiftDay(date, x.shift) < account.date)
       throw Error("Выплата до открытия счёта. Выберите более поздний месяц");
     return {
@@ -141,35 +161,53 @@ export function salaryPlan(
       ((o.regular && (!o.until || o.until >= boundary(o))) ||
         o.date.slice(0, 7) >= boundary(o)),
   );
-  if (
-    conflicts.length &&
-    (!replace || !x.repeat || conflicts.some((o) => !o.payroll))
-  )
+  if (conflicts.length && (!replace || conflicts.some((o) => !o.payroll)))
     throw Error(
       "Есть пересекающийся план зарплаты. Проверьте его в операциях или подтвердите замену графика этого работодателя",
     );
-  if (
-    conflicts.some((o) =>
-      j.ops.some(
-        (f) =>
-          !f.void &&
-          !f.plan &&
-          ((f.planId === o.id && f.date.slice(0, 7) >= boundary(o)) ||
-            (f.planId?.startsWith(o.id + "~") &&
-              f.planId.slice(-7) >= boundary(o))),
-      ),
-    )
-  )
+  const replacesFact = conflicts.some((o) =>
+    j.ops.some((f) => {
+      if (f.void || f.plan || !f.planId) return false;
+      const m =
+        f.planId === o.id
+          ? f.date.slice(0, 7)
+          : f.planId.startsWith(o.id + "~")
+            ? f.planId.slice(o.id.length + 1, o.id.length + 8)
+            : "";
+      return x.repeat ? m >= boundary(o) : m === boundary(o);
+    }),
+  );
+  if (replacesFact)
     throw Error(
       "План уже связан с фактической выплатой. Выберите следующий месяц",
     );
-  const ops = j.ops.map((o) =>
-    !conflicts.includes(o)
-      ? o
-      : o.date.slice(0, 7) >= boundary(o)
-        ? { ...o, void: true }
-        : { ...o, until: monthAt(boundary(o), -1) },
-  );
+  const ops = j.ops.map((o) => {
+    if (!conflicts.includes(o)) return o;
+    if (!x.repeat && o.regular) {
+      // Suppress only the selected earning month. In particular its final
+      // settlement may belong to a different calendar year.
+      const prior = contracted(o, boundary(o))[0];
+      if (!prior) return o;
+      const key = prior.contractDate;
+      return {
+        ...o,
+        event: {
+          ...o.event,
+          exceptions: {
+            ...o.event?.exceptions,
+            [key]: {
+              ...o.event?.exceptions?.[key],
+              skip: true,
+              replaced: true as const,
+            },
+          },
+        },
+      };
+    }
+    return o.date.slice(0, 7) >= boundary(o)
+      ? { ...o, void: true }
+      : { ...o, until: monthAt(boundary(o), -1) };
+  });
   return {
     net,
     proposed,
