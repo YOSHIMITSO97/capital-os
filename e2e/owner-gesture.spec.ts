@@ -80,19 +80,6 @@ test("058 · active push keeps the buy selector responsive and rejects a concurr
 }) => {
   test.setTimeout(80000);
   await controlTimer(page);
-  await page.addInitScript(() => {
-    const request = window.fetch.bind(window);
-    const state = window as Window & { finishPush?: () => void };
-    window.fetch = async (url, opts) => {
-      if (url === "/api/vault" && opts?.method === "GET") {
-        await new Promise<void>((resolve) => {
-          state.finishPush = resolve;
-        });
-        return new Response(null, { status: 503 });
-      }
-      return request(url, opts);
-    };
-  });
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true }).first();
   const click = (name: string) => button(name).click();
@@ -121,6 +108,19 @@ test("058 · active push keeps the buy selector responsive and rejects a concurr
   await page.getByLabel("Название инструмента").fill("Тестовая облигация");
   await page.getByLabel("Тикер, ISIN").fill("T-017");
   await click("Открыть инструмент");
+  await page.evaluate(() => {
+    const request = window.fetch.bind(window);
+    const state = window as Window & { finishPush?: () => void };
+    window.fetch = async (url, opts) => {
+      if (url === "/api/vault" && opts?.method === "GET") {
+        await new Promise<void>((resolve) => {
+          state.finishPush = resolve;
+        });
+        return new Response(null, { status: 503 });
+      }
+      return request(url, opts);
+    };
+  });
   await page.evaluate(() => (window as Window & { due?: () => void }).due!());
   await page.waitForFunction(
     () => !!(window as Window & { finishPush?: () => void }).finishPush,

@@ -8,6 +8,9 @@ export function afterGesture(attempt: () => void) {
   // If the original deadline falls during typing or rapid interactions,
   // wait a short quiet interval. Cap the extra delay for continuous input.
   const limit = performance.now() + 4300;
+  // Once overdue, an activation still needs the entire release → click
+  // window. The maximum wait for typing must never shorten that window.
+  const activationDelay = 300;
   let last = -Infinity;
   let timer: number,
     due = false;
@@ -15,7 +18,7 @@ export function afterGesture(attempt: () => void) {
     last = performance.now();
     if (!due || keys.size || pointers.size) return;
     clearTimeout(timer);
-    timer = window.setTimeout(fire, Math.max(0, Math.min(220, limit - last)));
+    timer = window.setTimeout(fire, activationDelay);
   };
   const clean = () => {
     clearTimeout(timer);
@@ -26,7 +29,7 @@ export function afterGesture(attempt: () => void) {
     due = true;
     if (keys.size || pointers.size) return;
     const now = performance.now();
-    const remaining = Math.min(limit - now, last + 400 - now);
+    const remaining = Math.min(limit - now, last + 750 - now);
     if (remaining > 1) {
       timer = window.setTimeout(fire, Math.ceil(remaining));
       return;
