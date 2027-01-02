@@ -14,6 +14,7 @@ import {
   type Instrument,
 } from "../core/instruments";
 import { parseMoney } from "../core/ledger";
+import { positionCents } from "./lineTotal";
 import { clampedDate } from "../core/schedule";
 import { today, monthAt } from "../core/time";
 import { hash } from "../storage/cipher";
@@ -793,6 +794,10 @@ export function stage(j: Journal, rows: Row[]) {
       f = r.fields,
       kind = pos(r.kind),
       value = amount(r.amount);
+    if (f.calculated === "quantity*price" && positionCents(f) !== value)
+      throw Error(
+        "Сверьте количество и цену. Расчётная сумма не совпадает с введённой",
+      );
     const instrument = resolveInstrument(r, availableInstruments);
     if (instrument.conflict) throw Error(instrument.conflict);
     const plan = r.kind === "salary" || r.kind === "plan";

@@ -36,6 +36,7 @@ import {
   type Row,
 } from "./model";
 import { CaptureFiles } from "./files";
+import { amendLine, positionCents } from "./lineTotal";
 
 import { useDraft } from "../storage/drafts";
 import {
@@ -411,7 +412,7 @@ export function Capture({
   const update = (r: Row, x: Partial<Row>) => {
     warn("");
     set((a) =>
-      a.map((v) => (v.id === r.id ? { ...v, accept: false, ...x } : v)),
+      a.map((v) => (v.id === r.id ? amendLine(v, { accept: false, ...x }) : v)),
     );
   };
   const context = {
@@ -734,12 +735,35 @@ export function Capture({
                       : "Сумма"}{" "}
                   · {r.currency || "подтвердите рубли"}
                   <CaptureAmount
-                    key={r.id}
+                    key={
+                      r.fields.calculated === "quantity*price"
+                        ? JSON.stringify([
+                            r.id,
+                            r.fields.price,
+                            r.fields.quantity,
+                          ])
+                        : r.id
+                    }
                     initial={r.amount}
                     negative={k === "account"}
                     change={(amount) => update(r, { amount, manual: true })}
                   />
                 </label>
+                {r.fields.calculated === "quantity*price" ? (
+                  <small>
+                    При изменении количества или цены итог пересчитается до
+                    копейки. Сверьте НКД и отдельные комиссии.
+                  </small>
+                ) : r.fields.price &&
+                  r.fields.quantity &&
+                  r.manual &&
+                  positionCents(r.fields) !==
+                    Math.round((r.amount ?? 0) * 100) ? (
+                  <small>
+                    Сумма выписки отличается от произведения цены и количества.
+                    Сверьте её вручную с учётом НКД и комиссий.
+                  </small>
+                ) : null}
               </>
             )}
             {!paid && (
