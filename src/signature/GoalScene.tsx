@@ -144,7 +144,7 @@ export function GoalGallery({
           list.map((g) => {
             if (hidden)
               return (
-                <div key={g.id} className="goal05 protected58">
+                <div key={"private:" + g.id} className="goal05 protected58">
                   <button onClick={show}>
                     <strong>Цель</strong>
                     <small>Данные скрыты</small>
@@ -157,7 +157,7 @@ export function GoalGallery({
             const n = progressPercent(saved, g.target);
             return (
               <div
-                key={g.id}
+                key={"scene:" + g.id}
                 className="goal05 scene58"
                 style={coverStyle(cover, src, full)}
               >

@@ -209,13 +209,16 @@ function Limits({
     }
   }
   return (
-    <details
-      className="fold"
-      onToggle={(e) => {
-        if (e.currentTarget.open) prefill(category);
-      }}
-    >
-      <summary>Настроить бюджет</summary>
+    <details className="fold">
+      <summary
+        onClick={(e) => {
+          // Native toggle is queued and may arrive after the first edit.
+          // Initialise on activation, before the browser exposes the fields.
+          if (!e.currentTarget.closest("details")?.open) prefill(category);
+        }}
+      >
+        Настроить бюджет
+      </summary>
       <label>
         Категория или весь бюджет
         <input

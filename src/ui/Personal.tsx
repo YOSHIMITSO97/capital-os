@@ -11,6 +11,7 @@ import { forget } from "../storage/passkey";
 import { seconds, options, type Policy } from "../storage/idle";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -594,11 +595,21 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   const scrolls = useRef<Record<string, number>>({});
   // A goal scene shares its tab ID but has a separate scroll position.
   const goalOrigin = useRef<number | undefined>(undefined);
+  // The next animation frame may already contain the user's next scroll.
+  // Restore once, synchronously with the new route, before accepting it.
+  const pendingScroll = useRef<{page: string; top: number} | null>(null);
+  useLayoutEffect(() => {
+    const target = pendingScroll.current;
+    pendingScroll.current = null;
+    if (target?.page === section) window.scrollTo(0, target.top);
+  }, [section]);
   function navigate(page: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer", goalId?: string, operation?:string) {
     setEditId(operation);
     setGoalPreset(goalId);
     if(live?.journal.signature?.enabled && tabs.includes(section)) scrolls.current[section]=goalOrigin.current ?? window.scrollY;
-    if(live?.journal.signature?.enabled && tabs.includes(page) && (page!==section || goalOrigin.current!==undefined)) requestAnimationFrame(()=>window.scrollTo(0,scrolls.current[page]||0));
+    pendingScroll.current = live?.journal.signature?.enabled && tabs.includes(page) && page !== section
+      ? {page, top: scrolls.current[page] ?? 0}
+      : null;
     setParent(
       tabs.includes(page)
         ? "Главная"
