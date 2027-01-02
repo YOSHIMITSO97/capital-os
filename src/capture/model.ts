@@ -7,8 +7,15 @@ import {
   type Position,
   type Operation,
 } from "../core/journal";
-import { catalog, proportional, units } from "../core/instruments";
+import {
+  catalog,
+  proportional,
+  units,
+  type Instrument,
+} from "../core/instruments";
 import { parseMoney } from "../core/ledger";
+import { positionCents } from "./lineTotal";
+import { clampedDate } from "../core/schedule";
 import { today, monthAt } from "../core/time";
 import { hash } from "../storage/cipher";
 import { sanitizeCapture, type Candidate } from "./parseCapture";
@@ -217,17 +224,23 @@ function reviewedEvidence(r: Row, confirmedAt?: string): Evidence {
   };
 }
 
-function resolveInstrument(r: Candidate) {
+function knownInstruments(j: Journal) {
+  return [
+    ...catalog,
+    ...j.items.flatMap((p) => (p.customInstrument ? [p.customInstrument] : [])),
+  ];
+}
+function resolveInstrument(r: Candidate, available: Instrument[]) {
   const f = r.fields;
   const ids = [f.ticker, f.isin]
     .map((id) => id?.trim().toUpperCase())
     .filter(Boolean);
   const issue = f.issue?.trim();
-  const identified = !!(ids.length || (issue && f.quantity));
+  const identified = !!(ids.length || issue);
   // A ticker is not evidence that a different ISIN belongs to the same asset.
   // Never invent an alias when the local catalog cannot verify the pair.
   const found = identified
-    ? catalog.filter(
+    ? available.filter(
         (i) =>
           (!issue || (i.group === "bond" && i.name === "ОФЗ " + issue)) &&
           ids.every(
@@ -262,8 +275,7 @@ function match(
     (p.type === "Кредитная карта") !== (r.kind === "card")
   )
     return false;
-  if (identified && (known || p.instrument))
-    return !!known && p.instrument === known.id;
+  if (identified) return !!known && p.instrument === known.id;
   const title = keyName(r.title);
   const last4 = r.fields.last4 || r.fields.contract;
   if (last4 && /\d{4}/.test(p.name) && !p.name.includes(last4)) return false;
@@ -342,10 +354,26 @@ export async function makeRows(
 ) {
   const rows: Row[] = prior.map((r) => ({ ...r }));
   const day = today();
-  const effective = (c: Candidate) =>
-    c.invalidDate
-      ? ""
-      : c.date || (c.kind === "plan" && c.fields.dueDate) || day;
+  const effective = (c: Candidate) => {
+    if (c.invalidDate) return "";
+    if (c.date) return c.date;
+    if (c.kind === "plan") {
+      if (c.fields.dueDate) return c.fields.dueDate;
+      const n = Number(c.fields.dueDay);
+      if (
+        c.fields.monthly === "true" &&
+        Number.isInteger(n) &&
+        n >= 1 &&
+        n <= 31
+      ) {
+        const month = day.slice(0, 7);
+        const first = clampedDate(month, n);
+        return first < day ? clampedDate(monthAt(month, 1), n) : first;
+      }
+    }
+    return day;
+  };
+  const availableInstruments = knownInstruments(j);
   const incoming = data.flatMap((d) => d.candidates);
   const withId = incoming.some((c) => !!c.fields.externalId);
   const kinds = new Set<string>(incoming.map((c) => c.kind));
@@ -432,7 +460,7 @@ export async function makeRows(
       }
       const duplicate = seen.has(ref);
       seen.add(ref);
-      const instrument = resolveInstrument(c);
+      const instrument = resolveInstrument(c, availableInstruments);
       const candidates = report.list.filter((p) => match(c, p, instrument));
       const target =
         candidates.length === 1 && f.status !== "Погашено"
@@ -569,6 +597,8 @@ export function needs(r: Row) {
     !r.currency ||
     r.fields.feePercent ||
     r.kind === "goal" ||
+    r.fields.scheduleDebt === "true" ||
+    (r.kind === "income" && !!r.to) ||
     (r.kind === "salary" &&
       (!r.fields.payDay ||
         (!!r.fields.advanceDay && !r.fields.advanceAmount))) ||
@@ -710,6 +740,7 @@ export function stage(j: Journal, rows: Row[]) {
     opIds: string[] = [];
   const refs = new Set<string>(),
     external = new Set<string>();
+  const availableInstruments = knownInstruments(j);
   const chosen = rows.filter((r) => !r.skip);
   if (!chosen.length) throw Error("Нет выбранных записей");
   if (chosen.length > 500)
@@ -744,6 +775,8 @@ export function stage(j: Journal, rows: Row[]) {
       throw Error("Выберите актуальные значения в спорных полях");
     if (r.kind === "other" || !r.title.trim())
       throw Error("Выберите тип и название");
+    if (Object.values(r.fields).some((v) => v.startsWith("invalid:")))
+      throw Error("Проверьте разделители и разряды суммы");
     // A closure notice is evidence only. Without a verified payment the
     // ledger must not silently discharge any existing balance or post cash.
     if (r.fields.status === "Погашено") {
@@ -761,7 +794,11 @@ export function stage(j: Journal, rows: Row[]) {
       f = r.fields,
       kind = pos(r.kind),
       value = amount(r.amount);
-    const instrument = resolveInstrument(r);
+    if (f.calculated === "quantity*price" && positionCents(f) !== value)
+      throw Error(
+        "Сверьте количество и цену. Расчётная сумма не совпадает с введённой",
+      );
+    const instrument = resolveInstrument(r, availableInstruments);
     if (instrument.conflict) throw Error(instrument.conflict);
     const plan = r.kind === "salary" || r.kind === "plan";
     if (!date || (!plan && date > today())) throw Error("Проверьте дату факта");
@@ -790,10 +827,51 @@ export function stage(j: Journal, rows: Row[]) {
         ...opts,
       });
       opIds.push(id);
+      return id;
     };
     if (r.schedule) {
       if (r.kind !== "plan" || !r.schedule.length || r.schedule.length > 120)
         throw Error("Проверьте график рассрочки");
+      // Known payments do not imply a verified outstanding principal. A
+      // complete, interest-free schedule can be recognised as debt explicitly.
+      const recognise = f.scheduleDebt === "true";
+      if (recognise) {
+        if (
+          !r.accept ||
+          !f.rate ||
+          amount(f.rate) !== 0 ||
+          date < today() ||
+          !value
+        )
+          throw Error("Подтвердите полный график 0% без оплаченных взносов");
+        if (
+          next.items.some(
+            (p) =>
+              p.kind === "debt" &&
+              p.type === "Рассрочка" &&
+              !p.archived &&
+              keyName(p.name) === keyName(r.title),
+          )
+        )
+          throw Error(
+            "Такая рассрочка уже есть. Сверьте обязательство или укажите другое название.",
+          );
+        next.items.push({
+          key: r.id,
+          kind: "debt",
+          type: "Рассрочка",
+          name: safe(r.title),
+          opening: value,
+          date: today(),
+          archived: false,
+          due: date,
+          payment: 0,
+          term: r.schedule.length,
+          rate: 0,
+          contract: { scheme: "other" },
+        });
+        created.push(r.id);
+      }
       let total = 0,
         last = "";
       for (const item of r.schedule) {
@@ -802,7 +880,8 @@ export function stage(j: Journal, rows: Row[]) {
           throw Error("Проверьте суммы и даты рассрочки");
         total += cents;
         last = item.date;
-        add("expense", cents, {
+        add(recognise ? "payment" : "expense", cents, {
+          ...(recognise ? { to: r.id } : {}),
           date: item.date,
           plan: true,
           category: "Рассрочка",
@@ -945,7 +1024,10 @@ export function stage(j: Journal, rows: Row[]) {
             );
           Object.assign(p, terms);
         } else if (kind === "asset") {
-          if (instrument.identified && instrument.known?.id !== p.instrument)
+          if (
+            instrument.identified &&
+            (!instrument.known || instrument.known.id !== p.instrument)
+          )
             throw Error("Уточните инструмент для переоценки");
           if (
             f.quantity &&
@@ -954,7 +1036,14 @@ export function stage(j: Journal, rows: Row[]) {
                 units(p.instrument, current.quantity!))
           )
             throw Error("Сверьте количество через покупку или продажу");
-          if (diff) add("value", value, { from: key, to: "" });
+          add("value", value, {
+            from: key,
+            to: "",
+            investment: {
+              source: "CAPITAL Capture",
+              approximate: !!r.estimated,
+            },
+          });
         } else {
           if (available !== undefined) p.available = available;
           if (diff)
@@ -965,7 +1054,8 @@ export function stage(j: Journal, rows: Row[]) {
             });
         }
       } else {
-        const instrumentId = kind === "asset" ? instrument.known?.id : undefined;
+        const instrumentId =
+          kind === "asset" ? instrument.known?.id : undefined;
         if (instrumentId && !f.quantity)
           throw Error("Укажите количество бумаг или единиц");
         next.items.push({
@@ -992,6 +1082,14 @@ export function stage(j: Journal, rows: Row[]) {
           due: "",
           term: 0,
           ...(kind === "debt" ? terms : {}),
+          ...(kind === "asset"
+            ? {
+                valuation: {
+                  source: "CAPITAL Capture",
+                  approximate: !!r.estimated,
+                },
+              }
+            : {}),
           ...(available !== undefined ? { available } : {}),
           ...(instrumentId
             ? { instrument: instrumentId, quantity: f.quantity }
@@ -1005,7 +1103,10 @@ export function stage(j: Journal, rows: Row[]) {
         throw Error(
           "Выберите актив. Новую бумагу сначала добавьте в портфель.",
         );
-      if (instrument.identified && instrument.known?.id !== asset.instrument)
+      if (
+        instrument.identified &&
+        (!instrument.known || instrument.known.id !== asset.instrument)
+      )
         throw Error(
           "Идентификатор позиции отличается. Проверьте тикер, ISIN или разновидность актива.",
         );
@@ -1020,7 +1121,11 @@ export function stage(j: Journal, rows: Row[]) {
               )
             : amount(f.bookValue)
           : undefined;
-      add(r.kind, value, { bookValue, quantity });
+      const tradeId = add(r.kind, value, {
+        bookValue,
+        quantity,
+        investment: { source: "CAPITAL Capture", approximate: !!r.estimated },
+      });
       if (f.fee && f.feePercent)
         throw Error("Укажите комиссию только одним способом");
       if (f.feePercent && amount(f.feePercent) > 10000)
@@ -1032,7 +1137,21 @@ export function stage(j: Journal, rows: Row[]) {
               (BigInt(value) * BigInt(amount(f.feePercent)) + 5000n) / 10000n,
             )
           : 0;
-      if (fee) add("expense", fee, { category: "Комиссия", to: "" });
+      if (fee)
+        add("expense", fee, {
+          category: "Комиссия",
+          to: "",
+          ...(asset.type === "Инвестиции"
+            ? {
+                investment: {
+                  source: "CAPITAL Capture",
+                  assetId: r.to,
+                  role: "commission",
+                  tradeId,
+                },
+              }
+            : {}),
+        });
     } else if (r.kind === "payment") {
       if (f.feePercent)
         throw Error(
@@ -1152,7 +1271,26 @@ export function stage(j: Journal, rows: Row[]) {
         throw Error("Комиссию укажите отдельной строкой");
       if (r.kind !== "income" && r.kind !== "expense" && r.kind !== "transfer")
         throw Error("Неизвестный вид операции");
-      add(r.kind, value);
+      if (
+        r.kind === "income" &&
+        r.to &&
+        /дивиденд|купон/i.test(f.incomeType || r.title)
+      ) {
+        if (!r.accept) throw Error("Подтвердите инструмент и чистую выплату");
+        add("income", value, {
+          to: "",
+          investment: {
+            assetId: r.to,
+            source: "CAPITAL Capture",
+            role: "income",
+            withheld: amount(f.withheld || "0"),
+          },
+        });
+      } else {
+        if (f.withheld)
+          throw Error("Выберите инструмент для удержанного налога");
+        add(r.kind, value);
+      }
     }
   }
   const projection = project(next, undefined, today());
@@ -1224,9 +1362,14 @@ export async function undo(j: Journal) {
     throw Error(
       "Счёт выбран для резерва. Перед отменой проверьте настройки резерва.",
     );
-  if (Object.keys(j.signature?.goals || {}).some((id) => created.has(id)))
+  if (
+    [
+      ...Object.keys(j.signature?.goals || {}),
+      ...Object.keys(j.signature?.covers || {}),
+    ].some((id) => created.has(id))
+  )
     throw Error(
-      "У импортированной цели есть фото. Проверьте его перед отменой.",
+      "У импортированной цели есть фото или оформление. Проверьте обложку перед отменой.",
     );
   const next: Journal = {
     ...j,

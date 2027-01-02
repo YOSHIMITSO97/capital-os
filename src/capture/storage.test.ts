@@ -62,6 +62,9 @@ async function fixture() {
     enabled: true,
     illustrations: true,
     motion: 0,
+    look: "depth",
+    lite: true,
+    covers: { goal: {scene:"travel", x:23, y:81, zoom:1.9, dim:34, usePhoto:true} },
     order: [...widgets].reverse(),
     off: [widgets[1]],
     reserve: key,
@@ -119,6 +122,7 @@ describe("CAPITAL Capture · original protected journal format", () => {
         expenses: 370000,
         wealth: 920045,
       });
+      expect(restored.signature).toEqual(profile.signature);
       expect(restored.signature?.order).toEqual([...widgets].reverse());
       expect(photoURL(restored.signature?.goals?.goal)).toBe(photo);
       expect(photoURL(restored.signature?.photos?.dark.src)).toBe(photo);

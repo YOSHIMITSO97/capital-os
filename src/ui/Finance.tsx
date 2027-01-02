@@ -1,5 +1,13 @@
+import {useContext} from "react";
+import { BudgetDashboard } from "./BudgetDashboard";
+import { Calculators } from "./Calculators";
+import { putMonthLimit } from "../core/budgetDashboard";
+import { positionDetails, operationDetails, cancellationMessage, voidOperation, reconcileInvestmentEdit } from "../core/assetDetails";
+import {RubleField, MoneyInput, readRubleInput} from "./MoneyInput";
 import { percentOf } from "../core/finance";
-import {useFormDraft} from "../storage/drafts";
+import {Payroll} from "./Payroll";
+import {expenseCategories,IntervalFields,frequency,eventSettings} from "./EventFields";
+import {useFormDraft,useDraft} from "../storage/drafts";
 import { ContractFields, ContractSummary, readContract } from "./Contract";
 import {Hint} from "./Details";
 import { Home } from "./Home";
@@ -13,7 +21,8 @@ import { DebtFree } from "./DebtFree";
 import { CashCalendar } from "./CashCalendar";
 import { DebtMonth } from "./DebtMonth";
 import { Month } from "./Month";
-import { compareAllocation, runway } from "../core/allocation";
+import { ViewContext } from "./viewProjection";
+import { compareAllocation } from "../core/allocation";
 import { savingPath } from "../core/targets";
 import { plan, debtImpact } from "../core/plan";
 import { Plan } from "./Plan";
@@ -52,7 +61,9 @@ type Props = {
   preview?:()=>void;
   journal: Journal;
   section: string;
-  navigate: (s: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer") => void;
+  navigate: (s: string, movement?: "income" | "expense" | "buy" | "sell" | "value" | "transfer", goal?:string, editId?:string) => void;
+  editId?: string;
+  quickGoal?: string;
   quick?: "income" | "expense" | "buy" | "sell" | "value" | "transfer";
   hidden: boolean;
   save: (journal: Journal, done: () => void) => void;
@@ -105,6 +116,7 @@ function field(
   );
 }
 function cash(title: string, name: string, value?: number) {
+  if (name !== "rate") return <label>{title}<MoneyInput name={name} value={value}/></label>;
   return (
     <label>
       {title}
@@ -143,10 +155,12 @@ function options(
   );
 }
 
+const monthFormat = new Intl.DateTimeFormat("ru", {month:"long", year:"numeric", timeZone:"Europe/Moscow"});
+
 export function Finance({
   journal: j,
   example,preview,
-  quick,
+  quick, quickGoal, editId,
   section,
   navigate,
   hidden,
@@ -154,11 +168,14 @@ export function Finance({
 }: Props) {
   const work=useFormDraft<{edit:string;type:Movement;month:string;pending?:Props["quick"];fromMarkets:boolean}>("finance");
   const old=work.initial?.meta;
+  const salaryWork=useDraft("salary");
+  const [salaryMode,setSalaryMode]=useState(!!salaryWork.initial && section==="Операции");
   const [month, select] = useState(old?.month??today().slice(0, 7));
   const [pending, resume] = useState(old?.pending??(section === "Счета" ? quick : undefined));
-  const [edit, change] = useState(old?.edit??(quick ? "new" : ""));
+  const selectedOperation=section==="Операции" && editId ? j.ops.find(o=>o.id===editId && !o.void):undefined;
+  const [edit, change] = useState(old?.edit??selectedOperation?.id??(quick ? "new" : section === "Цели" && quickGoal && j.goals.some(g => g.id === quickGoal) ? quickGoal : ""));
   const [fromMarkets] = useState(old?.fromMarkets??(quick==="buy" || quick==="sell" || quick==="value"));
-  const [type, choose] = useState<Movement>(old?.type??quick ?? "expense");
+  const [type, choose] = useState<Movement>(old?.type??selectedOperation?.kind??quick ?? "expense");
   const [text, search] = useState("");
   const [account, filter] = useState("");
   const [error, warn] = useState("");
@@ -173,8 +190,9 @@ export function Finance({
   const pageSize = 50;
   const query = text.trim().toLowerCase();
   const asOf = today();
-  const report = useMemo(() => project(j, month), [j, month]);
-  const currentItems = useMemo(()=> !hidden && !edit && (section==="Цели"||section==="Главная") && j.goals.length ? project(j,asOf.slice(0,7),asOf).items : report.items,[j,hidden,edit,section,asOf,report]);
+  const {viewProjection}=useContext(ViewContext);
+  const report = useMemo(() => viewProjection(j, month), [j, month]);
+  const currentItems = useMemo(()=> !hidden && !edit && (section==="Цели"||section==="Главная") && j.goals.length ? viewProjection(j,asOf.slice(0,7),asOf).items : report.items,[j,hidden,edit,section,asOf,report]);
   const filtered = useMemo(
     () =>
       section === "Операции"
@@ -264,6 +282,7 @@ export function Finance({
     </div>
   );
   function start(id: string, t: Movement = "expense") {
+    setSalaryMode(false);
     change(id);
     choose(t);
     warn("");
@@ -273,7 +292,7 @@ export function Finance({
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const get = (k: string) => String(form.get(k) ?? "").trim();
-    const val = (k: string) => parseMoney(get(k) || "0");
+    const val = (k: string) => (k === "rate" ? parseMoney : readRubleInput)(get(k) || "0");
     try {
       const next = structuredClone(j);
       const date = get("date");
@@ -293,7 +312,7 @@ export function Finance({
             ? { available: val("available") }
             : {}),
           date,
-          ...(pos?.instrument?{instrument:pos.instrument,quantity:get("openingUnits")} : {}),
+          ...(!pos&&category==="asset"?{valuation:{source:"Вручную"}}:positionDetails(pos,get("openingUnits"),date,val("opening"))),
           archived: !!pos?.archived,
           rate: val("rate"),
           ...(category==="debt" && (j.signature?.enabled || pos?.missingRate) && !get("rate")?{missingRate:true}:{}),
@@ -321,6 +340,10 @@ export function Finance({
           throw Error("Для повторения или переноса включите «План без движения денег»");
         if(j.signature?.enabled && form.has("plan") && form.has("regular") && type!=="expense" && type!=="income")
           throw Error("Повторение доступно для доходов и расходов. Для кредита задайте регулярный взнос в условиях обязательства.");
+        if(type==="expense" && /^(кредиты?|рассрочк[аи]|личные долги)$/i.test(get("category")) && debts.some(d=>d.balance || d.accrued))
+          throw Error("Уже есть обязательства. Выберите «Платёж по кредиту» и долг, чтобы не продублировать расход");
+        if(form.has("plan") && !form.has("regular") && get("interval") && get("interval")!=="1")
+          throw Error("Для интервала включите повторение плана");
         const event: Operation = {
           id: op?.id ?? uuid(),
           kind: type,
@@ -328,6 +351,7 @@ export function Finance({
           to: get("to"),
           date,
           amount: val("amount"),
+          ...operationDetails(op,type,get("from"),get("to"),date,val("amount"),get("tradeUnits")),
           ...((type==="buy"||type==="sell")&&items.get(get("to"))?.instrument ? {quantity:get("tradeUnits")} : {}),
           ...(type === "sell" ? { bookValue: val("bookValue") } : {}),
           category: get("category") || "Прочее",
@@ -337,24 +361,35 @@ export function Finance({
           fine: val("fine"),
           ...(form.has("plan") && (type==="income"||type==="expense")?{
             ...(get("shift") && get("shift")!=="none"?{shift:get("shift") as Operation["shift"]}:{}),
-            ...(form.has("regular") && get("interval")?{interval:Number(get("interval")) as Operation["interval"]}:{}),
+            ...(form.has("regular") ? eventSettings(get("interval"),get("customDates"),date,op) : op?.event?{event:op.event}:{}),
             ...(form.has("regular") && get("until")?{until:get("until")} : {}),
             ...(op?.payroll&&type==="income"?{payroll:op.payroll}:{}),
           }:{}),
+          ...(form.has("plan") && type==="payment" && op?.event?{event:op.event}:{}),
           regular: form.has("regular"),
           plan: form.has("plan"),
           early: form.has("early"),
           void: false,
         };
         if (op) {
+          if(op.plan && (op.payroll || op.event?.exceptions || op.event?.revisions ||
+            j.ops.some(f=>!f.void && !f.plan && (f.planId===op.id || f.planId?.startsWith(op.id+"~")))) &&
+            (!event.plan || event.kind!==op.kind || event.amount!==op.amount || event.from!==op.from ||
+             event.to!==op.to || event.date!==op.date || event.regular!==op.regular ||
+             event.until!==op.until || (event.interval??1)!==(op.interval??1) ||
+             (event.shift??"none")!==(op.shift??"none") || event.event?.everyDays!==op.event?.everyDays ||
+             JSON.stringify(event.event?.dates)!==JSON.stringify(op.event?.dates)))
+            throw Error("У графика есть связанные события. Для изменения откройте календарь или «Зарплата и аванс»");
           if (
             op.planId &&
             !event.plan &&
             op.kind === event.kind &&
             op.from === event.from &&
-            op.date.slice(0, 7) === event.date.slice(0, 7)
+            op.to === event.to &&
+            (op.date.slice(0, 7) === event.date.slice(0, 7) || /~\d{4}-\d{2}-\d{2}$/.test(op.planId))
           )
             event.planId = op.planId;
+          if(!reconcileInvestmentEdit(next,op,event,message=>confirm(message)))return;
           next.history.push(op);
           next.ops[next.ops.findIndex((x) => x.id === edit)] = event;
         } else next.ops.push(event);
@@ -371,9 +406,7 @@ export function Finance({
         else next.goals.push(g);
       } else if (section === "Бюджет") {
         const category = get("category");
-        next.limits = next.limits
-          .filter((x) => x.month !== month || x.category !== category)
-          .concat({ month, category, amount: val("limit") });
+        next.limits = putMonthLimit(next.limits,month,category,val("limit"));
       } else throw Error("Откройте форму заново");
       save(next, () => {work.clearDraft(); if(pending)navigate("Операции",pending);else start("")});
     } catch (e) {
@@ -396,11 +429,7 @@ export function Finance({
           aria-label="Вернуться к текущему месяцу"
           onClick={() => select(today().slice(0, 7))}
         >
-          {new Intl.DateTimeFormat("ru", {
-            month: "long",
-            year: "numeric",
-            timeZone: "Europe/Moscow",
-          }).format(new Date(month + "-01T00:00:00Z"))}
+          {monthFormat.format(new Date(month + "-01T00:00:00Z"))}
         </button>
         <button
           type="button"
@@ -498,8 +527,7 @@ export function Finance({
           "Бизнес",
           "Проценты",
           "Продукты",
-          "Транспорт",
-          "Жильё",
+          ...expenseCategories,
           "Прочее",
           ...j.ops.map((x) => x.category),
           ...j.limits.map((x) => x.category),
@@ -512,6 +540,10 @@ export function Finance({
         ))}
     </datalist>
   );
+  if(salaryMode) return <article className="narrow">
+    <button type="button" onClick={()=>{salaryWork.clearDraft();setSalaryMode(false);}}>К вводу дохода</button>
+    <Payroll j={j} asOf={asOf} expanded save={save}/>
+  </article>;
   if(edit && edit!=="new" && old?.edit===edit && !pos && !op && !goal && section!=="Бюджет")
     return <article role="alert">Записи больше нет в журнале. Изменения не применены.<button onClick={()=>navigate("Главная")}>К обзору</button></article>;
   if (edit)
@@ -643,6 +675,23 @@ export function Finance({
                   ))}
                 </select>
               </label>
+              {edit==="new" && (type==="income"||type==="expense") && <>
+                {[false,true].map(repeat=><button type="button" key={String(repeat)}
+                  onClick={e=>{
+                    const form=e.currentTarget.form!;
+                    const flag=(name:string)=>form.elements.namedItem(name) as HTMLInputElement;
+                    flag("plan").checked=repeat;
+                    flag("regular").checked=repeat;
+                    if(!repeat){
+                      const interval=form.elements.namedItem("interval") as HTMLSelectElement|null;
+                      if(interval){interval.value="1";interval.dispatchEvent(new Event("change",{bubbles:true}));}
+                      for(const name of ["until","shift"]) if(flag(name)) flag(name).value=name==="until"?"":"none";
+                    }
+                    work.record(form,{edit,type,month,pending,fromMarkets});
+                    warn("");
+                  }}>{repeat?"Регулярный":"Разовый"} {type==="income"?"доход":"расход"}</button>)}
+                {type==="income" && <button type="button" onClick={()=>setSalaryMode(true)}>Заработная плата</button>}
+              </>}
               {field("Дата", "date", op?.date ?? current, "date", true)}
               {cash(entryFields[type] + ", ₽", "amount", op?.amount)}
               <div key={type}>
@@ -690,6 +739,7 @@ export function Finance({
                 />
               </label>
               {suggestions}
+              {type==="expense" && <small>Выберите из списка или введите собственную категорию. Для взноса по долгу выберите «Платёж по кредиту».</small>}
               <details open={!!op?.note||undefined}><summary>Комментарий</summary>{field("Комментарий", "note", op?.note)}</details>
               <label>
                 <input type="checkbox" name="plan" defaultChecked={op?.plan} />{" "}
@@ -703,12 +753,8 @@ export function Finance({
                 />{" "}
                 {j.signature?.enabled?"Повторять план":"Повторять план ежемесячно"}
               </label>
-              {(j.signature?.enabled||op?.interval||op?.shift||op?.until) && (type==="income"||type==="expense")&&<>
-                <label>Интервал повторения<select name="interval" defaultValue={op?.interval??1}>
-                  <option value="1">Ежемесячно</option>
-                  <option value="3">Ежеквартально</option>
-                  <option value="12">Ежегодно</option>
-                </select></label>
+              {(j.signature?.enabled||op?.event||op?.interval||op?.shift||op?.until) && (type==="income"||type==="expense")&&<>
+                <IntervalFields o={op} initial={String(work.initial?.fields.interval||"")}/>
                 <label>Последний месяц повторения<input name="until" type="month" defaultValue={op?.until}/></label>
                 <label>Перенос плана с выходного<select name="shift" defaultValue={op?.shift??"none"}>
                   <option value="none">По указанным датам</option>
@@ -749,12 +795,15 @@ export function Finance({
       </article>
     );
   const goalItems = currentItems;
-  const goals = j.goals.map((g) => {
-    const { saved, pace, status, months, first } = goalProgress(
-      g,
-      goalItems,
-      asOf,
-    );
+  // Other routes have no use for the goal editor list. Home has its own tiles.
+  const goalRows = section === "Цели" ? j.goals : [];
+  const progress = goalRows.map((g) => ({
+    ...goalProgress(g, goalItems, asOf),
+    due: g.due,
+    name: g.name,
+  }));
+  const goals = goalRows.map((g,i) => {
+    const {saved, pace, status, months, first}=progress[i];
     return (
       <article key={g.id}>
         <details className="fold" open><summary>{g.name}</summary>
@@ -782,16 +831,7 @@ export function Finance({
           <GoalCheck goal={g} items={goalItems} asOf={asOf} />
         )}
         {first && (
-          <details>
-            <summary>График накоплений</summary>
-            {Array.from({ length: Math.min(months, 120) }, (_, i) =>
-              metric(
-                period(monthAt(first.slice(0, 7), i)),
-                money(Math.min(pace, Math.max(0, g.target - saved - i * pace))),
-              ),
-            )}
-            {months > 120 && <small>Показаны первые 120 месяцев</small>}
-          </details>
+          <GoalSchedule first={first} months={months} pace={pace} remaining={g.target-saved} />
         )}
         </>}
         </details>
@@ -828,7 +868,7 @@ export function Finance({
         <small>
           {dateLabel(o.date)} · {items.get(o.from)?.name}{" "}
           {o.to && "→ " + items.get(o.to)?.name} · {o.category}{" "}
-          {o.regular && (o.interval===3?"· ежеквартально":o.interval===12?"· ежегодно":"· ежемесячно")} {o.plan && "· План"}{" "}
+          {o.regular && ("· "+frequency(o))} {o.plan && "· План"}{" "}
           {o.until&&"до "+period(o.until)+" включительно "}
           {o.shift&&o.shift!=="none"&&(o.shift==="earlier"?"· перенос раньше ":"· перенос позже ")}
           {o.void && "· Отменено"}
@@ -888,7 +928,7 @@ export function Finance({
             </Hint>
             {(outlook.undated || !!outlook.current?.unknown.length) && <p role="alert">График приблизительный. Для долгов без даты предполагаем платёж первого числа следующего месяца.</p>}
             {outlook.estimatedCards && <p role="alert">После срока выписки взносы по карте указаны для симуляции. Проверьте новый минимум в банке.</p>}
-            {outlook.futurePayment && <p role="alert">Будущие ручные платежи могут совпадать с графиком. В прогнозе учтён только расчётный график будущих месяцев.</p>}
+            {outlook.futurePayment && <p role="alert">Сравнение стратегий основано на расчётном графике. Индивидуальные взносы учтены в отдельном прогнозе.</p>}
             {outlook.missing && (
               <p role="alert">
                 Есть долг без обязательного платежа. Проверьте график.
@@ -1053,19 +1093,11 @@ export function Finance({
       <article>
         <label>
           Разово в первый платёж, ₽
-          <input
-            inputMode="decimal"
-            value={once}
-            onChange={(e) => setOnce(e.target.value)}
-          />
+          <RubleField value={once} onValue={setOnce} />
         </label>
         <label>
           Дополнительно в месяц, ₽
-          <input
-            inputMode="decimal"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-          />
+          <RubleField value={extra} onValue={setExtra} />
         </label>
         {compare()}
         <p>
@@ -1187,11 +1219,6 @@ export function Finance({
       </>
     );
   }
-  const progress = j.goals.map((g) => ({
-    ...goalProgress(g, goalItems, asOf),
-    due: g.due,
-    name: g.name,
-  }));
   const active = progress
     .filter((g) => g.first)
     .sort((a, b) => a.due.localeCompare(b.due));
@@ -1237,6 +1264,7 @@ export function Finance({
         )}
         {category === "debt" && (
           <>
+            <Calculators j={j} />
             {debts.some(d => d.balance || d.accrued) && <DebtFree j={j} asOf={asOf} />}
             <DebtMonth j={j} asOf={asOf} navigate={navigate} />
             {debts.some(d => (d.balance || d.accrued) && d.due > asOf.slice(0,7) + "-31") && (
@@ -1401,17 +1429,8 @@ export function Finance({
                 <button onClick={() => start(o.id, o.kind)}>Изменить</button>
                 <button
                   onClick={() => {
-                    if (confirm("Отменить проведение и пересчитать остатки?"))
-                      save(
-                        {
-                          ...j,
-                          history: [...j.history, o],
-                          ops: j.ops.map((x) =>
-                            x === o ? { ...x, void: true } : x,
-                          ),
-                        },
-                        () => {},
-                      );
+                    if (confirm(cancellationMessage(j,o)))
+                      save(voidOperation(j,o),() => {});
                   }}
                 >
                   Отменить операцию
@@ -1443,8 +1462,11 @@ export function Finance({
       <>
         {filterMonth}
         {add("Задать лимит")}
+        <BudgetDashboard j={j} month={month} onMonth={select} asOf={asOf} save={save}/>
         {month === asOf.slice(0, 7) && <Month j={j} asOf={asOf} save={save} />}
         <article>
+          <h3>Движение за месяц · {period(month)}</h3>
+          <small>План по дате движения средств без платежей по долгам. Факт включает уплаченные проценты, комиссии и штрафы.</small>
           {metric("План доходов", report.plannedIncome)}
           {metric("Доходы по факту", report.income)}
           {metric(
@@ -1463,7 +1485,7 @@ export function Finance({
           )}
         </article>
         {j.limits
-          .filter((l) => l.month === month)
+          .filter((l) => l.month === month && !l.carry && !l.annual)
           .map((l) => (
             <article key={l.category}>
               <details className="fold" open><summary>{l.category || "Весь месяц"}</summary>
@@ -1518,7 +1540,7 @@ export function Finance({
     daily:!!accounts.length && <Daily j={j} day={asOf}/>,
     payments:!!accounts.length && <Daily j={j} day={asOf} paymentsOnly/>,
     debt:debts.some(d => d.balance || d.accrued) && <DebtMonth j={j} asOf={asOf} home navigate={navigate} />,
-    calendar:<CashCalendar j={j} asOf={asOf} />,
+    calendar:<CashCalendar j={j} asOf={asOf} openOperation={id=>navigate("Операции",undefined,undefined,id)} />,
     quests:<QuestFocus history={j.questRevisions} day={asOf} open={()=>navigate("Цели")} />,
     month:<details className="extraHome"><summary>Итоги месяца и структура капитала</summary>
       {filterMonth}
@@ -1610,7 +1632,27 @@ export function Finance({
   }}/>;
 }
 
-function GoalCheck({
+// A closed schedule can contain 120 rows. Build only the schedule a person
+// actually requested, and unmount it immediately when the panel closes.
+function GoalSchedule({ first, months, pace, remaining }: {
+  first: string; months: number; pace: number; remaining: number;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>График накоплений</summary>
+      {open && Array.from({length: Math.min(months,120)}, (_,i) => (
+        <div className="row metric" key={i}>
+          <span>{period(monthAt(first.slice(0,7),i))}</span>
+          <b>{rubles(Math.min(pace,Math.max(0,remaining-i*pace)))}</b>
+        </div>
+      ))}
+      {open && months>120 && <small>Показаны первые 120 месяцев</small>}
+    </details>
+  );
+}
+
+export function GoalCheck({
   goal,
   items,
   asOf,
@@ -1620,21 +1662,18 @@ function GoalCheck({
   asOf: string;
 }) {
   const [raw, set] = useState("");
+  const [open,show]=useState(false);
   let result;
   try {
     if (raw.trim()) result = savingPath(goal, items, parseMoney(raw), asOf);
   } catch {}
   return (
-    <details>
+    <details onToggle={e=>show(e.currentTarget.open)}>
       <summary>Проверить свой взнос</summary>
+      {open && <>
       <label>
         Мой взнос в месяц, ₽
-        <input
-          inputMode="decimal"
-          autoComplete="off"
-          value={raw}
-          onChange={(e) => set(e.target.value)}
-        />
+        <RubleField value={raw} onValue={set} />
       </label>
       <small>
         Первый взнос сегодня, далее ежемесячно. В последний месяц внесите деньги
@@ -1668,6 +1707,7 @@ function GoalCheck({
           <p role="alert">Введите сумму от нуля с точностью до копейки.</p>
         )
       )}
+      </>}
     </details>
   );
 }
@@ -1688,9 +1728,10 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
       ...all.filter((x) => !order.includes(x)),
     ];
   }, [journal, order]);
+  const {viewRunway}=useContext(ViewContext);
   const safety = useMemo(() => {
     try {
-      return runway(journal, months, asOf);
+      return viewRunway(journal,months,asOf);
     } catch (e) {
       if (e instanceof Error && e.message === "manual payments") return "Ручные платежи будущих месяцев могут дублировать график. Распределение временно недоступно.";
       return e instanceof Error && e.message === "missing payment"
@@ -1785,13 +1826,7 @@ function Allocation({ journal, asOf }: { journal: Journal; asOf: string }) {
           </Hint>
           <label>
             Неприкосновенный резерв, ₽
-            <input
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="Введите сумму или 0"
-              value={raw}
-              onChange={(e) => set(e.target.value)}
-            />
+            <RubleField placeholder="Введите сумму или 0" value={raw} onValue={set} />
           </label>
           {raw.trim() && !variants ? (
             <p role="alert">Проверьте резерв и суммы в прогнозе.</p>

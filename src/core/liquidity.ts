@@ -1,6 +1,8 @@
-import { project, sum, type Journal } from "./journal";
+import { paymentMonth } from "./eventProjection";
+import { remainingFlows, factIndex } from "./events";
+import { sum, type Journal } from "./journal";
 import { reconcile } from "./reconcile";
-import { clampedDate, dueInMonth, plusDays } from "./schedule";
+import { dueInMonth, plusDays } from "./schedule";
 import { monthAt } from "./time";
 
 type Item = {
@@ -21,7 +23,7 @@ export function liquidity(
     throw Error("Проверьте горизонт календаря");
   const month = asOf.slice(0, 7);
   const end = plusDays(asOf, horizon - 1);
-  const base = project(j, month, asOf);
+  const base = review.base;
   const reserve = base.list.find(
     (p) => p.kind === "account" && p.key === j.signature?.reserve,
   );
@@ -53,6 +55,7 @@ export function liquidity(
     );
     return matching.length ? [{ o, matching }] : [];
   });
+  const linked = factIndex(j, asOf);
   const pending = j.ops.filter((o) => o.plan && !o.void);
   const obligations = review.closing.debts.map((d) => ({ ...d }));
   const grace = base.debts.flatMap((d) => {
@@ -79,79 +82,36 @@ export function liquidity(
     const m = monthAt(month, offset);
     for (const o of pending) {
       if (o.kind !== "income" && o.kind !== "expense") continue;
-      for (const entry of dueInMonth(o, m, base.items.get(o.from)?.date))
+      for (const entry of remainingFlows(
+        j,
+        dueInMonth(o, m, base.items.get(o.from)?.date),
+        asOf,
+        linked,
+      ))
         events.push({
           date: entry.date,
           name: o.category,
           key: entry.id,
-          amount: o.amount,
+          amount: entry.amount,
           kind: o.kind,
           source: "plan",
         });
     }
     for (const d of obligations) {
-      if (!d.balance && !d.accrued) continue;
-      const explicit = pending.filter(
-        (o) => o.kind === "payment" && o.to === d.key && o.date.startsWith(m),
+      const sources = pending.filter(
+        (o) => o.kind === "payment" && o.to === d.key,
       );
-      const replacement = explicit.some((o) => !o.early);
-      if (!replacement && (!d.payment || !d.due) && d.due <= end)
-        unknown.add(d.name);
-      const schedule = explicit.map((o) => ({
-        date: o.date,
-        amount: sum([o.amount, o.interest, o.fee, o.fine]),
-        principal: o.amount,
-        interest: o.interest,
-      }));
-      // Only a bank statement can set a card minimum. Do not copy it to a new billing period.
-      if (!replacement && d.due && d.payment && m >= d.due.slice(0, 7)) {
-        const date = clampedDate(m, Number(d.due.slice(-2)));
-        if (d.type === "Кредитная карта" && !d.due.startsWith(m))
-          unknown.add(d.name);
-        else
-          schedule.push({
-            date,
-            amount: d.payment,
-            principal: -1,
-            interest: 0,
-          });
-      }
-      if (!replacement && !d.due && !explicit.length) continue;
-      for (const payment of schedule.sort((a, b) =>
-        a.date.localeCompare(b.date),
-      )) {
-        if (payment.date > end) continue;
-        const estimate = payment.principal < 0;
-        let amount = payment.amount;
-        if (estimate) {
-          if (d.missingRate && d.type !== "Кредитная карта")
-            unknown.add(d.name);
-          const interest = Number(
-            (BigInt(d.balance) * BigInt(d.rate) + 60000n) / 120000n,
-          );
-          d.accrued = sum([d.accrued, interest]);
-          if (!d.missingRate && d.type !== "Кредитная карта")
-            amount = Math.min(amount, sum([d.balance, d.accrued]));
-          const charges = Math.min(d.accrued, amount);
-          d.accrued -= charges;
-          // With unknown APR, do not infer a debt has been paid off.
-          if (!d.missingRate)
-            d.balance = Math.max(0, d.balance - amount + charges);
-        } else {
-          if (payment.principal > d.balance) unknown.add(d.name);
-          d.balance = Math.max(0, d.balance - payment.principal);
-          d.accrued = Math.max(0, d.accrued - payment.interest);
-        }
-        if (amount)
-          events.push({
-            date: payment.date,
-            key: d.key,
-            name: d.name,
-            amount,
-            kind: "loan",
-            source: estimate ? "estimate" : "schedule",
-          });
-      }
+      const schedule = paymentMonth(d, sources, m, end, linked);
+      if (schedule.unknown) unknown.add(d.name);
+      for (const p of schedule.payments)
+        events.push({
+          date: p.date,
+          key: d.key,
+          name: d.name,
+          amount: p.amount,
+          kind: "loan",
+          source: p.estimate ? "estimate" : "schedule",
+        });
     }
   }
   const visible = events

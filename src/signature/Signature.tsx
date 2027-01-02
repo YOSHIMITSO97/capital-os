@@ -1,5 +1,11 @@
+import {useContext} from "react";
+import { ViewContext } from "../ui/viewProjection";
+import { Calculators } from "../ui/Calculators";
 import {
   useEffect,
+  useRef,
+  useLayoutEffect,
+  memo,
   useMemo,
   useState,
   type CSSProperties,
@@ -18,7 +24,6 @@ import {
   LockKeyhole,
   SlidersHorizontal,
   Bell,
-  Camera,
   ArrowUp,
   ArrowDown,
   ScanText,
@@ -28,13 +33,7 @@ import {
   Flag,
   Menu,
 } from "lucide-react";
-import {
-  project,
-  goalProgress,
-  sum,
-  type Journal,
-  type Balance,
-} from "../core/journal";
+import { project, sum, type Journal, type Balance } from "../core/journal";
 import { rubles } from "../core/ledger";
 import { today, dateLabel } from "../core/time";
 import { reconcile } from "../core/reconcile";
@@ -56,6 +55,9 @@ import "./backgrounds.css";
 import "./analysis21.css";
 import "./header.css";
 import "./signature.css";
+import "./depth.css";
+import { GoalGallery, GoalScene } from "./GoalScene";
+import { looks, styles, lookOf, motionSettings } from "./appearance";
 
 export const tabIds = ["Главная", "Финансы", "Рынки", "Цели", "Ещё"];
 export const tabLabels = [
@@ -79,9 +81,14 @@ type Props = {
   hide: (v: boolean) => void;
   lock: () => void;
   section: string;
-  navigate: (s: string, m?: Action) => void;
+  navigate: (s: string, m?: Action, goal?: string, editId?: string) => void;
+  onEditGoal: (id: string) => void;
+  goalOrigin: { current: number | undefined };
   parent: string;
-  save: (j: Journal | (() => Promise<Journal>), done: (saved: Journal) => void) => void;
+  save: (
+    j: Journal | (() => Promise<Journal>),
+    done: (saved: Journal) => void,
+  ) => void;
   busy: boolean;
   status: ReactNode;
   footer: ReactNode;
@@ -91,8 +98,7 @@ type Props = {
   warning: ReactNode;
 };
 const measures = ["Чистый капитал", "Денежные средства", "Стоимость портфеля"];
-const money = (n: number, s = false) =>
-  (s && n > 0 ? "+" : "") + rubles(n).replaceAll("\u00a0", ".");
+const money = (n: number, s = false) => (s && n > 0 ? "+" : "") + rubles(n);
 const cash = (p: Balance) => p.kind === "account";
 const asset = (p: Balance) => p.kind === "asset" && p.type === "Инвестиции";
 const total = (list: Balance[]) => sum(list.map((p) => p.balance));
@@ -148,7 +154,7 @@ function TopBar({
     </div>
   );
 }
-function FinancialHeader({
+const FinancialHeader = memo(function FinancialHeader({
   index,
   points,
   hidden,
@@ -160,11 +166,13 @@ function FinancialHeader({
   go: (s: string) => void;
 }) {
   const [period, choose] = useState(2);
-  const relevant = points.filter((p) => p.exists[index]);
-  const data = (relevant.length ? relevant : points.slice(-1)).map((p) => ({
-    date: p.date,
-    value: p.values[index],
-  }));
+  const data = useMemo(() => {
+    const relevant = points.filter((p) => p.exists[index]);
+    return (relevant.length ? relevant : points.slice(-1)).map((p) => ({
+      date: p.date,
+      value: p.values[index],
+    }));
+  }, [index, points]);
   const [dock, mount] = useState<HTMLDivElement | null>(null);
   const label = [
     "Сумма активов за вычетом долга и начисленных процентов.",
@@ -199,11 +207,49 @@ function FinancialHeader({
       <div className="dock22" ref={mount} />
     </>
   );
-}
+});
 export function Signature(props: Props) {
+  const {viewProjection}=useContext(ViewContext);
   const { journal: j, navigate: go, section: s, hidden, save } = props;
   const [entry, setEntry] = useState<CaptureEntry>();
-  useEffect(() => { if (s !== "Capture") setEntry(undefined) }, [s]);
+  useEffect(() => {
+    if (s !== "Capture") setEntry(undefined);
+  }, [s]);
+  const [selected, setSelected] = useState<{
+    id: string;
+    section: string;
+    y: number;
+    index: number;
+  }>();
+  const detail =
+    !hidden && selected?.section === s
+      ? j.goals.find((g) => g.id === selected.id)
+      : undefined;
+  const origin = props.goalOrigin;
+  useLayoutEffect(() => {
+    origin.current = detail ? selected?.y : undefined;
+    return () => {
+      origin.current = undefined;
+    };
+  }, [origin, selected, detail]);
+  const [uploading, setUploading] = useState(false);
+  const uploadID = useRef(0);
+  useLayoutEffect(() => {
+    if (!selected || detail) return;
+    if (selected.section === s) {
+      window.scrollTo(0, selected.y);
+      document
+        .querySelectorAll<HTMLElement>(".open58")
+        [selected.index]?.focus({ preventScroll: true });
+    }
+    setSelected(undefined);
+  }, [selected, detail, s]);
+  useLayoutEffect(() => {
+    setUploading(false);
+    return () => {
+      uploadID.current++;
+    };
+  }, [s, j.signature, hidden]);
   const original = j.signature || {};
   const [tmp, edit] = useState<Preferences>(original),
     [error, warn] = useState(""),
@@ -226,13 +272,28 @@ export function Signature(props: Props) {
   const patch = (x: Partial<Preferences>) => edit((t) => ({ ...t, ...x }));
   const theme =
     p.theme === "system" ? (system ? "dark" : "light") : p.theme || "light";
-  const photo = p.photos?.[theme],
+  const look = lookOf(p.look);
+  const motion = motionSettings(p);
+  useLayoutEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (!meta) return;
+    const former = meta.content;
+    meta.content = theme === "dark" ? "#090f23" : "#eef2f8";
+    return () => {
+      meta.content = former;
+    };
+  }, [theme]);
+  const photo = hidden ? undefined : p.photos?.[theme],
     own = photoURL(photo?.src);
   const bg =
-    p.backgrounds?.[theme] ||
+    (hidden && p.backgrounds?.[theme] === "custom"
+      ? undefined
+      : p.backgrounds?.[theme]) ||
     (theme === "light" ? "arctic-blue" : "midnight-capital");
   const asOf = today();
-  const r = useMemo(() => project(j, undefined, asOf), [j, asOf]);
+  const r = useMemo(() => viewProjection(j, asOf.slice(0, 7), asOf), [j, asOf]);
   const points = useMemo(() => historyOf(j, asOf), [j, asOf]);
   const accounts = r.list.filter(cash),
     portfolio = r.list.filter(asset),
@@ -244,9 +305,13 @@ export function Signature(props: Props) {
       return null;
     }
   }, [j, asOf]);
-  const upcoming = report?.rows
-    .filter((v) => v.kind !== "income" && v.remaining)
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const upcoming = useMemo(
+    () =>
+      report?.rows
+        .filter((v) => v.kind !== "income" && v.remaining)
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    [report],
+  );
   const index = tabIds.indexOf(s),
     main = index >= 0 && index < 3;
   const reserve = accounts.find((a) => a.key === p.reserve);
@@ -255,7 +320,13 @@ export function Signature(props: Props) {
     p.illustrations === false ? (
       <span aria-hidden="true" />
     ) : (
-      <img loading="lazy" alt="" data-art={k} src={art("v22-" + k)} />
+      <img
+        loading="lazy"
+        decoding="async"
+        alt=""
+        data-art={k}
+        src={art("v22-" + k)}
+      />
     );
   const link = (name: string, route = name, sub?: string) => (
     <button className="sigRow link05" key={route} onClick={() => go(route)}>
@@ -277,13 +348,13 @@ export function Signature(props: Props) {
     <div className="duo">
       {card(
         measures[1],
-        accounts.length ? fmt(total(accounts)) : "Добавить",
+        hidden || accounts.length ? fmt(total(accounts)) : "Добавить",
         "wallet",
         "Счета",
       )}
       {card(
         "Резервный фонд",
-        reserve ? fmt(reserve.balance) : "Выбрать счёт",
+        hidden ? "•••••" : reserve ? fmt(reserve.balance) : "Выбрать счёт",
         "safe",
         "Оформление",
       )}
@@ -312,7 +383,7 @@ export function Signature(props: Props) {
       ))}
     </div>
   );
-  const payments = (
+  const payments = (index === 0 || index === 3 || s === "Календарь") && (
     <section>
       <button className="h05" onClick={() => go("Календарь")}>
         Предстоящие платежи <ChevronRight size={16} />
@@ -345,11 +416,13 @@ export function Signature(props: Props) {
       </div>
     </section>
   );
-  const holdings = (
+  const holdings = index === 0 && (
     <div className="sigCard portfolio05">
       <button className="link05" onClick={() => go("Рынки")}>
         <span>Портфель</span>
-        <strong>{portfolio.length ? fmt(worth) : "Добавить актив"}</strong>
+        <strong>
+          {hidden || portfolio.length ? fmt(worth) : "Добавить актив"}
+        </strong>
       </button>
       {!hidden && portfolio.length > 0 && (
         <Timeline
@@ -366,80 +439,26 @@ export function Signature(props: Props) {
     </div>
   );
   const goals = (
-    <section>
-      <button className="h05" onClick={() => go("Все цели")}>
-        Финансовые цели <ChevronRight size={16} />
-      </button>
-      <div className={index === 3 ? "goals05" : "duo"}>
-        {j.goals.length ? (
-          j.goals.slice(0, index === 3 ? undefined : 2).map((g, i) => {
-            const saved = goalProgress(g, r.items, asOf).saved,
-              n = Math.min(100, Math.floor((saved / g.target) * 100));
-            return (
-              <div
-                key={g.id}
-                className="goal05"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(0deg,#060e22db,#060e2244),url(" +
-                    ((!hidden && photoURL(p.goals?.[g.id])) ||
-                      art(
-                        "light-" +
-                          ["home-interior", "premium-car", "travel-city"][
-                            i % 3
-                          ],
-                      )) +
-                    ")",
-                }}
-              >
-                <button onClick={() => go("Все цели")}>
-                  <strong>{hidden ? "Цель" : g.name}</strong>
-                  <span>{hidden ? "••" : n + "%"}</span>
-                  <small>
-                    {fmt(saved)} из {fmt(g.target)}
-                  </small>
-                  <progress max="100" value={hidden ? 0 : n} />
-                </button>
-                {index === 3 && (
-                  <label aria-label="Заменить фотографию">
-                    <Camera size={19} />
-                    <input
-                      aria-label="Фотография цели"
-                      type="file"
-                      accept="image/*"
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f)
-                          try {
-                            const data = await picture(f);
-                            save(
-                              {
-                                ...j,
-                                signature: {
-                                  ...p,
-                                  goals: { ...p.goals, [g.id]: data },
-                                },
-                              },
-                              () => {},
-                            );
-                          } catch {
-                            warn("Не удалось обработать фото");
-                          }
-                      }}
-                    />
-                  </label>
-                )}
-              </div>
-            );
-          })
-        ) : (
-          <button className="sigCard link05" onClick={() => go("Все цели")}>
-            Создать цель
-          </button>
-        )}
-      </div>
-    </section>
+    <GoalGallery
+      journal={j}
+      items={r.items}
+      asOf={asOf}
+      save={save}
+      busy={props.busy}
+      hidden={hidden}
+      full={index === 3}
+      show={() => go("Все цели")}
+      open={(g, trigger) =>
+        setSelected({
+          id: g.id,
+          section: s,
+          y: window.scrollY,
+          index: Array.from(document.querySelectorAll(".open58")).indexOf(
+            trigger,
+          ),
+        })
+      }
+    />
   );
   const balance = (
     <div className="duo">
@@ -466,26 +485,47 @@ export function Signature(props: Props) {
     off = p.off || widgets.slice(4);
   const home = (
     <>
+      <h2 className="overview58">Мой капитал</h2>
       {activity}
       {!j.items.length && !p.skipIntro && (
         <div className="sigCard">
           <small>С чего начать</small>
           <strong>Первоначальное заполнение</strong>
-          <p>Выберите удобный способ. Перед записью проверьте суммы и даты. Пока идёт приёмка, используйте учебные данные.</p>
-          {([
-            ["Рассказать о финансах", "voice"],
-            ["Загрузить документы", "documents"],
-            ["Добавить скриншоты", "photos"],
-            ["Вставить текст", "text"],
-            ["Импортировать таблицу", "table"]
-          ] as const).map(([label, choice]) => (
-            <button key={choice} className="sigRow link05" onClick={()=>{setEntry(choice);go("Capture")}}>
-              {label}<ChevronRight size={17} />
+          <p>
+            Выберите удобный способ. Перед записью проверьте суммы и даты. Пока
+            идёт приёмка, используйте учебные данные.
+          </p>
+          {(
+            [
+              ["Рассказать о финансах", "voice"],
+              ["Загрузить документы", "documents"],
+              ["Добавить скриншоты", "photos"],
+              ["Вставить текст", "text"],
+              ["Импортировать таблицу", "table"],
+            ] as const
+          ).map(([label, choice]) => (
+            <button
+              key={choice}
+              className="sigRow link05"
+              onClick={() => {
+                setEntry(choice);
+                go("Capture");
+              }}
+            >
+              {label}
+              <ChevronRight size={17} />
             </button>
           ))}
           {link("Заполнить вручную", "Счета")}
-          <button className="sigRow link05" disabled={props.busy}
-            onClick={()=>save({...j,signature:{...p,skipIntro:true}},()=>go("Главная"))}>
+          <button
+            className="sigRow link05"
+            disabled={props.busy}
+            onClick={() =>
+              save({ ...j, signature: { ...p, skipIntro: true } }, () =>
+                go("Главная"),
+              )
+            }
+          >
             Начать с пустого профиля
           </button>
         </div>
@@ -508,7 +548,7 @@ export function Signature(props: Props) {
       </div>
     </>
   );
-  const finance = (
+  const finance = index === 1 && (
     <>
       {activity}
       <section>
@@ -516,28 +556,29 @@ export function Signature(props: Props) {
           Счета <ChevronRight size={16} />
         </button>
         <div className="sigCard">
-          {accounts
-            .filter((p) => !p.archived)
-            .map((a) => (
-              <button
-                key={a.key}
-                className="account05"
-                onClick={() => go("Счета")}
-              >
-                {img(
-                  a.type === "Наличные"
-                    ? "cash"
-                    : a.key === p.reserve
-                      ? "safe"
-                      : "bank-cards",
-                )}
-                <span>
-                  {a.name}
-                  <small>{a.type}</small>
-                </span>
-                <b>{fmt(a.balance)}</b>
-              </button>
-            ))}
+          {!hidden &&
+            accounts
+              .filter((p) => !p.archived)
+              .map((a) => (
+                <button
+                  key={a.key}
+                  className="account05"
+                  onClick={() => go("Счета")}
+                >
+                  {img(
+                    a.type === "Наличные"
+                      ? "cash"
+                      : a.key === p.reserve
+                        ? "safe"
+                        : "bank-cards",
+                  )}
+                  <span>
+                    {a.name}
+                    <small>{a.type}</small>
+                  </span>
+                  <b>{fmt(a.balance)}</b>
+                </button>
+              ))}
           {link("Управление счетами", "Счета")}
         </div>
       </section>
@@ -553,7 +594,7 @@ export function Signature(props: Props) {
   );
   const colors = ["#386fee", "#20b19a", "#ae89e5", "#ecab59", "#4dbce2"];
   let angle = 0;
-  const gradient = portfolio
+  const gradient = (index === 2 && worth && !hidden ? portfolio : [])
     .map(
       (a, i) =>
         colors[i % 5] +
@@ -565,7 +606,7 @@ export function Signature(props: Props) {
     )
     .join(",");
   const chosen = portfolio.find((a) => a.key === focus);
-  const fund = (
+  const fund = index === 2 && (
     <>
       <div className="sigCard">
         {link("Распределение активов", "Инструменты")}
@@ -588,19 +629,20 @@ export function Signature(props: Props) {
             </span>
           </button>
         )}
-        {portfolio.map((a, i) => (
-          <button
-            className="link05 sigRow"
-            key={a.key}
-            aria-pressed={a.key === focus}
-            onClick={() => select(focus === a.key ? "" : a.key)}
-          >
-            <i style={{ background: colors[i % 5] }} />
-            {a.name}
-            <b>{fmt(a.balance)}</b>
-          </button>
-        ))}
-        {!portfolio.length && (
+        {!hidden &&
+          portfolio.map((a, i) => (
+            <button
+              className="link05 sigRow"
+              key={a.key}
+              aria-pressed={a.key === focus}
+              onClick={() => select(focus === a.key ? "" : a.key)}
+            >
+              <i style={{ background: colors[i % 5] }} />
+              {a.name}
+              <b>{fmt(a.balance)}</b>
+            </button>
+          ))}
+        {!hidden && !portfolio.length && (
           <small>Позиции не добавлены. Внешние котировки не подключены.</small>
         )}
       </div>
@@ -647,18 +689,20 @@ export function Signature(props: Props) {
         </button>
       </div>
       <details className="sigCard">
-        <summary>О приложении</summary>Signature 2.2 · Personal Beta{props.footer}
+        <summary>О приложении</summary>Signature 2.2 · Personal Beta
+        {props.footer}
       </details>
     </>
   );
   const photoChange = (x: Partial<typeof frame>) =>
     photo && patch({ photos: { ...p.photos, [theme]: { ...photo, ...x } } });
-  const appearance = (
+  const appearance = settings && (
     <div className="sigForm">
       <div className="sigCard">
         <label>
           Режим
           <select
+            disabled={uploading}
             value={p.theme || "light"}
             onChange={(e) =>
               patch({ theme: e.target.value as Preferences["theme"] })
@@ -670,12 +714,27 @@ export function Signature(props: Props) {
           </select>
         </label>
         <div className="duo">
+          {styles.map((key) => (
+            <button
+              key={key}
+              className="look58"
+              data-style={key}
+              aria-pressed={look === key}
+              onClick={() => patch({ look: key })}
+            >
+              <i aria-hidden="true" />
+              {looks[key]}
+            </button>
+          ))}
+        </div>
+        <h2>Фон</h2>
+        <div className="duo">
           {bgs.map((b) => (
             <button
               key={b.id}
               className="swatch05"
               aria-pressed={bg === b.id}
-              disabled={b.id === "custom" && !own}
+              disabled={uploading || (b.id === "custom" && !own)}
               onClick={() =>
                 patch({ backgrounds: { ...p.backgrounds, [theme]: b.id } })
               }
@@ -692,28 +751,36 @@ export function Signature(props: Props) {
             </button>
           ))}
         </div>
-        <label>
-          Своё изображение
-          <input
-            key={theme}
-            type="file"
-            accept="image/*"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f)
+        {!hidden && (
+          <label className="custom-file58">
+            Своё изображение
+            <input
+              key={theme}
+              disabled={uploading || props.busy}
+              type="file"
+              accept="image/*"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                const token = ++uploadID.current;
+                setUploading(true);
                 try {
                   const src = await picture(f, 650);
+                  if (token !== uploadID.current) return;
                   patch({
                     backgrounds: { ...p.backgrounds, [theme]: "custom" },
                     photos: { ...p.photos, [theme]: { ...frame, src } },
                   });
                 } catch {
-                  warn("Выберите другое фото");
+                  if (token === uploadID.current) warn("Выберите другое фото");
+                } finally {
+                  if (token === uploadID.current) setUploading(false);
                 }
-            }}
-          />
-        </label>
+              }}
+            />
+          </label>
+        )}
         {photo && bg === "custom" && (
           <>
             {(
@@ -770,10 +837,27 @@ export function Signature(props: Props) {
             type="range"
             min="0"
             max="3"
-            value={p.motion ?? 1}
+            aria-label="Движение фона"
+            value={motion.level}
             onChange={(e) => patch({ motion: +e.target.value })}
           />
         </label>
+        <small>
+          {["Выключено", "Спокойное", "Умеренное", "Активное"][motion.level]}
+          {p.lite ? " · приостановлено" : ""}
+        </small>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!p.lite}
+            onChange={(e) => patch({ lite: e.target.checked })}
+          />{" "}
+          Облегчённый режим
+        </label>
+        <small>
+          Без движения фона, теней и размытия панели. Выбранная скорость
+          сохранится.
+        </small>
         <label>
           <input
             type="checkbox"
@@ -787,15 +871,17 @@ export function Signature(props: Props) {
         <label>
           Резервный фонд
           <select
-            value={p.reserve || ""}
+            disabled={hidden}
+            value={hidden ? "" : p.reserve || ""}
             onChange={(e) => patch({ reserve: e.target.value })}
           >
             <option value="">Не выбран</option>
-            {accounts.map((a) => (
-              <option key={a.key} value={a.key}>
-                {a.name}
-              </option>
-            ))}
+            {!hidden &&
+              accounts.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.name}
+                </option>
+              ))}
           </select>
         </label>
         <small>
@@ -836,6 +922,7 @@ export function Signature(props: Props) {
       </div>
       <button
         className="primary"
+        disabled={uploading || props.busy}
         onClick={() => save({ ...j, signature: p }, () => go(props.parent))}
       >
         Применить оформление
@@ -852,19 +939,50 @@ export function Signature(props: Props) {
     </div>
   );
   const financial = main || settings;
+  const vista =
+    look === "immersive" && bg !== "custom" && (index === 0 || settings);
+  const scene = detail && selected && (
+    <GoalScene
+      key={detail.id}
+      journal={j}
+      goal={detail}
+      items={r.items}
+      asOf={asOf}
+      busy={props.busy}
+      save={save}
+      lock={props.lock}
+      warning={
+        <>
+          {props.warning}
+          {props.status}
+        </>
+      }
+      back={() => setSelected({ ...selected, id: "" })}
+      mask={() => props.hide(true)}
+      edit={() => props.onEditGoal(detail.id)}
+    />
+  );
   return (
-    <div className="phone s2" data-theme={theme}>
+    <div
+      className="phone s2"
+      data-theme={theme}
+      data-look={detail ? "immersive" : look}
+      data-lite={p.lite || undefined}
+    >
+      {scene}
       <div
+        hidden={!!detail}
         className={
           "top cos-bg " +
           (financial ? "financial22 " : "") +
-          (bgs.find((b) => b.id === bg)?.ink.startsWith("#F") ? "onblue" : "")
+          (vista || bgs.find((b) => b.id === bg)?.ink.startsWith("#F")
+            ? "onblue"
+            : "")
         }
         data-bg={bg}
-        data-motion={p.motion === 0 ? "off" : "on"}
-        style={
-          { "--cos-speed": 45 - (p.motion ?? 1) * 10 + "s" } as CSSProperties
-        }
+        data-vista={vista || undefined}
+        data-motion={motion.animate ? "on" : "off"}
+        style={{ "--cos-speed": motion.seconds + "s" } as CSSProperties}
       >
         {bg === "custom" && photo && own && (
           <>
@@ -909,13 +1027,14 @@ export function Signature(props: Props) {
           />
         )}
       </div>
-      <div className="deck05">
+      <div className="deck05" hidden={!!detail}>
         {props.warning}
         {error && <div role="alert">{error}</div>}
         {index >= 0 ? (
           [home, finance, fund, planning, menu][index]
         ) : settings ? (
           <>
+            <h2 className="overview58">Мой капитал</h2>
             {activity}
             {pair}
             {appearance}
@@ -923,11 +1042,23 @@ export function Signature(props: Props) {
         ) : s === "Capture" ? (
           <Capture {...props} entry={entry} />
         ) : s === "Решения" ? (
-          <Decisions journal={j} hidden={hidden} />
+          <>
+            <Decisions journal={j} hidden={hidden} />
+            {!hidden && <div className="pf"><Calculators j={j} /></div>}
+          </>
         ) : s === "Календарь" ? (
           <>
             {payments}
-            {!hidden && <CashCalendar j={j} asOf={asOf} extended save={props.save} busy={props.busy} />}
+            {!hidden && (
+              <CashCalendar
+                j={j}
+                asOf={asOf}
+                openOperation={(id) => go("Операции", undefined, undefined, id)}
+                extended
+                save={props.save}
+                busy={props.busy}
+              />
+            )}
             <div className="sigCard">
               {link("Плановые операции", "Операции")}
               {link("Сверка с фактом", "Бюджет")}
@@ -942,7 +1073,11 @@ export function Signature(props: Props) {
           <button onClick={() => go("Синхронизация")}>{props.syncLabel}</button>
         </div>
       </div>
-      {props.navigation}
+      {detail ? (
+        <div onClick={() => setSelected(undefined)}>{props.navigation}</div>
+      ) : (
+        props.navigation
+      )}
     </div>
   );
 }

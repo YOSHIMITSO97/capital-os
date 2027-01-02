@@ -1,3 +1,4 @@
+import {RubleField, MoneyInput, readRubleInput} from "./MoneyInput";
 import { useState } from "react";
 import {
   debtSchedule,
@@ -51,7 +52,7 @@ export function readContract(form: FormData): DebtAgreement | undefined {
     if (raw)
       values[key] =
         type === "money" || type === "rate"
-          ? parseMoney(raw)
+          ? (type === "money" ? readRubleInput : parseMoney)(raw)
           : type === "days"
             ? Number(raw)
             : raw;
@@ -70,6 +71,7 @@ export function ContractFields({
     .filter(([, , , scope]) => (scope === "card") === card)
     .map(([key, title, type]) => {
       const value = pos?.contract?.[key];
+      if (type === "money") return <label key={key}>{title}<MoneyInput name={key} value={typeof value === "number" ? value : undefined}/></label>;
       return (
         <label key={key}>
           {title}
@@ -79,7 +81,7 @@ export function ContractFields({
               type === "date" ? "date" : type === "days" ? "number" : "text"
             }
             inputMode={
-              type === "money" || type === "rate" ? "decimal" : undefined
+              type === "rate" ? "decimal" : undefined
             }
             min={type === "days" ? 1 : undefined}
             autoComplete="off"
@@ -237,11 +239,7 @@ function Schedule({ d, asOf }: { d: Balance; asOf: string }) {
             </small>
             <label>
               Платёж по предложению, ₽
-              <input
-                inputMode="decimal"
-                value={payment}
-                onChange={(e) => setPayment(e.target.value)}
-              />
+              <RubleField value={payment} onValue={setPayment} />
             </label>
             <label>
               Число взносов
@@ -255,11 +253,7 @@ function Schedule({ d, asOf }: { d: Balance; asOf: string }) {
             </label>
             <label>
               Дополнительные затраты, ₽
-              <input
-                inputMode="decimal"
-                value={fees}
-                onChange={(e) => setFees(e.target.value)}
-              />
+              <RubleField value={fees} onValue={setFees} />
             </label>
             {alternative ? (
               <p>
@@ -294,11 +288,7 @@ function Schedule({ d, asOf }: { d: Balance; asOf: string }) {
       </small>
       <label>
         Досрочно в основной долг до первого периода, ₽
-        <input
-          inputMode="decimal"
-          value={extra}
-          onChange={(e) => setExtra(e.target.value)}
-        />
+        <RubleField value={extra} onValue={setExtra} />
       </label>
       <label>
         После погашения

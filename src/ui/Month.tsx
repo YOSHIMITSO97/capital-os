@@ -95,7 +95,10 @@ export function Month({
                   const next = structuredClone(j);
                   next.history.push(o);
                   const x = next.ops.find((x) => x.id === o.id)!;
-                  if (e.target.value) x.planId = e.target.value;
+                  if (e.target.value)
+                    x.planId = choices.find(
+                      (c) => c.id === e.target.value,
+                    )!.reference;
                   else delete x.planId;
                   save(next, () => {});
                 }}
@@ -104,7 +107,7 @@ export function Month({
                 {choices.map((p) => (
                   <option key={p.id} value={p.id}>
                     {label(p)}
-                    {p.regular ? " · ежемесячно" : ""}
+                    {p.regular ? " · повторяется" : ""}
                   </option>
                 ))}
               </select>

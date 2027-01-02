@@ -71,33 +71,169 @@ export function workDays(month: string) {
 const index = (month: string) =>
   Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7));
 
-// Return instances by effective cash date. December can contain two paydays
-// from one schedule. Keep the nominal month in the cross-month match key.
+// Exceptions are keyed by contractual day. A holiday, a manual move or a
+// different actual date must never change which occurrence a fact settles.
+export type EventChange = {
+  amount?: number;
+  date?: string;
+  skip?: boolean;
+  replaced?: boolean;
+};
+export type SeriesChange = {
+  amount?: number;
+  state?: "active" | "paused" | "ended";
+};
+export type EventRule = {
+  everyDays?: number;
+  dates?: string[];
+  exceptions?: Record<string, EventChange>;
+  revisions?: Record<string, SeriesChange>;
+};
+export type Scheduled = Operation & {
+  sourceId: string;
+  contractDate: string;
+  initialDate: string;
+  period: string;
+  reference: string;
+  state: "active" | "paused" | "skipped" | "ended";
+};
+export function validEvent(
+  rule: EventRule,
+  valid: (s: string) => boolean,
+  opened: string,
+  first: string,
+) {
+  const validAmount = (n?: number) =>
+    n === undefined || (Number.isSafeInteger(n) && n > 0);
+  const object = (o: unknown) =>
+    !!o && typeof o === "object" && !Array.isArray(o);
+  return (
+    object(rule) &&
+    (rule.everyDays === undefined ||
+      (Number.isInteger(rule.everyDays) &&
+        rule.everyDays > 0 &&
+        rule.everyDays <= 3660)) &&
+    (rule.dates === undefined ||
+      (!rule.everyDays &&
+        Array.isArray(rule.dates) &&
+        rule.dates.every((d) => valid(d) && d > first) &&
+        new Set(rule.dates).size === rule.dates.length)) &&
+    (rule.exceptions === undefined ||
+      (object(rule.exceptions) &&
+        Object.entries(rule.exceptions).every(
+          ([d, c]) =>
+            valid(d) &&
+            object(c) &&
+            validAmount(c.amount) &&
+            (c.replaced === undefined ||
+              (c.replaced === true && c.skip === true)) &&
+            (c.skip === undefined || typeof c.skip === "boolean") &&
+            (c.date === undefined || (valid(c.date) && c.date >= opened)),
+        ))) &&
+    (rule.revisions === undefined ||
+      (object(rule.revisions) &&
+        Object.entries(rule.revisions).every(
+          ([d, c]) =>
+            valid(d) &&
+            object(c) &&
+            validAmount(c.amount) &&
+            (c.state === undefined ||
+              ["active", "paused", "ended"].includes(c.state)),
+        )))
+  );
+}
+
+function contracts(o: Operation, month: string) {
+  const age = index(month) - index(o.date);
+  if (!o.plan || o.void || age < 0 || (o.until && month > o.until)) return [];
+  if (!o.regular) return age ? [] : [o.date];
+  if (o.event?.dates)
+    return [o.date, ...o.event.dates].filter(
+      (d) => d.startsWith(month) && d >= o.date,
+    );
+  if (o.event?.everyDays) {
+    const step = o.event.everyDays;
+    if (!Number.isInteger(step) || step <= 0)
+      throw Error("Проверьте шаг повторения");
+    const start = month + "-01";
+    const diff = (Date.parse(start) - Date.parse(o.date)) / 86400000;
+    const days: string[] = [];
+    for (
+      let d = plusDays(o.date, Math.ceil(diff / step) * step);
+      d.startsWith(month);
+      d = plusDays(d, step)
+    )
+      days.push(d);
+    return days;
+  }
+  return age % (o.interval ?? 1)
+    ? []
+    : [clampedDate(month, Number(o.date.slice(-2)))];
+}
+export function contracted(o: Operation, nominal: string): Scheduled[] {
+  const changes = Object.entries(o.event?.revisions ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  return contracts(o, nominal)
+    .filter((d) => !o.event?.exceptions?.[d]?.replaced)
+    .map((contractDate) => {
+      const change = o.event?.exceptions?.[contractDate];
+      const current: SeriesChange = {};
+      for (const [d, c] of changes)
+        if (d <= contractDate) Object.assign(current, c);
+      const initialDate = shiftDay(contractDate, o.shift);
+      const date = change?.date ?? initialDate;
+      const period = o.payroll?.settlementOffset
+        ? monthAt(nominal, -1)
+        : nominal;
+      const reference = o.id + "~" + contractDate;
+      // Keep old keys for the monthly journal selector. Explicit links always
+      // use a full date, including for daily events colliding on one workday.
+      const id =
+        o.event?.dates || o.event?.everyDays || change?.date
+          ? reference
+          : !date.startsWith(nominal)
+            ? o.id + "~" + nominal
+            : o.id;
+      const state =
+        current.state && current.state !== "active"
+          ? current.state
+          : change?.skip
+            ? "skipped"
+            : "active";
+      return {
+        ...o,
+        id,
+        date,
+        initialDate,
+        contractDate,
+        period,
+        reference,
+        sourceId: o.id,
+        state,
+        amount: change?.amount ?? current.amount ?? o.amount,
+      };
+    });
+}
 export function dueInMonth(
   o: Operation,
   month: string,
   opened = "",
-): Operation[] {
+  includeInactive = false,
+): Scheduled[] {
   if (o.void || !o.plan) return [];
-  const offsets =
-    o.shift === "earlier" ? [0, 1] : o.shift === "later" ? [-1, 0] : [0];
-  const result: Operation[] = [];
-  for (const offset of offsets) {
-    const nominal = offset ? monthAt(month, offset) : month;
-    const age = index(nominal) - index(o.date);
-    if (
-      age < 0 ||
-      (!o.regular && age !== 0) ||
-      age % (o.interval ?? 1) !== 0 ||
-      (o.until && nominal > o.until)
-    )
-      continue;
-    const date = shiftDay(
-      clampedDate(nominal, Number(o.date.slice(-2))),
-      o.shift,
+  const months = new Set([month]);
+  if (o.shift === "earlier") months.add(monthAt(month, 1));
+  if (o.shift === "later") months.add(monthAt(month, -1));
+  for (const [d, c] of Object.entries(o.event?.exceptions ?? {}))
+    if (c.date?.startsWith(month)) months.add(d.slice(0, 7));
+  return [...months]
+    .sort()
+    .flatMap((m) => contracted(o, m))
+    .filter(
+      (p) =>
+        p.date.startsWith(month) &&
+        p.date >= opened &&
+        (includeInactive || p.state === "active"),
     );
-    if (date.startsWith(month) && date >= opened)
-      result.push({ ...o, date, id: offset ? o.id + "~" + nominal : o.id });
-  }
-  return result;
 }

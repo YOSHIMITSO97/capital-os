@@ -31,7 +31,7 @@ test("Capture · первый счёт, ежедневные операции и
     const checked = await reviewFixture(page);
     await expect(
       page.locator(".impact").filter({ hasText: "Чистый капитал" }),
-    ).toContainText(expected.replaceAll(".", " "));
+    ).toContainText(expected + " ₽");
     if (rows === 6) {
       await expect(page.locator(".capture05")).toContainText(
         "План · первые даты",

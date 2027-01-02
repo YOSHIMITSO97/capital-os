@@ -72,7 +72,7 @@ test("Signature · кредит, проценты, досрочное погаш
   await expect(debt(card)).toContainText("02.02.2090");
   await expect(
     debt(card).locator(".metric").filter({ hasText: "Кредитный лимит" }),
-  ).toContainText("85 000 ₽");
+  ).toContainText("85.000 ₽");
   await checkTab("Обзор", 47000);
 
   async function record(
@@ -118,7 +118,7 @@ test("Signature · кредит, проценты, досрочное погаш
     await button("Показать суммы").click();
   await expect(page.locator(".sum")).toHaveText(money(45800));
   await openDebts();
-  await expect(debt(loan).locator("details.fold > b")).toHaveText("92 000 ₽");
+  await expect(debt(loan).locator("details.fold > b")).toHaveText("92.000 ₽");
   await expect(debt(card).locator("details.fold > b")).toHaveText("0 ₽");
   await expect(debt(card)).toContainText("Погашен");
   await expect(debt(card)).toContainText("02.02.2090");

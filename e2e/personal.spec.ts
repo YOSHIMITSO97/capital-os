@@ -81,7 +81,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await button(page, "Расходы").click();
   await expect(page.locator(".record")).toHaveCount(1);
   await button(page, "Главная").click();
-  await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
+  await expect(page.locator("strong")).toHaveText("1.099,99 ₽");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
@@ -109,7 +109,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await expect(page.locator("strong")).toHaveCount(0);
   await page.getByLabel("Пароль", { exact: true }).fill(phrase);
   await button(page, "Войти").click();
-  await expect(page.locator("strong")).toHaveText("1 099,99 ₽");
+  await expect(page.locator("strong")).toHaveText("1.099,99 ₽");
   await button(page, "Цели").click();
   await expect(page.locator(".questBoard")).toContainText("SyntheticQuest");
   await button(page, "Главная").click();
@@ -126,7 +126,7 @@ test("encrypted balances, no plaintext, privacy, local unlock, backup on clean p
   await clean.getByLabel("Ключ восстановления", { exact: true }).fill(code);
   await button(clean, "Проверить копию").click();
   await clean.getByLabel("Показать суммы").click();
-  await expect(clean.locator("strong")).toHaveText("1 099,99 ₽");
+  await expect(clean.locator("strong")).toHaveText("1.099,99 ₽");
   await button(clean, "Цели").click();
   await expect(clean.locator(".questBoard")).toContainText("SyntheticQuest");
   await expect(clean.locator(".questBoard")).toContainText("50%");
@@ -595,7 +595,7 @@ test("forecast compares monthly changes without writing journal and clears on hi
   await page.getByLabel("Минимум на счёте, ₽").fill("250");
   await expect(sim).toContainText("Ещё до решения");
   await sim.locator("summary").filter({ hasText: "Покупка" }).click();
-  await expect(sim).toContainText("-1 059,85 ₽");
+  await expect(sim).toContainText("-1.059,85 ₽");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );

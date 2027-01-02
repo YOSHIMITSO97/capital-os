@@ -1,3 +1,4 @@
+import {RubleField} from "./MoneyInput";
 import { useMemo, useState } from "react";
 import { debtFree } from "../core/debtFree";
 import { type Journal } from "../core/journal";
@@ -23,8 +24,7 @@ export function DebtFree({j, asOf}: {j: Journal; asOf: string}) {
         <p>Сначала учитываем оставшиеся платежи этого месяца. Со следующего месяца направляем освободившиеся взносы на другие долги.</p>
         <label>
           Дополнительно каждый месяц, ₽
-          <input inputMode="decimal" autoComplete="off" placeholder="0,00"
-            value={raw} onChange={e => setRaw(e.target.value)} />
+          <RubleField value={raw} onValue={setRaw} />
         </label>
         {data && "ids" in data && data.ids && data.ids.length>1 && <div>
           <label><input type="checkbox" checked={!!order} onChange={e=>reorder(e.target.checked ? data.ids : undefined)}/> Моя очередь погашения</label>

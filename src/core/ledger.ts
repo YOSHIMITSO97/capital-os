@@ -54,7 +54,7 @@ export function decimal(value: number) {
 export function rubles(value: number) {
   const [whole, fraction] = decimal(value).split(",");
   return (
-    whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ") +
+    whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".") +
     (fraction === "00" ? "" : "," + fraction) +
     " ₽"
   );

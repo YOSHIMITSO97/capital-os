@@ -1,3 +1,5 @@
+import { Calculators } from "./Calculators";
+import {RubleField} from "./MoneyInput";
 import {Hint} from "./Details";
 import { BudgetHealth } from "./BudgetHealth";
 import { stress } from "../core/stress";
@@ -22,9 +24,9 @@ export function Plan({ journal }: { journal: Journal }) {
   }, [journal, months, now]);
   if (!result)
     return (
-      <article role="alert">
+      <><Calculators j={journal}/><article role="alert">
         Не удалось рассчитать прогноз. Проверьте суммы, сроки и ставки по долгам. Для беспроцентного долга укажите ставку 0.
-      </article>
+      </article></>
     );
   const { base, rows, empty, missing } = result;
   let adjusted;
@@ -48,6 +50,7 @@ export function Plan({ journal }: { journal: Journal }) {
   return (
     <>
       <Month j={journal} asOf={now} />
+      <Calculators j={journal}/>
       <h2>Прогноз капитала</h2>
       <div className="chips">
         {[3, 6, 12, 24].map((n) => (
@@ -86,21 +89,11 @@ export function Plan({ journal }: { journal: Journal }) {
         </Hint>
         <label>
           Дополнительный доход, ₽
-          <input
-            inputMode="decimal"
-            autoComplete="off"
-            value={income}
-            onChange={(e) => earn(e.target.value)}
-          />
+          <RubleField value={income} onValue={earn} />
         </label>
         <label>
           Дополнительные расходы, ₽
-          <input
-            inputMode="decimal"
-            autoComplete="off"
-            value={expenses}
-            onChange={(e) => spend(e.target.value)}
-          />
+          <RubleField value={expenses} onValue={spend} />
         </label>
         {end ? (
           line("Разница с базовым планом", end.offset)
@@ -180,7 +173,7 @@ export function Plan({ journal }: { journal: Journal }) {
         </details></article>
       )}
       {result.estimatedCards && <p role="alert">Взносы по карте после срока выписки — оценки. Для подтверждения нужна новая выписка. Рейтинг сценариев отключён.</p>}
-      {result.futurePayment && <p role="alert">Прогноз учитывает договорный график. Ручные платежи будущих месяцев не включены. Рейтинг сценариев отключён.</p>}
+      {result.futurePayment && <p role="alert">Учтены индивидуальные взносы и переносы. Сверьте разбивку платежей с выпиской. Рейтинг сценариев отключён.</p>}
       <BudgetHealth p={result} />
       <Stress p={result} />
       {adjusted && <Decisions projection={{ ...result, rows: adjusted }} />}
@@ -208,17 +201,14 @@ export function Plan({ journal }: { journal: Journal }) {
         <p>
           Полные месяцы с {period(rows[0].m)} начинаются с прогноза на конец
           текущего месяца. В текущем месяце по графику сначала погашаются уже
-          начисленные проценты, затем основной долг. Для частичной оплаты явного
-          плана сначала засчитываются комиссии и штрафы, затем проценты и
-          основной долг. Учитываем только плановые доходы и расходы, включая
+          начисленные проценты, затем основной долг. Зачисленные части явного плана сверяются отдельно по телу, процентам, комиссиям и штрафам. Учитываем только плановые доходы и расходы, включая
           ежемесячные. Платежи по долгам считаются отдельно. Не дублируйте их в
           расходах.
         </p>
         <p>
           Проценты начисляются с месяца первого платежа по ставке за год,
           делённой на 12. Если дата не указана или уже в текущем месяце либо
-          раньше, начинаем со следующего месяца. В базовом плане будущие
-          комиссии, переоценка и доходность активов не моделируются.
+          раньше, начинаем со следующего месяца. Учитываются указанные в плане комиссии. Будущая переоценка и доходность активов не моделируются.
         </p>
       </details></article>
     </>
@@ -259,7 +249,9 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
       ].map((title, i) => (
         <label key={title}>
           {title}
-          <input
+          {i===0||i===3||i===4 ?
+            <RubleField value={values[i]} placeholder={i===3?"0":"0,00"} onValue={v=>set(values.map((s,k)=>k===i?v:s))}/>
+            : <input
             autoComplete="off"
             inputMode={i === 2 ? "text" : "decimal"}
             placeholder={i === 3 ? "0" : undefined}
@@ -267,7 +259,7 @@ function Decisions({ projection: p }: { projection: ReturnType<typeof plan> }) {
             onChange={(e) =>
               set(values.map((s, k) => (k === i ? e.target.value : s)))
             }
-          />
+          />}
         </label>
       ))}
       <Hint label="Какие ставки вводить">
@@ -411,11 +403,7 @@ function Stress({ p }: { p: ReturnType<typeof plan> }) {
         </label>
         <label>
           Разовая трата сегодня, ₽
-          <input
-            inputMode="decimal"
-            value={once}
-            onChange={(e) => setOnce(e.target.value)}
-          />
+          <RubleField value={once} onValue={setOnce} />
         </label>
         {result ? (
           <div aria-live="polite">

@@ -15,14 +15,12 @@ export const monthEnd = (s: string) => {
   const [yr, m] = s.split("-").map(Number);
   return dateOf(new Date(Date.UTC(yr, m, 0)));
 };
+const dateFormat = (year: boolean) => new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "UTC", day: "numeric", month: "short", year: year ? "numeric" : undefined,
+});
+const longDate = dateFormat(true), shortDate = dateFormat(false);
 export function displayDate(s: string, year = true) {
-  return new Date(day(s) * 86400000)
-    .toLocaleDateString("ru-RU", {
-      timeZone: "UTC",
-      day: "numeric",
-      month: "short",
-      year: year ? "numeric" : undefined,
-    })
+  return (year ? longDate : shortDate).format(day(s) * 86400000)
     .replace(" г.", "")
     .replace(". ", " ");
 }

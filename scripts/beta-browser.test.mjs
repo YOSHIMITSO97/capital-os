@@ -55,7 +55,11 @@ const batchId = async (page) => {
   assert.equal(await batch.count(), 1);
   const details = await batch.locator("summary").allInnerTexts();
   assert.equal(details.length, 3);
-  assert.match(details.join(" "), /12840 ₽.*4900 ₽.*850 ₽/);
+  assert.deepEqual(details, [
+    "Счёт · 12.840 ₽",
+    "Премия · 4.900 ₽",
+    "Кафе и рестораны · 850 ₽",
+  ]);
   return (await batch.locator("small").first().innerText()).match(
     /№ ([0-9a-f]{8})/,
   )[1];

@@ -51,7 +51,7 @@ test("Signature · покупка, переоценка, частичная пр
   await page.getByLabel("Количество", { exact: true }).fill("3");
   await page.getByLabel("Цена за единицу").fill("1000");
   await btn("Добавить в портфель").click();
-  await expect(page.locator(".invest .hero strong")).toHaveText("3 000 ₽");
+  await expect(page.locator(".invest .hero strong")).toHaveText("3.000 ₽");
   await tab("Обзор", "10.000");
   await tab("Финансы", "7.000");
   await tab("Портфель", "3.000");
@@ -59,7 +59,7 @@ test("Signature · покупка, переоценка, частичная пр
   await expect(page.locator(".desk")).toContainText("3 шт.");
   await page.getByLabel("Цена за единицу").fill("1100");
   await btn("Записать в журнал").click();
-  await expect(page.locator(".invest .hero strong")).toHaveText("3 300 ₽");
+  await expect(page.locator(".invest .hero strong")).toHaveText("3.300 ₽");
   await tab("Обзор", "10.300");
   await submitCapture(
     "Продал 1 акцию Лукойла по 1200 рублей с комиссией 0,5%. Получил дивиденды 100 рублей.",

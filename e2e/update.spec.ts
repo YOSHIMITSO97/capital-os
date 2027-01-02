@@ -80,7 +80,7 @@ test("Workbox preserves IndexedDB through update and rollback on one origin", as
         "aria-pressed",
         "true",
       );
-      await expect(current.locator("strong")).toHaveText("1 250 000 ₽");
+      await expect(current.locator("strong")).toHaveText("1.250.000 ₽");
       await context.setOffline(false);
     }
   } finally {
