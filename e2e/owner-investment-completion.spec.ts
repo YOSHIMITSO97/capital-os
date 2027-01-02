@@ -111,6 +111,9 @@ for (const theme of ["light", "dark"])
       await page.getByLabel("Тикер, ISIN").fill("TEST-17");
       await click("Открыть инструмент");
       await click("Покупка");
+      await expect(
+        page.getByRole("button", { name: "Покупка", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
       await page.getByLabel("Количество", { exact: true }).fill("2");
       const price = page.getByLabel("Цена за единицу");
       await price.fill("1000");
@@ -130,12 +133,18 @@ for (const theme of ["light", "dark"])
       };
       await open();
       await click("Купон");
+      await expect(
+        page.getByRole("button", { name: "Купон", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
       await page.getByLabel("Зачислено после удержаний").fill("87");
       await page.getByLabel("Удержанный налог").fill("13");
       await click("Записать в журнал");
       await expect(hero).toContainText("+84 ₽");
       await open();
       await click("Продажа");
+      await expect(
+        page.getByRole("button", { name: "Продажа", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
       await page.getByLabel("Количество", { exact: true }).fill("1");
       await price.fill("1100");
       await page.getByLabel("Комиссия, ₽").fill("2");

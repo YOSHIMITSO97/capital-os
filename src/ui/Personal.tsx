@@ -510,6 +510,7 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
     done: (saved: Journal) => void,
   ) {
     if (mutex.current) {
+      if (busy === "Синхронизация") setBlocked(true);
       warn("Идёт другая операция. Изменение не записано. Повторите после её завершения.");
       return;
     }
@@ -1127,7 +1128,17 @@ export function Personal({ paired, online, hidden, hide, about, exit }: Props) {
   );
   if(example && !conflict && !rejected) return <Example controls={controls} hidden={hidden} exit={()=>{showExample(false);navigate("Главная")}}/>;
   const signature=!!journal.signature?.enabled;
-  const details=(<fieldset disabled={!!busy}>
+  // A dirty slot can only be acknowledged, rejected or taken to conflict
+  // resolution (synchronize never installs another journal during a push).
+  // Keep the draft and local selectors usable, e.g. Purchase and Coupon.
+  // save() still owns the exclusive writer. Never queue a financial action.
+  const editingDuringPush =
+    busy === "Синхронизация" &&
+    !!slot?.dirty &&
+    !conflict &&
+    ["Инструменты", "Рынки", "Портфель", "Бюджет", "Счета",
+     "Операции", "Цели", "Все цели", "Долги", "Плановые операции"].includes(section);
+  const details=(<fieldset disabled={!!busy && !editingDuringPush}>
         {section === "Приёмка на iPhone" ? <MobileAcceptance keys={keys} device={db!.device} hidden={hidden} /> : section === "Обратная связь" ? <Feedback keys={keys} device={db!.device} theme={journal.signature?.theme||"light"} screen={parent} /> : section === "Безопасность" ? (
           security
         ) : section === "Копии" ? (
